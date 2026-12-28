@@ -1,0 +1,80 @@
+version: "1"
+kind: miner
+slug: ton-validator-check
+protocol: generic
+name: TON Validator Check
+description: "Status, slashing and recent performance of one validator. On TON: stake, rounds served, complaints and fines. On Ethereum: attestation rewards against the ideal, read from a beacon node."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://ton-direct-miners.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 2
+
+endpoints:
+  - path: /validator
+    external_path: /validator
+    method: GET
+    description: "Status, balance, slashing record and recent performance of one validator on Ethereum (index or public key) or TON (wallet address, ADNL address or public key)."
+    intents: [VALIDATOR_PERFORMANCE_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: validator
+            type: string
+            intents: ["*"]
+            description: "Ethereum validator index or 0x public key, or TON validator wallet address, ADNL address or public key."
+        optional:
+          - name: chain
+            type: string
+            intents: ["*"]
+            description: "ethereum or ton. Leave empty to detect it from the validator."
+
+semantics:
+  supported_intents:
+    - VALIDATOR_PERFORMANCE_VERIFY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [validator]
+  properties:
+    validator:
+      type: string
+      description: "Ethereum validator index or 0x public key, or TON validator wallet address, ADNL address or public key."
+    chain:
+      type: string
+      description: "ethereum or ton. Leave empty to detect it from the validator."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    active: { type: boolean }
+    slashed: { type: [boolean, "null"] }
+    attestation_effectiveness_percent: { type: [number, "null"] }
+    stake_gram: { type: number }
+    rounds_present: { type: number }
+    rounds_checked: { type: number }
+    fines: { type: number }
+    chain: { type: string }
+    validator: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  VALIDATOR_PERFORMANCE_VERIFY_GENERAL:
+    endpoint: /validator
+    input:
+      validator: { from: validator }
+      chain: { from: chain }
+    output:
+      validator: { path: validator }
+      status: { path: status }
+      slashed: { path: slashed }
+      as_of: { path: as_of }

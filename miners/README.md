@@ -1,0 +1,95 @@
+# TON Direct Miners
+
+On TON, "success" does not prove that the money arrived, and "aborted" does not prove that it did not. The case with measurements is in [why-ton.md](../docs/why-ton.md).
+
+On TON, one transfer is a chain of messages between accounts, and each account handles its message in its own transaction. The first success only shows that the message was sent. **TON Landing Check** follows every later message and answers with one status:
+
+| Status | Meaning |
+|---|---|
+| `landed` | The recipient was credited and nothing was returned |
+| `returned` | The transfer bounced, or the recipient sent the full token amount, or at least 95% of the coins, back |
+| `failed` | No tokens moved to the recipient, or the deposit notice was forged |
+| `partly_landed` | A batch in which only some transfers landed |
+| `pending` | A later message is not processed yet |
+| `mismatch` | A transfer exists, but its sender, recipient, amount or token differs from the claim |
+| `succeeded` | EVM only. The transaction succeeded, but it sent no coins and recorded no ERC-20 transfer, for example an approval. Also when the named recipient is the contract that was called and the tokens went elsewhere |
+| `no_transfer` | The transaction succeeded, but there is no transfer to compare with the claimed payment |
+| `undetermined` | The history could not be read far enough. It never guesses |
+
+It covers the coin (GRAM, formerly Toncoin) and jettons (TON tokens), and transfers on seven EVM chains.
+
+## What only a TON reader can answer
+
+Most TON services copy an indexer. These answers come from the contracts, so they can say things an indexer does not.
+
+- **Is this Telegram gift real?** Any NFT can claim to belong to any collection. `/authentic` asks the collection for the address of that item number and compares. `src/gifts.ts` lists 126 official gift collections. We rebuilt each address from Telegram's own contract code, key and content link, and checked that the contract is on chain.
+- **Who owns @news, +888 0000 1234 or foundation.ton?** `/dns` reads Telemint (the contracts behind Fragment) and TON DNS. It separates "never sold on Fragment", "in auction" and "owned", and it says when a `.ton` name can be lost: 366 days after its last renewal.
+- **What did this transaction do?** `/tx` follows the messages and names them: a bid on a username, the refund of an outbid offer, a gift transfer, the start of an auction, a DNS change. A comment that holds a link or a handle is not repeated, because such comments are often scams aimed at the reader.
+- **How is this validator doing?** `/validator` reads the elector contract and accepts a wallet, a public key or an ADNL address.
+- **What does staking pay?** `/yield` works out Tonstakers from the loan book of its pool, not from a website.
+
+## Endpoints
+
+| Path | Intent | Inputs |
+|---|---|---|
+| `/verify` | `CRYPTO_TRANSFER_VERIFY_GENERAL` | `tx_hash`, `chain`, optional `from`, `to`, `amount`, `token` |
+| `/tx` | `ONCHAIN_TX_LOOKUP_GENERAL` | `tx_hash`, optional `chain`, `account` (needed for TON) |
+| `/authentic` | `PRODUCT_AUTHENTICITY_GENERAL` | `code`, optional `brand` |
+| `/dns` | `DNS_RECORD_LOOKUP_GENERAL` | `name`, optional `type` |
+| `/validator` | `VALIDATOR_PERFORMANCE_VERIFY_GENERAL` | `validator`, optional `chain` |
+| `/yield` | `CRYPTO_YIELD_RATE_GENERAL` | `protocol`, `asset` or both, optional `chain` |
+| `/route` | `OPTIMAL_EXECUTION_ROUTE_GENERAL` | `from`, `to`, `amount`, optional `chain` |
+| `/balance` | `WALLET_BALANCE_CHECK_GENERAL` | `address`, `chain`, optional `token` |
+| `/supply` | `TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL` | `token`, optional `chain` |
+| `/liquidity` | `LIQUIDITY_DEPTH_VERIFY_GENERAL` | `pool`, `chain` |
+| `/gas` | `GAS_PRICE_GENERAL` | `chain`, optional `block` |
+
+## Where the data comes from
+
+| Source | Used for |
+|---|---|
+| Public TON liteservers, over TCP | Everything on TON. Each answer is read at one block |
+| PublicNode, then dRPC when PublicNode has no answer | EVM chains and the Ethereum beacon chain |
+| `nft.fragment.com` | The model, backdrop and symbol of a gift |
+| `t.me/nft` | Whether a gift exists that never left Telegram. Only the title is read |
+| STON.fi API | Swap simulation on STON.fi. DeDust is read from its contracts |
+| Morpho API | The list and the rates of Morpho vaults |
+| Cloudflare and Google DNS over HTTPS | Ordinary DNS names |
+| Open Food Facts (ODbL), Open Library, NHTSA vPIC | Product, book and vehicle numbers |
+
+No API key is needed. We do not use services whose terms forbid passing the data on, or whose terms we could not check, such as toncenter, tonapi and DefiLlama.
+
+The public metadata of a gift can hold the name and the Telegram ID of the person who first received it. We never return them.
+
+## Run
+
+```bash
+npm ci --ignore-scripts
+npm test
+npm run dev
+```
+
+Then open `http://localhost:8787/gas?chain=ton`.
+
+## Limits
+
+- On TON, a hash alone is not enough. Send an account of the transaction too.
+- For very busy accounts, transactions beyond the last 192 can come back as `undetermined`.
+- When an account is deleted, its history chain is cut. Earlier transactions then come back as `undetermined`.
+- On EVM chains, native coins moved inside a contract call are not traced.
+- On BNB Chain and Avalanche, transactions older than the public nodes keep cannot be checked. The answer is then `undetermined` or an error, never a guess.
+- Ethereum receipts from before October 2017 do not say whether the transaction succeeded. We read it from the gas used, and assume that a recipient without code today had none then.
+- For tokens outside the known list (`token_known: false`), the result relies on what the token's own contract reports.
+- TON liquidity covers STON.fi pools only. Pool values trust what the pool contract reports, so a contract that imitates a pool can report false reserves.
+- `/authentic` cannot prove that a physical product is genuine. A correct check digit only shows that the number is well formed, and the answer says so.
+- Two miners did not pass validation. The network rejected `/route` three times: it answered every question, but no answer matched the reference, and the reason is not published. It rejected `/yield` twice, because the questions cover many more protocols than it reads. We do not count them as working contributions.
+- `/route` compares one or two pools per route on Uniswap v3 and v2, PancakeSwap v3, SushiSwap, Curve and Aerodrome, and splits an order over at most two routes. It does not see private market makers, so an aggregator can be better for large orders.
+- `/validator` covers TON and Ethereum. Free Ethereum nodes keep only the last epochs, so its rate is a short sample. TON does not record the share of blocks per validator.
+- `/yield` measures staking tokens over the last week, and lending rates at this moment. Extra reward tokens are left out.
+- The public nodes limit the number of calls per address, and a Worker shares its address with others. A busy moment can give an error. It never gives an old or guessed value.
+
+## Measurements and evaluation rows
+
+`scripts/census.ts` counts how often "aborted" payments were in fact credited.
+
+`scripts/collect.ts` collects real transactions from liteservers. `scripts/make-rows.ts` turns them into rows, and the reference answer comes from the chain trace, not from a model.

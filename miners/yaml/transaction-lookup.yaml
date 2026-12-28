@@ -1,0 +1,81 @@
+version: "1"
+kind: miner
+slug: transaction-lookup-ton-telegram
+protocol: generic
+name: Transaction Lookup with TON and Telegram Actions
+description: "Looks up one transaction by hash: status, block, sender, recipient, value, fee and token transfers on Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain and Avalanche. On TON it follows the messages that the transaction caused and says in plain words what happened, such as a bid on a Telegram username, a gift transfer or a DNS change, and which step failed."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://ton-direct-miners.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 2
+
+endpoints:
+  - path: /tx
+    external_path: /tx
+    method: GET
+    description: "What did this transaction do, and did it succeed? Looks it up by hash. Without a chain it searches seven EVM chains. For TON, send an account of the transaction too."
+    intents: [ONCHAIN_TX_LOOKUP_GENERAL]
+    params:
+      query:
+        required:
+          - name: tx_hash
+            type: string
+            intents: ["*"]
+            description: "The transaction hash: 0x and 64 hex characters on EVM chains, 64 hex characters or base64 on TON. An explorer link also works."
+        optional:
+          - name: chain
+            type: string
+            intents: ["*"]
+            description: "ethereum, base, arbitrum, optimism, polygon, bsc, avalanche or ton. Leave it out if the question does not name a chain."
+          - name: account
+            type: string
+            intents: ["*"]
+            description: "Needed for TON only: the address of the sender, the recipient or any other account in the transaction."
+
+semantics:
+  supported_intents:
+    - ONCHAIN_TX_LOOKUP_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [tx_hash]
+  properties:
+    tx_hash:
+      type: string
+      description: "The transaction hash: 0x and 64 hex characters on EVM chains, 64 hex characters or base64 on TON. An explorer link also works."
+    chain:
+      type: string
+      description: "ethereum, base, arbitrum, optimism, polygon, bsc, avalanche or ton. Leave it out if the question does not name a chain."
+    account:
+      type: string
+      description: "Needed for TON only: the address of the sender, the recipient or any other account in the transaction."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    chain: { type: [string, "null"] }
+    tx_hash: { type: string }
+    transfers: { type: array }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  ONCHAIN_TX_LOOKUP_GENERAL:
+    endpoint: /tx
+    input:
+      tx_hash: { from: tx_hash }
+      chain: { from: chain }
+      account: { from: account }
+    output:
+      status: { path: status }
+      transfers: { path: transfers }
+      as_of: { path: as_of }

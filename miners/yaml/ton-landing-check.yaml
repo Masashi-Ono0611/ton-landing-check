@@ -1,0 +1,124 @@
+version: "1"
+kind: miner
+slug: ton-landing-check
+protocol: generic
+name: TON Landing Check
+description: "Checks that a transfer really arrived. On TON it follows every message after the first transaction and tells landed, returned, failed and pending apart. Also covers seven EVM chains."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://ton-direct-miners.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 2
+
+endpoints:
+  - path: /verify
+    external_path: /verify
+    method: GET
+    description: "Verify a coin or token transfer by transaction hash and compare it with a claimed recipient, amount and token."
+    intents: [CRYPTO_TRANSFER_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: tx_hash
+            type: string
+            intents: ["*"]
+            description: "Transaction hash, 64 hex characters or base64."
+          - name: chain
+            type: string
+            intents: ["*"]
+            description: "Chain name: ton, ethereum, base, arbitrum, optimism, polygon, bsc or avalanche."
+        optional:
+          - name: from
+            type: string
+            intents: ["*"]
+            description: "Sender address. On TON, the sender or the recipient address is needed with the hash."
+          - name: to
+            type: string
+            intents: ["*"]
+            description: "Claimed recipient address."
+          - name: amount
+            type: string
+            intents: ["*"]
+            description: "Claimed amount in whole units, for example 12.5."
+          - name: token
+            type: string
+            intents: ["*"]
+            description: "Claimed token symbol or contract address. Leave empty when not stated."
+
+semantics:
+  supported_intents:
+    - CRYPTO_TRANSFER_VERIFY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [tx_hash, chain]
+  properties:
+    tx_hash:
+      type: string
+      description: "Transaction hash, 64 hex characters or base64."
+    chain:
+      type: string
+      description: "Chain name: ton, ethereum, base, arbitrum, optimism, polygon, bsc or avalanche."
+    from:
+      type: string
+      description: "Sender address. On TON, the sender or the recipient address is needed with the hash."
+    to:
+      type: string
+      description: "Claimed recipient address."
+    amount:
+      type: string
+      description: "Claimed amount in whole units, for example 12.5."
+    token:
+      type: string
+      description: "Claimed token symbol or contract address. Leave empty when not stated."
+
+output_schema:
+  type: object
+  required: [status, verified, answer]
+  properties:
+    status: { type: string }
+    verified: { type: boolean }
+    answer: { type: string }
+    chain: { type: string }
+    tx_hash: { type: string }
+    from: { type: [string, "null"] }
+    to: { type: [string, "null"] }
+    amount: { type: string }
+    token: { type: string }
+    token_address: { type: [string, "null"] }
+    mismatches: { type: array }
+    transfers: { type: array }
+    tx_status: { type: string }
+    block: { type: number }
+    confirmations: { type: number }
+    fee_native: { type: string }
+    fee_burned: { type: [string, "null"] }
+    gas_used: { type: number }
+    time: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+
+intent_mapping:
+  CRYPTO_TRANSFER_VERIFY_GENERAL:
+    endpoint: /verify
+    input:
+      tx_hash: { from: tx_hash }
+      chain: { from: chain }
+      from: { from: from }
+      to: { from: to }
+      amount: { from: amount }
+      token: { from: token }
+    output:
+      status: { path: status }
+      from: { path: from }
+      to: { path: to }
+      amount: { path: amount }
+      token: { path: token }
+      block: { path: block }
+      confirmations: { path: confirmations }
+      as_of: { path: as_of }
