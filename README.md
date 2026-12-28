@@ -2,7 +2,7 @@
 
 **A wrong "yes" costs more than "I don't know".**
 
-These are services for AI agents that hold money on TON. They answer questions like "did this payment arrive?" and "is this Telegram gift real?". They read the proof from the blockchain. When they cannot read it, they say so.
+These are services for AI agents that hold money on TON. They answer questions like "did this payment arrive?" and "is this Telegram gift real?". They read the proof at its source: the blockchain, or Telegram's own page for a gift that is not on it. When they cannot read it, they say so.
 
 It started with a payment of 111 GRAM. The websites that people use called it successful. The rule in TON's own tool for AI agents calls it failed. The money had arrived. An agent that trusts the tool may pay twice. In our sample, 41 of 403 payments of 0.1 GRAM or more looked like this.
 
@@ -26,7 +26,7 @@ Top Hat #1 is a real Telegram gift that is not on the blockchain. Our first vers
 
 Six miners passed the network's validation: landing check, supply, liquidity, gas, names and authenticity. Three wait for it: balance, validator and transaction lookup. Two failed: swap routes three times and yields twice. We do not count those two.
 
-Everything runs on the Telegraph test network (Ethereum Sepolia). The answers come from the real TON and EVM networks.
+The service runs on Cloudflare Workers. It is registered on the Telegraph test network (Ethereum Sepolia), and it reads the real TON and EVM networks.
 
 ## Who did what
 
