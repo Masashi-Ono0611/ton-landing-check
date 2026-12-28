@@ -1,4 +1,4 @@
-import { Address, beginCell, Cell, loadTransaction, type Message, type Transaction } from '@ton/core';
+import { type CommonMessageInfoInternal, Address, beginCell, Cell, loadTransaction, type Message, type Transaction } from '@ton/core';
 import { actionOf } from './actions';
 import { InputError } from './errors';
 import { MethodError, parseTonAddress, readJetton, withTon, type Jetton, type Ton } from './ton';
@@ -157,9 +157,7 @@ async function trace(ton: Ton, start: Transaction, account: Address): Promise<Tr
         parent.missing.limited++;
         return;
       }
-      const tx = await find(ton, info.dest,
-        (t) => t.inMessage?.info.type === 'internal' && t.inMessage.info.createdLt === info.createdLt && t.inMessage.info.src.equals(info.src),
-        (t) => t.lt < info.createdLt, info.createdAt);
+      const tx = await caused(ton, info);
       if (tx === null) parent.missing.limited++;
       else if (tx === 'absent') parent.missing.pending++;
       else {
@@ -195,20 +193,72 @@ async function verifiedJetton(ton: Ton, wallet: Address, mustOwn?: Address): Pro
   return readJetton(ton, master);
 }
 
-export type Transfer = { from: string | null; to: string; amount: string; asset: string; asset_address: string | null; verdict: Verdict; reason: string };
+export type Transfer = { from: string | null; to: string; amount: string; asset: string; asset_address: string | null; verdict: Verdict; reason: string; /** Set only when the sender's own account was seen to get money back. */ returned?: string; /** Sent back to the sender, but its arrival was not seen. */ returning?: string };
 
 export type Landing = { verdict: Verdict; transfers: Transfer[]; hops: Hop[]; trace_complete: boolean; block: number; note?: string };
+
+type Start = { tx: Transaction; account: Address; sender: boolean };
+
+/** The first search that finds something. An error counts only when no other search has an answer. */
+async function firstOf(searches: (Promise<Start | null> | null)[]): Promise<Start | null> {
+  const running = searches.filter((p) => p !== null);
+  let failed: unknown = null;
+  const found = await Promise.any(running.map((p) => p.then((x) => x ?? Promise.reject(null), (e) => { failed = e; throw e; }))).catch(() => null);
+  if (!found && failed) throw failed;
+  return found;
+}
+
+/** Finds the transaction that this message started. */
+const caused = (ton: Ton, info: CommonMessageInfoInternal) => find(ton, info.dest,
+  (t) => t.inMessage?.info.type === 'internal' && t.inMessage.info.createdLt === info.createdLt && t.inMessage.info.src.equals(info.src),
+  (t) => t.lt < info.createdLt, info.createdAt);
+
+const FOLLOW = 60, FOLLOW_MS = 6500, KEEP_MS = 3500;
+/** Looks for the transaction among what the payments of this account caused, newest first. Gives up in time to still give an answer. */
+async function downstream(ton: Ton, sent: Transaction[], hash: string, to: Address | null): Promise<Start | null> {
+  const until = Math.min(Date.now() + FOLLOW_MS, ton.until - KEEP_MS);
+  type Step = { m: Message; depth: number };
+  // Coins arrive in one step. A token needs three: the sender's token wallet, the receiver's token wallet, the notice to the receiver.
+  const queue: Step[] = [];
+  for (const t of sent) {
+    if (queue.length >= FOLLOW || Date.now() > until) break;
+    for (const m of t.outMessages.values()) {
+      if (queue.length >= FOLLOW) break;
+      if (m.info.type !== 'internal' || m.info.bounced) continue;
+      const j = readTransfer(m);
+      if (!to || m.info.dest.equals(to) || j?.recipient.equals(to)) queue.push({ m, depth: j ? 3 : 1 });
+    }
+  }
+  let found: Start | null = null, hit = () => {}, left = FOLLOW;
+  const seen = new Promise<void>((r) => { hit = r; });
+  const work = Promise.all([0, 1, 2, 3, 4, 5].map(async () => {
+    for (let s = queue.shift(); s && !found && left-- > 0 && Date.now() < until; s = queue.shift()) {
+      if (s.m.info.type !== 'internal') continue;
+      const account = s.m.info.dest;
+      const tx = await caused(ton, s.m.info).catch(() => null); // one payment that cannot be read must not stop the search
+      if (!tx || tx === 'absent') continue;
+      if (hex(tx.hash()) === hash) { found = { tx, account, sender: false }; hit(); }
+      else if (s.depth > 1 && left > 0) queue.unshift(...tx.outMessages.values().filter((m) => m.info.type === 'internal').slice(0, left).map((m) => ({ m, depth: s.depth - 1 })));
+    }
+  }));
+  await Promise.race([work, seen, new Promise((r) => setTimeout(r, Math.max(0, until - Date.now())))]);
+  return found;
+}
 
 export async function tonLanding(q: { hash: string; from: string | null; to: string | null }): Promise<Landing> {
   const sides = [q.from && { address: q.from, sender: true }, q.to && { address: q.to, sender: false }].filter((x) => !!x);
   if (sides.length === 0) throw new InputError('On TON a transaction is stored under its account. Send the sender or recipient address with the hash.');
   return withTon(async (ton) => {
-    let start: { tx: Transaction; account: Address; sender: boolean } | null = null;
-    for (const { address, sender } of sides) {
+    const seen: Transaction[] = [];
+    const at = async (address: string, sender: boolean): Promise<Start | null> => {
       const account = parseTonAddress(address);
-      const tx = await find(ton, account, (t) => hex(t.hash()) === q.hash, () => false);
-      if (tx && tx !== 'absent') { start = { tx, account, sender }; break; }
-    }
+      const tx = await find(ton, account, (t) => { if (sender) seen.push(t); return hex(t.hash()) === q.hash; }, () => false);
+      return tx && tx !== 'absent' ? { tx, account, sender } : null;
+    };
+    let start = q.from ? await at(q.from, true) : null;
+    // The hash can be from the side of the receiver, and a shop or an exchange has too many payments to look through.
+    // Its buyer has few, so follow those as well, and take what is found first.
+    if (!start) start = await firstOf([q.to ? at(q.to, false) : null, q.from ? downstream(ton, seen, q.hash, q.to ? parseTonAddress(q.to) : null) : null]);
     if (!start) {
       return { verdict: 'undetermined', transfers: [], hops: [], trace_complete: false, block: ton.block.seqno,
         note: `The hash was not found in the reachable history of ${sides.map((x) => x.address).join(' or ')}. It may be wrong, older than the search limit, or from before the account was deleted.` };
@@ -244,8 +294,8 @@ export async function tonLanding(q: { hash: string; from: string | null; to: str
           continue;
         }
         const expected = (await ton.get(jetton.master, 'get_wallet_address', [beginCell().storeAddress(j.recipient).endCell()])).readAddress();
-        const { credited, ...judged } = jettonVerdict(child, root, expected.toString());
-        transfers.push({ ...base, amount: units(credited ?? j.amount, jetton.decimals), asset: jetton.symbol ?? 'unknown', asset_address: jetton.master.toString(), ...judged });
+        const { credited, back, ...judged } = jettonVerdict(child, root, expected.toString());
+        transfers.push({ ...base, amount: units(credited ?? j.amount, jetton.decimals), asset: jetton.symbol ?? 'unknown', asset_address: jetton.master.toString(), ...judged, ...(back ? { returned: units(back, jetton.decimals) } : {}) });
       }
     }
     return { verdict: overall(transfers.map((x) => x.verdict), root.hop), transfers, hops, trace_complete: complete, block: ton.block.seqno };
@@ -285,7 +335,7 @@ async function received(ton: Ton, m: Message, at: Node, account: Address): Promi
   }
 }
 
-type Judged = { verdict: Verdict; reason: string };
+type Judged = { verdict: Verdict; reason: string; returned?: string; returning?: string };
 
 function unseen(parent: Node, what: string): Judged {
   return parent.missing.limited
@@ -300,16 +350,30 @@ const coinsOf = (n: Node): bigint => (n.tx.inMessage?.info.type === 'internal' ?
 
 export function nativeVerdict(child: Node | undefined, parent: Node, sender = parent.hop.account): Judged {
   if (!child) return unseen(parent, 'Processing by the recipient');
-  if (child.hop.outcome === 'returned') return { verdict: 'returned', reason: 'The recipient did not accept the message and the coins bounced back to the sender, less fees.' };
-  if (child.hop.outcome === 'failed') return { verdict: 'landed', reason: 'The coins were credited and not returned, but the recipient contract then failed, so any action the payment was meant to trigger did not happen.' };
   const paid = coinsOf(child);
+  const home = (n: Node) => n !== child && n.hop.account === sender && n.hop.outcome !== 'returned'; // a wallet that fails after the credit keeps the coins
+  if (child.hop.outcome === 'returned') {
+    const came = child.children.find(home);
+    const away = child.tx.outMessages.values().reduce((s, { info: m }) => (m.type === 'internal' && m.dest.toString() === sender ? s + m.value.coins : s), 0n);
+    return came ? { verdict: 'returned', reason: `The recipient did not accept the message and the coins bounced back to the sender, less fees: ${units(coinsOf(came), 9)} of ${units(paid, 9)} GRAM.`, returned: units(coinsOf(came), 9) }
+      : { verdict: 'returned', reason: 'The recipient did not accept the message, so the coins are on their way back to the sender. Their arrival was not seen yet.', ...(away > 0n ? { returning: units(away, 9) } : {}) };
+  }
+  if (child.hop.outcome === 'failed') return { verdict: 'landed', reason: 'The coins were credited and not returned, but the recipient contract then failed, so any action the payment was meant to trigger did not happen.' };
   const enough = (c: bigint) => c * 100n >= paid * REFUND_PERCENT;
-  const back = walk(child).some((n) => (n !== child && n.hop.account === sender && n.hop.outcome === 'accepted' && enough(coinsOf(n)))
-    // A refund can be on its way when its delivery is past the trace limit; the message itself is already on chain.
-    || ((n.missing.limited > 0 || n.missing.pending > 0) && n.tx.outMessages.values().some(({ info: m }) => m.type === 'internal' && !m.bounced
-      && m.dest.toString() === sender && enough(m.value.coins)
-      && !n.children.some((c) => c.tx.inMessage?.info.type === 'internal' && c.tx.inMessage.info.createdLt === m.createdLt))));
-  if (paid > 0n && back) return { verdict: 'returned', reason: 'The recipient contract accepted the coins and then sent them back to the sender, less fees.' };
+  // Stop where the coins reach the sender: what the sender does with them later is another payment.
+  const until = (n: Node): Node[] => (home(n) ? [n] : [n, ...n.children.flatMap(until)]);
+  const nodes = until(child);
+  const got = nodes.filter(home).reduce((sum, n) => sum + coinsOf(n), 0n);
+  // A refund can be on its way when its delivery is past the trace limit; the message itself is already on chain.
+  const coming = nodes.filter((n) => !home(n) && (n.missing.limited > 0 || n.missing.pending > 0)).flatMap((n) => n.tx.outMessages.values().flatMap(({ info: m }) => (m.type === 'internal' && !m.bounced && m.dest.toString() === sender
+    && !n.children.some((c) => c.tx.inMessage?.info.type === 'internal' && c.tx.inMessage.info.createdLt === m.createdLt) ? [m.value.coins] : []))).reduce((a, b) => a + b, 0n);
+  const back = got + coming, share = `${units(back, 9)} of ${units(paid, 9)} GRAM`;
+  const seen = { ...(got > 0n ? { returned: units(got, 9) } : {}), ...(coming > 0n ? { returning: units(coming, 9) } : {}) };
+  // A prize or a swap in the same currency. It is not the money of this payment that came back.
+  if (back > paid) return { verdict: 'landed', reason: `The recipient account accepted the coins. Later in the same trace more than was paid went to the sender, ${share}. That looks like a payout, but a refund can be a part of it.`, ...seen };
+  if (paid > 0n && enough(back)) return { verdict: 'returned', reason: `The recipient contract accepted the coins and then sent them back to the sender, less fees: ${share}.${coming ? ' Not all of it was seen to arrive yet.' : ''}`, ...seen };
+  // A small sum is usually money for fees that was not used, but the caller must see it.
+  if (back > 0n) return { verdict: 'landed', reason: `The recipient account accepted the coins, and ${share} went back to the sender.${followed(child) ? '' : ` ${UNFOLLOWED}`}`, ...seen };
   return { verdict: 'landed', reason: `The recipient account accepted the message, so the coins were credited${followed(child) ? ' and nothing was returned.' : `. ${UNFOLLOWED}`}` };
 }
 
@@ -331,7 +395,7 @@ const UNFOLLOWED = 'Not every later message could be followed, so a later return
  * `wallet` is the transaction on the sender's token wallet; its child is the credit to the recipient's token wallet.
  * `expected` is the wallet address the token itself gives for the recipient.
  */
-export function jettonVerdict(wallet: Node | undefined, parent: Node, expected: string): Judged & { credited?: bigint } {
+export function jettonVerdict(wallet: Node | undefined, parent: Node, expected: string): Judged & { credited?: bigint; /** What is back at the sender. */ back?: bigint } {
   if (!wallet) return unseen(parent, "Processing by the sender's token wallet");
   if (wallet.hop.outcome !== 'accepted') return { verdict: 'failed', reason: "The sender's token wallet rejected the transfer, so no tokens moved." };
   const credits = wallet.children.filter((c) => creditAmount(c) !== null);
@@ -341,12 +405,20 @@ export function jettonVerdict(wallet: Node | undefined, parent: Node, expected: 
   const credited = creditAmount(credit)!;
   if (credit.hop.account !== expected && (wallet.missing.limited || wallet.missing.pending)) return unseen(wallet, "The credit to the recipient's token wallet");
   if (credit.hop.account !== expected) return { verdict: 'failed', reason: `The tokens went to ${credit.hop.account}, which is not the recipient's token wallet.`, credited };
-  if (credit.hop.outcome === 'returned') return { verdict: 'returned', reason: "The recipient's token wallet rejected the credit, so the tokens went back to the sender.", credited };
+  if (credit.hop.outcome === 'returned') {
+    const bounce = credit.children.find((n) => n.hop.account === wallet.hop.account), home = bounce?.hop.outcome === 'accepted' && !bounce.hop.compute.startsWith('skipped');
+    return { verdict: 'returned', reason: `The recipient's token wallet rejected the credit, so the tokens ${home ? 'went back to the sender' : bounce ? "were sent back, but the sender's token wallet failed to process them. Look at that transaction" : 'are on their way back to the sender. Their arrival was not seen yet'}.`, credited, ...(home ? { back: credited } : {}) };
+  }
   if (credit.hop.outcome === 'failed' || credit.hop.compute.startsWith('skipped')) {
     return { verdict: 'failed', reason: "The recipient's token wallet did not process the credit, so the tokens did not arrive.", credited };
   }
-  const back = walk(credit).find((n) => n !== credit && n.hop.account === wallet.hop.account && n.hop.outcome === 'accepted' && creditAmount(n) === credited);
-  if (back) return { verdict: 'returned', reason: 'The recipient contract received the tokens and then sent the full amount back to the sender.', credited };
+  // Credits to the token wallet of the sender. Stop there: what the sender does with them later is another payment.
+  const home = (n: Node) => n !== credit && n.hop.account === wallet.hop.account && n.hop.outcome === 'accepted' && !n.hop.compute.startsWith('skipped') && creditAmount(n) !== null;
+  const until = (n: Node): Node[] => (home(n) ? [n] : [n, ...n.children.flatMap(until)]);
+  const back = until(credit).filter(home).reduce((s, n) => s + creditAmount(n)!, 0n);
+  const rest = followed(credit) ? '' : ` ${UNFOLLOWED}`;
+  if (back > 0n && back === credited) return { verdict: 'returned', reason: 'The recipient contract received the tokens and then sent the full amount back to the sender.', credited, back };
+  if (back > 0n) return { verdict: 'landed', reason: back < credited ? `The recipient's token wallet was credited, and a part of the tokens then went back to the sender.${rest}` : `The recipient's token wallet was credited. Later in the same trace the sender got more of this token than was paid. That looks like a payout, but a refund can be a part of it.${rest}`, credited, back };
   return { verdict: 'landed', reason: `The recipient's token wallet was credited.${followed(credit) ? '' : ` ${UNFOLLOWED}`}`, credited };
 }
 

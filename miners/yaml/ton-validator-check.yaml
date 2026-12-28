@@ -21,7 +21,7 @@ endpoints:
     params:
       query:
         required:
-          - name: validator
+          - name: validator_index
             type: string
             intents: ["*"]
             description: "Ethereum validator index or 0x public key, or TON validator wallet address, ADNL address or public key."
@@ -53,6 +53,7 @@ output_schema:
   type: object
   required: [status, answer]
   properties:
+    effective_balance: { type: [integer, "null"] }
     status: { type: string }
     active: { type: boolean }
     slashed: { type: [boolean, "null"] }
@@ -71,10 +72,7 @@ intent_mapping:
   VALIDATOR_PERFORMANCE_VERIFY_GENERAL:
     endpoint: /validator
     input:
-      validator: { from: validator }
+      validator_index: { from: validator_index }
       chain: { from: chain }
     output:
-      validator: { path: validator }
-      status: { path: status }
-      slashed: { path: slashed }
-      as_of: { path: as_of }
+      effective_balance: { path: effective_balance }

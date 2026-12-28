@@ -1,0 +1,76 @@
+version: "1"
+kind: miner
+slug: telegram-ton-names
+protocol: generic
+name: Telegram and TON Names
+description: "DNS records of any domain from two public resolvers, plus the names other lookups miss: .ton names, Telegram usernames and +888 numbers sold on Fragment. Gives the owner, wallet record, renewal date and auction."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://ton-direct-miners.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 2
+
+endpoints:
+  - path: /dns
+    external_path: /dns
+    method: GET
+    description: "DNS records of a domain, compared between Cloudflare and Google with the DNSSEC result. For a .ton name, a Telegram username or a +888 number: owner, wallet record, site, renewal date and auction, read from the contracts on TON."
+    intents: [DNS_RECORD_LOOKUP_GENERAL]
+    params:
+      query:
+        required:
+          - name: name
+            type: string
+            intents: ["*"]
+            description: "Domain name such as example.com or an IPv4 address, a .ton name, a Telegram username (@news, t.me/news, news.t.me), or an anonymous Telegram number (+888...)."
+        optional:
+          - name: record_type
+            type: string
+            intents: ["*"]
+            description: "Record type: A, AAAA, CNAME, MX, TXT, NS, SOA, PTR, SRV, CAA, SPF, DMARC and others, or wallet, site, storage for names on TON. Leave empty for the usual ones."
+
+semantics:
+  supported_intents:
+    - DNS_RECORD_LOOKUP_GENERAL
+  signal_mapping:
+    label_field: exists
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [name]
+  properties:
+    name:
+      type: string
+      description: "Domain name such as example.com or an IPv4 address, a .ton name, a Telegram username (@news, t.me/news, news.t.me), or an anonymous Telegram number (+888...)."
+    type:
+      type: string
+      description: "Record type: A, AAAA, CNAME, MX, TXT, NS, SOA, PTR, SRV, CAA, SPF, DMARC and others, or wallet, site, storage for names on TON. Leave empty for the usual ones."
+
+output_schema:
+  type: object
+  required: [exists, answer]
+  properties:
+    has_record: { type: [boolean, "null"] }
+    name: { type: string }
+    network: { type: string }
+    exists: { type: boolean }
+    records: { type: array }
+    dnssec: { type: boolean }
+    status: { type: string }
+    owner: { type: [string, "null"] }
+    expires: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  DNS_RECORD_LOOKUP_GENERAL:
+    endpoint: /dns
+    input:
+      name: { from: name }
+      record_type: { from: record_type }
+    output:
+      has_record: { path: has_record }

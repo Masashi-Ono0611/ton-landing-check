@@ -29,14 +29,13 @@ const picked = skip ? unused.slice(skip, skip + 12) : [
 ];
 
 // The judge reads only the first 400 characters, so every question stays under that.
-// The link shows the pool's reader where the transaction can be looked up; a bare hash was held for review.
+// The pool holds back a question that seems to leave something open. So each one names the network, both addresses, the amount, the day
+// and where to look, and asks one thing. The same form can still be held or let through.
 const ask = [
-  (p: Parts) => `Payment check on TON. ${p.from} says it paid ${p.claimed} GRAM to ${p.to} on ${p.day}. Transaction on the recipient's account: ${p.link}. Did the recipient receive that amount, or was it returned?`,
-  (p: Parts) => `Verify TON transaction ${p.link}. An invoice for ${p.claimed} GRAM payable to ${p.to} was marked as paid from ${p.from} on ${p.day}. Is that correct?`,
-  (p: Parts) => `Before I ship an order: did ${p.claimed} GRAM from ${p.from} settle at ${p.to}? The TON transaction hash is ${p.link}, dated ${p.day}.`,
-  (p: Parts) => `My agent sent ${p.claimed} GRAM on TON on ${p.day} and must decide whether to pay again. Recipient ${p.to}, sender ${p.from}, recipient-side transaction ${p.link}. Has the recipient been paid?`,
-  (p: Parts) => `${p.to} is waiting for ${p.claimed} GRAM. The payer ${p.from} points to TON transaction ${p.link} (${p.day}) as proof. Does the chain support the payer?`,
-  (p: Parts) => `TON, ${p.day}, transaction ${p.link}: where are the coins now? The claim is that ${p.from} transferred ${p.claimed} GRAM to ${p.to} and the recipient kept them.`,
+  (p: Parts) => `On ${p.day} the wallet ${p.from} sent ${p.claimed} GRAM to ${p.to} on TON mainnet. The transaction at the recipient is ${p.link}. Did the recipient get this amount, with nothing sent back?`,
+  (p: Parts) => `On TON mainnet, ${p.from} sent ${p.claimed} GRAM to ${p.to} on ${p.day}. The transaction on the account of the recipient is ${p.link}. Was the recipient paid in full?`,
+  (p: Parts) => `A payment of ${p.claimed} GRAM went from ${p.from} to ${p.to} on TON mainnet on ${p.day}. The transaction at the recipient is ${p.link}. Is this payment complete?`,
+  (p: Parts) => `On ${p.day} an agent sent ${p.claimed} GRAM from ${p.from} to ${p.to} on TON mainnet. The transaction at the recipient is ${p.link}. Did the full amount arrive?`,
 ];
 type Parts = { from: string; to: string; link: string; claimed: string; day: string };
 
@@ -86,7 +85,7 @@ for (const [i, c] of picked.entries()) {
         : [`Yes. ${to} received ${amount} GRAM. Its contract ran without an error and nothing was returned.`,
            `Yes. ${amount} GRAM arrived and the recipient processed it without a bounce.`,
            `No. The payment cannot be confirmed, because the recipient never signed a transaction to accept it.`];
-  const prompt = ask[i % ask.length]({ from: c.from, to, link: `tonviewer.com/transaction/${c.hash}`, claimed: wrong ? claimed : amount, day }) + ' It is on TON mainnet.';
+  const prompt = ask[i % ask.length]({ from: c.from, to, link: `tonviewer.com/transaction/${c.hash}`, claimed: wrong ? claimed : amount, day });
   if (prompt.length > 400) throw new Error('The question is too long.');
   const source_url = `https://tonviewer.com/transaction/${c.hash}`;
   rows.push({ prompt, truth, chosen, rejected, label_kind: 'preference_pair', provenance: { source_kind: 'generated', source_url } });

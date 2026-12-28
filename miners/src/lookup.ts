@@ -1,4 +1,4 @@
-import { parseAbiItem, parseEventLogs, toFunctionSelector } from 'viem';
+import { formatUnits, parseAbiItem, parseEventLogs, toFunctionSelector } from 'viem';
 import { officialItem } from './authentic';
 import { EVM, findTonAddress, resolveChain } from './chains';
 import { InputError, UpstreamError } from './errors';
@@ -58,7 +58,7 @@ async function onEvm(hash: string, chain: string | null): Promise<Answer> {
     `Nonce ${tx!.nonce}${receipt ? `, position ${receipt.transactionIndex} in the block, ${receipt.logs.length} event${receipt.logs.length === 1 ? '' : 's'} logged` : ''}.`,
     nfts.length ? `NFT transfers in the logs: ${nfts.slice(0, 5).map((l) => `number ${l.args.tokenId} of ${l.address} from ${l.args.from} to ${l.args.to}`).join('; ')}${nfts.length > 5 ? `; and ${nfts.length - 5} more` : ''}.` : '',
   ];
-  return { ...base, chain: at, method: name, method_selector: call, nonce: tx!.nonce, position: receipt?.transactionIndex ?? null, contract_created: receipt?.contractAddress ?? null, events: receipt?.logs.length ?? null, answer: parts.filter(Boolean).join(' ') };
+  return { ...base, chain: at, block_number: receipt ? Number(receipt.blockNumber) : null, tx_from: tx!.from, tx_to: tx!.to, value_native: formatUnits(tx!.value, 18), value_eth: EVM[at].symbol === 'ETH' ? formatUnits(tx!.value, 18) : null, method: name, method_selector: call, nonce: tx!.nonce, position: receipt?.transactionIndex ?? null, contract_created: receipt?.contractAddress ?? null, events: receipt?.logs.length ?? null, answer: parts.filter(Boolean).join(' ') };
 }
 
 /** One line for each step of a TON transaction. `items` names the official NFTs among its accounts. */
@@ -89,7 +89,8 @@ async function onTon(hash: string, account: string): Promise<Answer> {
   const later = found.hops.slice(1).filter((h) => h.outcome !== 'accepted').length;
   const fees = units(found.hops.reduce((sum, h) => sum + nano(h.fee), 0n), 9);
   const paid = found.transfers.filter((t) => t.asset_address || t.verdict !== 'landed').slice(0, 5).map((t) => `${t.amount} ${t.asset} to ${t.to}: ${t.verdict}`);
-  return { ...base, status, time: root.time, account: root.account, fee_native: root.fee, total_fees_native: found.trace_complete ? fees : null, names: Object.fromEntries(items), transfers: found.transfers, trace: found.hops, trace_complete: found.trace_complete,
+  // A TON transaction sits in a block of one shard. That number is not read here, so none is given.
+  return { ...base, status, tx_status: status, block_number: null, tx_from: root.from, tx_to: root.account, value_native: root.value, value_eth: null, time: root.time, account: root.account, fee_native: root.fee, total_fees_native: found.trace_complete ? fees : null, names: Object.fromEntries(items), transfers: found.transfers, trace: found.hops, trace_complete: found.trace_complete,
     answer: `Transaction ${hash} on TON ${status === 'succeeded' ? 'succeeded' : status === 'returned' ? 'was rejected, and its coins went back' : 'failed'} on account ${items.get(root.account) ? `${items.get(root.account)} (${root.account})` : root.account} at ${root.time}.${closed ? ` It closed the auction of ${items.get(root.account)}.` : ''}`
       + (steps.length ? ` ${inner ? 'What happened' : 'It sent messages that caused these steps'}: ${steps.slice(0, SHOWN).map((x, i) => `${i + 1}) ${x}`).join('; ')}${steps.length > SHOWN ? `; and ${steps.length - SHOWN} more` : ''}.` : (found.trace_complete && found.hops.length === 1 ? ' It sent no messages to other accounts.' : ' Its later messages have no known format.'))
       + (paid.length ? ` Transfers: ${paid.join('; ')}.` : '')

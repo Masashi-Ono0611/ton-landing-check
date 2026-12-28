@@ -1,0 +1,59 @@
+import { InputError, type Answer } from './errors.ts';
+import { health } from './health.ts';
+import { mail } from './mail.ts';
+import { payment } from './payment.ts';
+import { sanctions, type Lists } from './sanctions.ts';
+
+const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+const PATHS = ['/health', '/mail', '/sanctions', '/payment'];
+const CHECKERS = 4;
+
+type Env = {
+  CHECKER: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
+  ASSETS: { fetch(url: string): Promise<Response> };
+};
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const { pathname } = new URL(req.url);
+    if (req.method !== 'GET') return json({ error: 'Use GET.' }, 405);
+    if (pathname === '/') return json({ service: 'false-green', about: 'Checks what is behind a green light.', routes: PATHS });
+    if (!PATHS.includes(pathname)) return json({ error: 'Not found.' }, 404);
+    try {
+      return await env.CHECKER.get(env.CHECKER.idFromName(`checker-${Math.floor(Math.random() * CHECKERS)}`)).fetch(req);
+    } catch (e) {
+      console.error(pathname, String(e));
+      return json({ error: 'The check stopped before it had an answer. Try again.' }, 502);
+    }
+  },
+};
+
+export class Checker {
+  private lists: Lists | null = null;
+  private env: Env;
+  constructor(_state: unknown, env: Env) { this.env = env; }
+
+  async fetch(req: Request): Promise<Response> {
+    const { pathname, searchParams: q } = new URL(req.url);
+    const get = (k: string) => (q.get(k) ?? '').trim();
+    try {
+      let a: Answer;
+      if (pathname === '/health') a = await health({ url: get('url'), expect: get('expect') });
+      else if (pathname === '/mail') a = await mail({ domain: get('domain'), message: q.get('message') ?? '' });
+      else if (pathname === '/payment') a = payment({ number: get('number'), institution: get('institution') });
+      else a = sanctions({ name: get('name'), list: get('list') }, await this.load(), Date.now());
+      return json(a);
+    } catch (e) {
+      if (e instanceof InputError) return json({ error: e.message }, 400);
+      console.error(pathname, String(e)); // never the query: it can hold a name or a card number
+      return json({ error: 'A source did not give a usable answer. Try again.' }, 502);
+    }
+  }
+
+  private async load(): Promise<Lists> {
+    if (this.lists) return this.lists;
+    const res = await this.env.ASSETS.fetch('https://assets.local/lists.json');
+    if (!res.ok) throw new Error(`lists.json: HTTP ${res.status}`);
+    return (this.lists = (await res.json()) as Lists);
+  }
+}

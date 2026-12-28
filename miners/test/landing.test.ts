@@ -1,7 +1,7 @@
 import { Address, beginCell, type Transaction } from '@ton/core';
 import { describe, expect, it } from 'vitest';
 import { classify, jettonVerdict, nativeVerdict, overall, type Hop, type Node } from '../src/landing';
-import { compare, normalHash } from '../src/verify';
+import { compare, normalHash, payAgain } from '../src/verify';
 
 const desc = (d: object) => ({ description: { type: 'generic', ...d } }) as unknown as Transaction;
 const skipped = { type: 'skipped', reason: 'no-state' };
@@ -31,13 +31,23 @@ const n = (account: string, outcome: Hop['outcome'], inMessage: object | null, c
 it('sees coins that a contract sends back in an ordinary message', () => {
   const coins = (c: bigint) => ({ info: { type: 'internal', value: { coins: c } } });
   const paid = (back: bigint) => nativeVerdict(n('shop', 'accepted', coins(1000n), [n('buyer', 'accepted', coins(back))]), n('buyer', 'accepted', null));
-  expect(paid(990n).verdict).toBe('returned');
+  expect(paid(990n)).toMatchObject({ verdict: 'returned', returned: '0.00000099' });
+  expect(paid(100n).returned).toBe('0.0000001');
+  expect(paid(5000n)).toMatchObject({ verdict: 'landed' }); // a prize
+  expect(paid(5000n).returned).toBe('0.000005'); // shown, so that a caller does not take it as clean
+  expect(nativeVerdict(n('shop', 'accepted', coins(1000n), [n('buyer', 'failed', coins(990n))]), n('buyer', 'accepted', null)).verdict).toBe('returned'); // the wallet failed, but it holds the coins
+  const bounce = { values: () => [{ info: { type: 'internal', bounced: true, dest: 'buyer', value: { coins: 980n } } }] };
+  expect(nativeVerdict({ ...n('shop', 'returned', coins(1000n)), tx: { inMessage: coins(1000n), outMessages: bounce } as unknown as Transaction }, n('buyer', 'accepted', null))).toMatchObject({ verdict: 'returned', returning: '0.00000098' });
   expect(paid(100n).verdict).toBe('landed'); // change, not a refund
   const cut = n('shop', 'accepted', coins(1000n), [], { pending: 0, limited: 1 });
   const out = (c: bigint) => ({ values: () => [{ info: { type: 'internal', bounced: false, dest: 'buyer', value: { coins: c } } }] });
   const seen = (c: bigint) => nativeVerdict({ ...cut, tx: { ...cut.tx, outMessages: out(c) } as unknown as Transaction }, n('buyer', 'accepted', null));
   expect(seen(990n).verdict).toBe('returned'); // the refund message exists, its delivery was not followed
   expect(seen(10n).reason).toContain('cannot be ruled out');
+  expect(seen(10n)).toMatchObject({ verdict: 'landed', returning: '0.00000001' });
+  // The buyer gets 500 back, spends 490 elsewhere and gets 480 of that back. Only the first 500 came from the shop.
+  const loop = n('buyer', 'accepted', coins(500n), [n('other', 'accepted', coins(490n), [n('buyer', 'accepted', coins(480n))])]);
+  expect(nativeVerdict(n('shop', 'accepted', coins(1000n), [loop]), n('buyer', 'accepted', null))).toMatchObject({ verdict: 'landed', returned: '0.0000005' });
   const rejected = n('buyer', 'returned', { info: { type: 'internal', createdLt: 7n, value: { coins: 990n } } });
   const sent = { values: () => [{ info: { type: 'internal', bounced: false, createdLt: 7n, dest: 'buyer', value: { coins: 990n } } }] };
   const bounced = { ...cut, children: [rejected], tx: { ...cut.tx, outMessages: sent } as unknown as Transaction };
@@ -46,6 +56,13 @@ it('sees coins that a contract sends back in an ordinary message', () => {
 
 describe('jettonVerdict', () => {
   const root = n('owner', 'accepted', null);
+  it('adds up tokens that come back in parts', () => {
+    const t = (...back: bigint[]) => jettonVerdict(n(SENDER, 'accepted', null, [n('r', 'accepted', credit(100n), [n('shop', 'accepted', null, back.map((b) => n(SENDER, 'accepted', credit(b))))])]), root, 'r');
+    expect(t(50n, 50n)).toMatchObject({ verdict: 'returned', back: 100n });
+    expect(t(50n)).toMatchObject({ verdict: 'landed', back: 50n });
+    expect(t(150n)).toMatchObject({ verdict: 'landed', back: 150n });
+    expect(t().back).toBeUndefined();
+  });
   it('needs the credit at the far wallet, not just success at the near one', () => {
     expect(jettonVerdict(n(SENDER, 'accepted', null, [n('r', 'accepted', credit(5n))]), root, 'r').verdict).toBe('landed');
     expect(jettonVerdict(n(SENDER, 'accepted', null, [n('r', 'returned', credit(5n))]), root, 'r').verdict).toBe('returned');
@@ -106,4 +123,9 @@ it('reports what differs from the claim', () => {
   expect(compare({ amount: '5' }, [t, { ...t, verdict: 'returned' }], same, 'ton')!.mixed).toBe('partly_landed');
   expect(compare({ amount: '5' }, [{ ...t, verdict: 'failed' }, { ...t, verdict: 'returned' }], same, 'ton')!.mixed).toBe('undetermined');
   expect(w({ token: 'USDT' }, { ...t, asset_address: OTHER })).toHaveLength(1); // a fake that calls itself USDT
+});
+
+it('allows a second payment only when the first one is known to have failed', () => {
+  expect(['landed', 'succeeded', 'returned', 'failed', 'pending', 'undetermined', 'mismatch', 'partly_landed', 'no_transfer'].map((v) => payAgain(v).pay_again))
+    .toEqual(['no', 'no', 'yes', 'yes', 'wait', 'ask_a_person', 'ask_a_person', 'ask_a_person', 'ask_a_person']);
 });

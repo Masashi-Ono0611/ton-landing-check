@@ -4,7 +4,7 @@
 // Without --send it only reads. The key is read from the macOS Keychain and is never printed.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createPublicClient, createWalletClient, http, parseAbi } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { sepolia } from 'viem/chains';
@@ -12,7 +12,8 @@ import { sepolia } from 'viem/chains';
 const DIAMOND = '0x72a70e949362670Bf8bceAd24eFC5b8f950aa08b';
 const USDC = '0xcc194e1a843B658526D0D5C431f670028582Ae17';
 const WALLET = '0x0e2a6fDd16B57854485FAF2d2Ee524831083F001';
-const BASE = 'https://ton-direct-miners.ton-direct-miners.workers.dev';
+// Two services share this wallet: the TON miners here, and the False Green miners in ../checks.
+const HOMES = [[new URL('../yaml/', import.meta.url), 'https://ton-direct-miners.ton-direct-miners.workers.dev'], [new URL('../../checks/yaml/', import.meta.url), 'https://false-green.ton-direct-miners.workers.dev']] as const;
 const BOND = 5_000_000n; // 5 test USDC, enough for all five miners
 const MIN_PRICE = 10_000n; // $0.01, the lowest price allowed
 
@@ -60,7 +61,12 @@ if (flags.length !== new Set(flags).size || flags.filter((f) => f === '--update'
 const send = flags.includes('--send');
 const update = flags.includes('--update') ? BigInt(flags[flags.indexOf('--update') + 1]) : null;
 
-const bytes = readFileSync(new URL(`../yaml/${file}`, import.meta.url));
+const home = HOMES.find(([dir]) => existsSync(new URL(file, dir)));
+if (!home) throw new Error('No such YAML file.');
+const [dir, BASE] = home;
+const bytes = readFileSync(new URL(file, dir));
+// The registry parses YAML strictly and rejects a file for good. A colon inside an unquoted value is the mistake we made.
+execFileSync('ruby', ['-ryaml', '-e', 't = STDIN.read; d = YAML.safe_load(t); walk = ->(n) { if n.is_a?(Psych::Nodes::Mapping); k = n.children.each_slice(2).map { |a, _| a.value }; abort "repeated key: #{k.tally.select { |_, c| c > 1 }.keys}" if k.uniq.size != k.size; end; (n.children || []).each(&walk) }; walk.(YAML.parse(t)); abort "not a map" unless d.is_a?(Hash) && d["name"].is_a?(String) && d["intent_mapping"].is_a?(Hash)'], { input: bytes });
 const intents = [...bytes.toString().matchAll(/^\s+- ([A-Z][A-Z0-9_]+)$/gm)].map((m) => m[1]);
 if (intents.length !== 1) throw new Error(`Expected one intent, found ${intents.length}.`);
 const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');

@@ -1,0 +1,107 @@
+version: "1"
+kind: miner
+slug: signed-message-check
+protocol: generic
+name: Signed Message Check
+description: "Tells if a text is genuine and unchanged from its signature or checksum: TON wallet messages and sign-ins, Ethereum signed messages, Ed25519, SHA-256. Also finds a sign-in made for another site."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://ton-direct-miners.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 2
+
+endpoints:
+  - path: /signed
+    external_path: /signed
+    method: GET
+    description: "Checks a document text against its digital signature and signer, or against its checksum (SHA-256, SHA-512, SHA-1, MD5). Says who signed, when, for which site, and what the signature does not prove."
+    intents: [DOCUMENT_AUTHENTICITY_GENERAL]
+    params:
+      query:
+        required:
+          - name: document
+            type: string
+            intents: ["*"]
+            description: "The exact text that was signed or hashed, or the whole JSON reply of a TON wallet. Never send login data of a Telegram Mini App."
+        optional:
+          - name: signature
+            type: string
+            intents: ["*"]
+            description: "Signature in hex or base64, if it is not inside the document."
+          - name: signer
+            type: string
+            intents: ["*"]
+            description: "Who should have signed: a TON address, an Ethereum address, or an Ed25519 public key in hex."
+          - name: checksum
+            type: string
+            intents: ["*"]
+            description: "Checksum of the document in hex, if the question gives one."
+          - name: domain
+            type: string
+            intents: ["*"]
+            description: "Site name that the wallet signed for."
+          - name: timestamp
+            type: string
+            intents: ["*"]
+            description: "Unix time that the TON wallet returned with the signature."
+
+semantics:
+  supported_intents:
+    - DOCUMENT_AUTHENTICITY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [document]
+  properties:
+    document:
+      type: string
+      description: "The exact text that was signed or hashed, or the whole JSON reply of a TON wallet. Never send login data of a Telegram Mini App."
+    signature:
+      type: string
+      description: "Signature in hex or base64, if it is not inside the document."
+    signer:
+      type: string
+      description: "Who should have signed: a TON address, an Ethereum address, or an Ed25519 public key in hex."
+    checksum:
+      type: string
+      description: "Checksum of the document in hex, if the question gives one."
+    domain:
+      type: string
+      description: "Site name that the wallet signed for."
+    timestamp:
+      type: string
+      description: "Unix time that the TON wallet returned with the signature."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    genuine: { type: [boolean, "null"] }
+    kind: { type: string }
+    signer: { type: [string, "null"] }
+    signed_at: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  DOCUMENT_AUTHENTICITY_GENERAL:
+    endpoint: /signed
+    input:
+      document: { from: document }
+      signature: { from: signature }
+      signer: { from: signer }
+      checksum: { from: checksum }
+      domain: { from: domain }
+      timestamp: { from: timestamp }
+    output:
+      document: { path: kind }
+      authentic: { path: genuine }
+      verdict: { path: status }
+      evidence: { path: answer }

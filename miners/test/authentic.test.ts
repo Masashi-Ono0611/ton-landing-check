@@ -1,6 +1,6 @@
 import { beginCell, TupleReader, type Address, type TupleItem } from '@ton/core';
 import { describe, expect, it } from 'vitest';
-import { authentic, classify, giftPage, gs1, gtinCheck, inspect, isbn10Check, luhn, officialItem, parseGift, vinCheck } from '../src/authentic';
+import { authentic, classify, codeIn, giftPage, gs1, gtinCheck, inspect, isbn10Check, luhn, officialItem, parseGift, vinCheck } from '../src/authentic';
 import { GIFTS } from '../src/gifts';
 import { MethodError, parseTonAddress, type Ton } from '../src/ton';
 
@@ -18,6 +18,16 @@ describe('product numbers', () => {
   it('knows prefixes that name no product', () => {
     expect(gs1('2012345678900').restricted).toBe(true);
     expect(gs1('4901234567894')).toEqual({ office: 'GS1 Japan', restricted: false });
+  });
+  it('finds the code inside a product text', () => {
+    const kind = (t: string) => classify(codeIn(t));
+    expect(kind('Nutella jar 3017620422003')).toEqual({ kind: 'gtin', code: '3017620422003' });
+    expect(kind('Matilda, ISBN 978-0-14-032872-1')).toEqual({ kind: 'isbn', code: '9780140328721' });
+    expect(kind('Apple iPhone 15, serial number C39XK0ABCD12')).toEqual({ kind: 'serial', code: 'C39XK0ABCD12' });
+    expect(kind('Samsung phone with IMEI 490154203237518')).toEqual({ kind: 'imei', code: '490154203237518' });
+    expect(kind('Telegram gift Plush Pepe #1')?.kind).toBe('gift');
+    expect(kind('the username @durov')?.kind).toBe('name');
+    for (const name of ['iPhone 15', 'Rolex Submariner', 'Nike Air Max 90 shoes']) expect(() => codeIn(name)).toThrow('No code was found');
   });
   it('sorts codes into kinds', () => {
     const kind = (t: string) => classify(t)?.kind;
