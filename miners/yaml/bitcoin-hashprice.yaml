@@ -1,0 +1,102 @@
+version: "1"
+kind: miner
+slug: bitcoin-hashprice
+protocol: generic
+name: "Bitcoin Hashprice from the Chain"
+description: "What Bitcoin mining earns per PH/s per day, now or at any past block, in satoshis. Worked out from the difficulty, the subsidy and the fees in the chain. Shows every input. For today it adds the value in dollars, the electricity price at which mining breaks even, and the next difficulty change."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://ton-direct-miners.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /hashprice
+    external_path: /hashprice
+    method: GET
+    description: "Bitcoin hashprice at a block height, from the subsidy and fees of that block and its difficulty. Without a height: the hashprice now, with the average fees of the last 144 blocks."
+    intents: [MINING_HASHPRICE_VERIFY_GENERAL]
+    params:
+      query:
+        optional:
+          - name: block_height
+            type: integer
+            intents: ["*"]
+            description: "The Bitcoin block height that the question names, for example 800000. Leave it out when the question asks about now."
+          - name: network
+            type: string
+            intents: ["*"]
+            description: "Leave empty or send bitcoin. Other networks are refused."
+          - name: unit
+            type: string
+            intents: ["*"]
+            description: "TH/s, PH/s or EH/s, as in the question. Empty means PH/s."
+          - name: efficiency
+            type: string
+            intents: ["*"]
+            description: "Joules per terahash of the machine, only when the question gives it. Used for the electricity price at which mining breaks even. Empty means 20."
+
+semantics:
+  supported_intents:
+    - MINING_HASHPRICE_VERIFY_GENERAL
+  signal_mapping:
+    label_field: hashprice_sats_per_ph_day
+    reason_field: answer
+
+input_schema:
+  type: object
+  properties:
+    block_height:
+      type: integer
+      description: "The Bitcoin block height that the question names, for example 800000. Leave it out when the question asks about now."
+    network:
+      type: string
+      description: "Leave empty or send bitcoin. Other networks are refused."
+    unit:
+      type: string
+      description: "TH/s, PH/s or EH/s, as in the question. Empty means PH/s."
+    efficiency:
+      type: string
+      description: "Joules per terahash of the machine, only when the question gives it. Used for the electricity price at which mining breaks even. Empty means 20."
+
+output_schema:
+  type: object
+  required: [hashprice_sats_per_ph_day, answer]
+  properties:
+    network: { type: string }
+    hashprice_sats_per_ph_day: { type: number }
+    hashprice_sats_per_ph_day_average_fees: { type: number }
+    hashprice_usd_per_ph_day: { type: [number, "null"] }
+    hashrate_eh_s: { type: number }
+    fees_from: { type: string }
+    block_fees_btc: { type: number }
+    blocks_since: { type: number }
+    unit: { type: string }
+    hashprice_usd: { type: [number, "null"] }
+    hashprice_btc: { type: number }
+    btc_usd: { type: [number, "null"] }
+    difficulty: { type: number }
+    block_subsidy_btc: { type: number }
+    average_fees_btc: { type: number }
+    fee_share_percent: { type: number }
+    break_even_usd_per_kwh: { type: [number, "null"] }
+    efficiency_j_per_th: { type: number }
+    next_difficulty_change_percent: { type: [number, "null"] }
+    blocks_to_next_difficulty: { type: number }
+    block: { type: number }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  MINING_HASHPRICE_VERIFY_GENERAL:
+    endpoint: /hashprice
+    input:
+      block_height: { from: block_height }
+    output:
+      hashprice_sats_per_ph_day: { path: hashprice_sats_per_ph_day }
+      block_height: { path: block }
+      hashrate_eh_s: { path: hashrate_eh_s }
+      hashprice_usd_per_ph_day: { path: hashprice_usd_per_ph_day }
