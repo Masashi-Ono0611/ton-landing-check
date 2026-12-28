@@ -22,9 +22,11 @@ const FAR = '18446744073709551615';
 
 async function ethereum(id: string): Promise<Answer> {
   const v = await readJson(`${BEACON}/eth/v1/beacon/states/head/validators/${id}`, 30_000, (b) => b.data).catch((e) => {
-    if (e instanceof InputError) throw new InputError(`Ethereum has no validator ${id}.`);
+    if (e instanceof InputError) return null;
     throw e;
   });
+  // "There is none" is an answer, not a failure of the question.
+  if (!v) return { chain: 'ethereum', validator: id, status: 'not_found', active: false, slashed: null, effective_balance: null, source: 'Ethereum beacon node (PublicNode)', as_of: new Date().toISOString(), answer: `Ethereum has no validator ${id} now, so it has no balance, no duties and no slashing record. A large number can be a slot or an epoch instead of a validator index.` };
   const now = new Date();
   const [epoch, settled] = await Promise.all([
     readJson(`${BEACON}/eth/v1/beacon/states/head/finality_checkpoints`, 30_000, (b) => Number(b.data.finalized.epoch)),
@@ -96,6 +98,17 @@ export async function validator(q: { validator: string; chain: string | null }):
   const index = /^\d{1,3}(,\d{3})+$/.test(id) ? id.replace(/,/g, '') : id;
   const isIndex = /^\d{1,8}$/.test(index);
   const isKey = /^0x[0-9a-fA-F]{96}$/.test(id);
+  // "Compare validators 11700573 and 13108204" arrives as a list.
+  const plain = (x: string) => (/^#?\d{1,3}(,\d{3})+$/.test(x) ? x.replace(/,/g, '') : x);
+  const items = id.split(/;|\band\b|&|,?\s+,?/i).map(plain);
+  if (items.some((x) => /^#?\d{1,3}(,\d{3})+,/.test(x))) throw new InputError('Separate the validators with a comma and a space.');
+  const list = [...new Set(items.flatMap((x) => x.split(',')).filter(Boolean).map((x) => x.replace(/^#/, '').toLowerCase()))];
+  if (named !== 'ton' && !isIndex && list.length > 1 && list.every((x) => /^(\d{1,8}|0x[0-9a-f]{96})$/.test(x))) {
+    if (list.length > 3) throw new InputError('Send three validators at most.');
+    const all = await Promise.all(list.map((x) => ethereum(x)));
+    // One value for several validators would belong to only one of them, so the single fields stay empty.
+    return { chain: 'ethereum', status: 'several_validators', effective_balance: null, slashed: null, validators: all, source: all[0]!.source, as_of: all[0]!.as_of, answer: all.map((x) => x.answer).join(' ') };
+  }
   if (named === 'ton' || (!named && !isIndex && !isKey)) return ton(id);
   if (!isIndex && !isKey) throw new InputError('On Ethereum, send a validator index or a 0x public key with 96 hex digits.');
   return ethereum(isIndex ? index : id.toLowerCase());

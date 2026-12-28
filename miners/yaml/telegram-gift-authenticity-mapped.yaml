@@ -44,14 +44,17 @@ semantics:
 
 input_schema:
   type: object
-  required: [code]
+  required: [product]
   properties:
+    product:
+      type: string
+      description: "The product to check: its name together with its code, or the code alone. A code is a GTIN, UPC, EAN or barcode number, ISBN, IMEI, VIN or serial number. For Telegram collectibles: a gift such as Plush Pepe #1 or its t.me/nft link, an @username, a +888 number, or the TON address of the NFT."
     code:
       type: string
-      description: "The code to check, or several separated by commas: a GTIN, UPC, EAN or barcode number, ISBN, IMEI, VIN or serial number. For Telegram collectibles: a gift such as Plush Pepe #1 or its t.me/nft link, an @username, a +888 number, or the TON address of the NFT."
+      description: "The code alone, when product holds only the name. Several codes can be separated by commas."
     brand:
       type: string
-      description: "Brand or maker, and the product name when known, such as Apple MacBook Pro or Telegram gift."
+      description: "Brand or maker, such as Apple or Telegram."
 
 output_schema:
   type: object

@@ -146,7 +146,7 @@ export async function domainCheck(domain: string, ask: Ask) {
     dkim === 'found' ? `DKIM keys exist (selector ${found.join(', ')})` : dkim === 'none' ? 'there are no DKIM keys' : `no DKIM key was found under ${SELECTORS.length} common selectors, which is not proof that there is none, because selectors cannot be listed`,
   ];
   const status = blind ? 'undetermined' : enforced ? 'protected' : policed ? 'open' : policy ? 'monitoring_only' : 'open';
-  return { domain, root, record, status, enforced, blind, policy, pct, inherited, subdomain_policy: t.sp?.toLowerCase() ?? null, dkim, selectors: found, spf: s, receives_mail: nullMx ? false : mx.records.length > 0 ? true : null, exists, parts };
+  return { domain, root, record, status, enforced, blind, policy, pct, inherited, subdomain_policy: t.sp?.toLowerCase() ?? null, dkim, selectors: found, spf: s, mx: mx.records.slice(0, 10).map((x) => x.trim().toLowerCase()).filter((x) => /^\d{1,5}\s+[a-z0-9._-]{1,253}$/.test(x)), receives_mail: nullMx ? false : mx.records.length > 0 ? true : null, exists, parts };
 }
 
 function isKey(record: string): boolean {
@@ -167,11 +167,15 @@ export function headers(message: string) {
   return { from: dom(from[0]), many_from: from.length > 1 || boxes(from[0]).length > 1, name: from[0]?.match(/^"?([^"<]*?)"?\s*</)?.[1] ?? '', reply: dom(all('Reply-To')[0]), path: dom(all('Return-Path')[0]), signed: all('DKIM-Signature').map((d) => d.match(/\bd=([^;\s]+)/)?.[1]?.toLowerCase()).filter((x): x is string => !!x), spf: res('spf'), dkim: res('dkim'), dmarc: res('dmarc'), judged: auth.match(/\bheader\.from=([a-z0-9.-]+)/i)?.[1]?.toLowerCase().replace(/\.$/, '') ?? null };
 }
 
-export async function mail(q: { domain: string; message: string }, ask: Ask = resolver()): Promise<Answer> {
+export async function mail(q: { domain: string; message: string; record_type?: string }, ask: Ask = resolver()): Promise<Answer> {
   if (q.message.length > 20_000) throw new InputError('"message" is too long. The headers are enough.');
   const h = q.message.trim() ? headers(q.message) : null;
   if (!q.domain && !h?.from) throw new InputError(h ? 'No sender address was found in "message". Send the raw headers.' : 'Give "domain", or "message" with the raw email headers.');
   const d = await domainCheck(host(h?.from ?? q.domain), ask);
+  // The network asks for one record type. The check reads all that matter for spoofing, and this says how that one lookup went.
+  const type = q.record_type?.trim().toUpperCase() ?? '';
+  const named = !type || h ? '' : !d.exists ? `The ${['MX', 'TXT'].includes(type) ? type : 'DNS'} lookup found no such name (NXDOMAIN). `
+    : type === 'MX' ? `The MX lookup worked: ${d.mx.length ? d.mx.join(', ') : 'there are no usable MX records'}. ` : ['TXT', 'SPF', 'DMARC'].includes(type) && d.spf.state !== 'unknown' ? 'The TXT lookups worked. ' : '';
   const as_of = new Date().toISOString();
   const verdict = !d.exists && d.status === 'open' ? `${d.domain} does not exist in the DNS, so no real mail can come from it.`
     : d.status === 'protected' ? `${d.domain} is protected against direct spoofing of its visible sender address: receivers that follow DMARC ${d.policy === 'reject' ? 'refuse' : 'put aside'} mail that fails.`
@@ -192,9 +196,9 @@ export async function mail(q: { domain: string; message: string }, ask: Ask = re
     extra = ` In the message: ${flags.length ? `${flags.join('; ')}.` : 'nothing in the headers contradicts the sender.'}${h.dmarc === 'pass' ? ' It says "dmarc=pass", but the sender can write that line too: trust it only if your own mail server added it.' : ' Headers are only text, and the sender can write any of them.'} The signature itself was not checked.`;
   }
   return {
-    status: h ? (flags.length ? 'suspicious' : 'no_contradiction') : d.status, lookup_ok: d.exists && d.spf.state !== 'unknown', domain: d.domain, spoofable: d.blind ? null : !d.enforced, dmarc_policy: d.policy, dmarc_percent: d.policy ? d.pct : null, dmarc_inherited: d.inherited, subdomain_policy: d.subdomain_policy, dmarc_record: d.record, spf_record: d.spf.record,
+    status: h ? (flags.length ? 'suspicious' : 'no_contradiction') : d.status, lookup_ok: d.exists && (d.spf.state !== 'unknown' || (type === 'MX' && !h)), domain: d.domain, spoofable: d.blind ? null : !d.enforced, dmarc_policy: d.policy, dmarc_percent: d.policy ? d.pct : null, dmarc_inherited: d.inherited, subdomain_policy: d.subdomain_policy, dmarc_record: d.record, spf_record: d.spf.record,
     spf: d.spf.state, spf_all: d.spf.all || null, spf_lookups: d.spf.lookups, dkim: d.dkim, dkim_selectors: d.selectors, receives_mail: d.receives_mail, message_flags: h ? flags : null,
     source: 'public DNS records', as_of,
-    answer: `${verdict} ${d.parts.map((p) => p[0]!.toUpperCase() + p.slice(1)).join('. ')}.${d.record ? ` DMARC record, without its report addresses: ${d.record}.` : ''}${d.spf.record ? ` SPF record: ${clean(d.spf.record, 200)}.` : ''}${d.enforced && ['none', 'broken'].includes(d.spf.state) && d.dkim !== 'found' && d.receives_mail ? ' With no working SPF and no DKIM key found, its own mail may fail as well.' : ''}${d.enforced && d.subdomain_policy === 'none' ? ' Its subdomains are not covered (sp=none).' : ''}${extra} DMARC does not stop lookalike domains or a familiar name in front of a strange address.`,
+    answer: `${named}${verdict} ${d.parts.map((p) => p[0]!.toUpperCase() + p.slice(1)).join('. ')}.${d.record ? ` DMARC record, without its report addresses: ${d.record}.` : ''}${d.spf.record ? ` SPF record: ${clean(d.spf.record, 200)}.` : ''}${d.enforced && ['none', 'broken'].includes(d.spf.state) && d.dkim !== 'found' && d.receives_mail ? ' With no working SPF and no DKIM key found, its own mail may fail as well.' : ''}${d.enforced && d.subdomain_policy === 'none' ? ' Its subdomains are not covered (sp=none).' : ''}${extra} DMARC does not stop lookalike domains or a familiar name in front of a strange address.`,
   };
 }

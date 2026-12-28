@@ -3,11 +3,14 @@ import { encodeAbiParameters } from 'viem';
 import { btcPerPh, hashprice } from '../src/hashprice';
 
 afterEach(() => vi.unstubAllGlobals());
+let space: (path: string) => Response = () => new Response('busy', { status: 429 });
+afterEach(() => { space = () => new Response('busy', { status: 429 }); });
 /** A Bitcoin node at the given height with one block every 10 minutes, and a price feed of the given age in seconds. */
-const node = (height: number, age = 60, fee: number | null = 12_500_000, info: object = {}, spacing = 600, tipAge = 300) => vi.stubGlobal('fetch', async (_: string, init: { body: string }) => {
+const node = (height: number, age = 60, fee: number | null = 12_500_000, info: object = {}, spacing = 600, tipAge = 300) => vi.stubGlobal('fetch', async (url: string, init: { body: string }) => {
+  if (String(url).includes('mempool.space')) return space(String(url).split('/api/')[1]);
   const b = JSON.parse(init.body);
   if (!Array.isArray(b)) return Response.json({ jsonrpc: '2.0', id: b.id, result: encodeAbiParameters([{ type: 'uint80' }, { type: 'int256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint80' }], [1n, 100_000n * 10n ** 8n, 0n, BigInt(Math.floor(Date.now() / 1000) - age), 1n]) });
-  return Response.json(b.map((c: any) => ({ id: c.id, result: c.method === 'getblockheader' ? { height: Number(c.params[0]), difficulty: 5e13, confirmations: c.params[0] === '799999' ? -1 : 5 } : c.method === 'getblockchaininfo' ? { blocks: height, headers: height, chain: 'main', initialblockdownload: false, difficulty: 1e14, ...info } : fee === null ? null : { totalfee: fee, subsidy: 6.25e8, blockhash: String(c.params[0]), time: Math.floor(Date.now() / 1000) - tipAge - (height - c.params[0]) * spacing } })).reverse());
+  return Response.json(b.map((c: any) => ({ id: c.id, result: c.method === 'getblockheader' ? { height: Number(c.params[0]), difficulty: 5e13, confirmations: c.params[0] === '799999' ? -1 : 5 } : c.method === 'getblockchaininfo' ? { time: Math.floor(Date.now() / 1000) - tipAge, blocks: height, headers: height, chain: 'main', initialblockdownload: false, difficulty: 1e14, ...info } : fee === null ? null : { totalfee: fee, subsidy: 6.25e8, blockhash: String(c.params[0]), time: Math.floor(Date.now() / 1000) - tipAge - (height - c.params[0]) * spacing } })).reverse());
 });
 
 it('works out the income from difficulty, subsidy and fees', async () => {
@@ -55,6 +58,21 @@ it('gives no dollar value on an old price, and no value at all without fees', as
   await expect(hashprice({ network: '', unit: '', efficiency: '' })).rejects.toThrow('no answer to getblockstats');
 });
 
+it('uses the second source when the node is busy, and one list of fees instead of 144 requests', async () => {
+  const now = Math.floor(Date.now() / 1000), hash = 'a'.repeat(64);
+  space = (path) => path === 'v1/blocks' ? Response.json([{ height: 982_048, timestamp: now - 60, difficulty: 1e14 }]) : path.startsWith('block-height/') ? new Response(hash)
+    : path.startsWith('v1/block/') ? Response.json({ height: 800_000, timestamp: 1_690_168_629, difficulty: 5e13, extras: { totalFees: 12_500_000 } }) : Response.json(Array.from({ length: 144 }, (_, i) => ({ avgHeight: 982_048 - i, avgFees: 25_000_000 })));
+  vi.stubGlobal('fetch', async (url: string) => (String(url).includes('mempool.space') ? space(String(url).split('/api/')[1]) : new Response('busy', { status: 429 })));
+  expect(await hashprice({ network: '', unit: '', efficiency: '', block_height: '800000' })).toMatchObject({ source: 'mempool.space', block: 800_000, hashprice_sats_per_ph_day: expect.closeTo((86400e15 / (5e13 * 4294967296)) * 637_500_000, 4) });
+  await expect(hashprice({ network: '', unit: '', efficiency: '', block_height: '800001' })).rejects.toThrow('HTTP 429'); // the block that came back is another one
+  const list = space;
+  node(982_048);
+  space = list;
+  expect(await hashprice({ network: '', unit: '', efficiency: '' })).toMatchObject({ average_fees_btc: 0.25 });
+  space = () => Response.json(Array.from({ length: 144 }, (_, i) => ({ avgHeight: 981_000 - i, avgFees: 25_000_000 })));
+  expect(await hashprice({ network: '', unit: '', efficiency: '' })).toMatchObject({ average_fees_btc: 0.125 }); // an old list is not used
+});
+
 it('refuses other networks and broken units', async () => {
   await expect(hashprice({ network: 'bitcoin cash', unit: '', efficiency: '' })).rejects.toThrow('Only Bitcoin');
   await expect(hashprice({ network: '', unit: 'GH/s', efficiency: '' })).rejects.toThrow('"unit"');
@@ -78,4 +96,22 @@ it('works out a past block from its own reward and difficulty', async () => {
 it('does not quote near a change of difficulty when headers are ahead', async () => {
   node(1_007_998, 60, 1, { headers: 1_008_000 });
   await expect(hashprice({ network: '', unit: '', efficiency: '' })).rejects.toThrow('not up to date');
+});
+
+it('finds the unit and the efficiency in a whole question, and does not guess between two', async () => {
+  node(982_048);
+  const ask = (text: string) => hashprice({ network: text, unit: text, efficiency: text, block_height: '800000' });
+  expect(await ask('What did 1 PH/s of Bitcoin mining earn per day at block 800000?')).toMatchObject({ block: 800_000, unit: 'PH/s per day' });
+  expect(await ask('What does a Bitcoin miner earn per TH/s at block 800000?')).toMatchObject({ unit: 'TH/s per day' });
+  const now = (text: string) => hashprice({ network: text, unit: text, efficiency: text });
+  expect(await now('What does 1 PH/s of Bitcoin mining earn now with a machine of 17.5 J/TH?')).toMatchObject({ unit: 'PH/s per day', efficiency_j_per_th: 17.5 });
+  await expect(ask('Is it 5 TH/s or 5 PH/s for Bitcoin at block 800000?')).rejects.toThrow('more than one');
+  await expect(ask('What did 1 PH/s of Bitcoin Cash mining earn at block 800000?')).rejects.toThrow('Only Bitcoin');
+  await expect(ask('What did 1 PH/s of Litecoin earn?')).rejects.toThrow('Only Bitcoin');
+  const unit = (text: string) => hashprice({ network: '', unit: text, efficiency: '' });
+  expect(await unit('What is the daily Bitcoin hashprice per TH?')).toMatchObject({ unit: 'TH/s per day' });
+  await expect(unit('What is the Litecoin hashprice per TH/s?')).rejects.toThrow('Only Bitcoin');
+  await expect(unit('What does Bitcoin mining earn per TH/s per hour?')).rejects.toThrow('per day');
+  await expect(hashprice({ network: 'What is the hashprice on Bitcoin testnet?', unit: '', efficiency: '' })).rejects.toThrow('Only Bitcoin');
+  await expect(hashprice({ network: '', unit: '', efficiency: 'What would a machine at -17.5 J/TH earn?' })).rejects.toThrow('"efficiency"');
 });

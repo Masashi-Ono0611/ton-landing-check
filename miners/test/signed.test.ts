@@ -1,4 +1,4 @@
-import { generateKeyPairSync, sign as edSign } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign as edSign } from 'node:crypto';
 import { Address } from '@ton/core';
 import { keyPairFromSeed, sign } from '@ton/crypto';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -56,6 +56,21 @@ describe('other signatures', () => {
     expect(await ask({ document: 'hello', checksum: `sha256:${sum}` })).toMatchObject({ status: 'unchanged', genuine: null, checksum_matches: true });
     expect((await ask({ document: 'hello ', checksum: sum })).genuine).toBe(false);
     expect((await ask({ document: 'hello', checksum: '5d41402abc4b2a76b9719d911017c592' })).genuine).toBeNull(); // MD5
+  });
+  it('finds the checksum in a whole question', async () => {
+    const sum = '2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824';
+    expect(await ask({ document: 'hello', checksum: `Is the document text "hello" unchanged? Its SHA-256 checksum is ${sum}.` })).toMatchObject({ status: 'unchanged' });
+    expect(await ask({ document: 'hellO', checksum: `Is the document text "hellO" unchanged? Its SHA-256 checksum is ${sum}.` })).toMatchObject({ status: 'altered', genuine: false });
+    await expect(ask({ document: 'hello', checksum: `Is it ${sum} or ${'ab'.repeat(32)} ?` })).rejects.toThrow('more than one');
+    await expect(ask({ document: 'hello', checksum: `Its MD5 checksum is ${sum}` })).rejects.toThrow('MD5');
+    await expect(ask({ document: 'hello', checksum: `Use MD5, not SHA-256. The MD5 checksum is ${sum}` })).rejects.toThrow('more than one kind');
+    await expect(ask({ document: 'hello', checksum: `The SHA-256 checksum is ${sum}hello` })).rejects.toThrow('not a SHA-256');
+    await expect(ask({ document: 'hello', checksum: `The SHA-256 checksum is ${sum}_00` })).rejects.toThrow('not a SHA-256');
+    await expect(ask({ document: 'hello', checksum: `The SHA-256 checksum is "${sum}/00"` })).rejects.toThrow('not a SHA-256');
+    await expect(ask({ document: 'MD5', checksum: `The "MD5" checksum is ${createHash('sha256').update('MD5').digest('hex')}` })).rejects.toThrow('says MD5');
+    await expect(ask({ document: 'MD5', checksum: `Its MD5 checksum is ${createHash('sha256').update('MD5').digest('hex')}` })).rejects.toThrow('says MD5');
+    await expect(ask({ document: 'hello', checksum: 'Is this text unchanged?' })).rejects.toThrow('not a SHA-256');
+    expect(await ask({ document: `see ${sum}`, checksum: `Is "see ${sum}" unchanged? Its MD5 is 5d41402abc4b2a76b9719d911017c592` })).toMatchObject({ status: 'altered' });
   });
   it('says what is missing instead of guessing', async () => {
     expect((await ask({ document: 'A PDF with a notary seal' })).status).toBe('undetermined');

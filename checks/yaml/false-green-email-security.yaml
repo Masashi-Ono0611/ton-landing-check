@@ -25,6 +25,10 @@ endpoints:
             type: string
             intents: ["*"]
             description: "Domain name or email address to check, such as example.com. Leave empty if raw headers are given."
+          - name: record_type
+            type: string
+            intents: ["*"]
+            description: "The DNS record type that the question names: MX or TXT. SPF, DKIM and DMARC are TXT records. All of them are read in any case."
           - name: message
             type: string
             intents: ["*"]
@@ -43,6 +47,9 @@ input_schema:
     domain:
       type: string
       description: "Domain name or email address to check, such as example.com. Leave empty if raw headers are given."
+    record_type:
+      type: string
+      description: "The DNS record type that the question names: MX or TXT. SPF, DKIM and DMARC are TXT records. All of them are read in any case."
     message:
       type: string
       description: "Raw email headers, or the whole message, when the question supplies one. Keep the line breaks."
@@ -69,6 +76,7 @@ intent_mapping:
     endpoint: /mail
     input:
       domain: { from: domain }
+      record_type: { from: record_type }
       message: { from: message }
     output:
       lookup_ok: { path: lookup_ok }
