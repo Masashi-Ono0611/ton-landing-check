@@ -1,5 +1,7 @@
+import { atBlock } from './atblock';
 import { authentic, codeIn } from './authentic';
 import { InputError } from './errors';
+import { hashprice } from './hashprice';
 import { invoice } from './invoice';
 import { dns } from './names';
 import { lookupTx } from './lookup';
@@ -27,6 +29,8 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
   },
   '/signed': (q) => signed({ document: q.get('document') ?? '', signature: q.get('signature') ?? '', signer: q.get('signer') ?? '', domain: (q.get('domain') ?? '').trim(), timestamp: (q.get('timestamp') ?? '').trim(), checksum: q.get('checksum') ?? '' }),
   '/balance': (q) => balance({ address: q.get('address') ?? '', chain: q.get('chain'), token: q.get('token') ?? '' }),
+  '/at-block': (q) => atBlock({ address: q.get('address') ?? '', block: q.get('block') ?? '', chain: q.get('chain'), metric: q.get('metric') ?? '' }),
+  '/hashprice': (q) => hashprice({ network: q.get('network') ?? '', unit: q.get('unit') ?? '', efficiency: q.get('efficiency') ?? '', block_height: q.get('block_height') ?? '' }),
   '/supply': (q) => supply({ token: q.get('token') ?? '', chain: q.get('chain') }),
   '/liquidity': (q) => liquidity({ pool: q.get('pool') ?? '', chain: q.get('chain') }),
   '/verify': (q) => verify({ tx_hash: q.get('tx_hash') ?? '', chain: q.get('chain'), from: q.get('from') ?? '', to: q.get('to') ?? '', amount: q.get('amount') ?? '', token: q.get('token') ?? '' }),

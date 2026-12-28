@@ -1,11 +1,13 @@
+import { cve, triage } from './cve.ts';
 import { InputError, type Answer } from './errors.ts';
 import { health } from './health.ts';
 import { mail } from './mail.ts';
 import { payment } from './payment.ts';
+import { reserves } from './reserves.ts';
 import { sanctions, type Lists } from './sanctions.ts';
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
-const PATHS = ['/health', '/mail', '/sanctions', '/payment'];
+const PATHS = ['/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage'];
 const CHECKERS = 4;
 
 type Env = {
@@ -41,6 +43,9 @@ export class Checker {
       if (pathname === '/health') a = await health({ url: get('url'), expect: get('expect') });
       else if (pathname === '/mail') a = await mail({ domain: get('domain'), message: q.get('message') ?? '' });
       else if (pathname === '/payment') a = payment({ number: get('number'), institution: get('institution') });
+      else if (pathname === '/reserves') a = await reserves({ asset: get('asset') });
+      else if (pathname === '/cve') a = await cve({ cve: get('cve'), version: get('version') });
+      else if (pathname === '/triage') a = await triage({ cves: get('cves') });
       else a = sanctions({ name: get('name'), list: get('list') }, await this.load(), Date.now());
       return json(a);
     } catch (e) {

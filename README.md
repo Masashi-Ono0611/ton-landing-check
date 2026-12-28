@@ -13,7 +13,7 @@ It started with a payment of 111 GRAM. The websites that people use called it su
 
 ## Try it
 
-No key is needed.
+No key is needed. In a browser: [follow a payment](https://ton-direct-miners.ton-direct-miners.workers.dev/).
 
 ```bash
 curl "https://ton-direct-miners.ton-direct-miners.workers.dev/authentic?code=Top%20Hat%20%231"
@@ -32,7 +32,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/health?url=https%3A%2F%2
 | Validation by the network | Miners |
 |---|---|
 | Passed | Landing check, supply, liquidity, gas, names, authenticity, transaction lookup, validator, signed text, API health, email security, payment number |
-| Waiting | Balance |
+| Waiting | Balance on TON, state at a past block, Bitcoin hashprice, CVE score, order of fixes, reserves |
 | Failed, given up | Swap routes, invoice check and sanctions names (three times each), yields (twice) |
 
 "Passed" means that the network asked at least three questions, and more than half of the answers were right. It is a small test.

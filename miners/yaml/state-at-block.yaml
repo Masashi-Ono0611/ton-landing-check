@@ -1,0 +1,99 @@
+version: "1"
+kind: miner
+slug: state-at-block
+protocol: generic
+name: "Balance and Nonce at a Block"
+description: "Reads the native balance and the transaction count of an address at a past block. Compares two independent archive nodes on Ethereum and Polygon. Gives the time of the block, and says what the transaction count does and does not count."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://ton-direct-miners.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 2
+
+endpoints:
+  - path: /at-block
+    external_path: /at-block
+    method: GET
+    description: "ETH, POL or other native balance and transaction count (nonce) of one address at a stated block. Exact to the last digit."
+    intents: [ONCHAIN_METRIC_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: address
+            type: string
+            intents: ["*"]
+            description: "The full address that the question names, or an ENS name."
+          - name: block
+            type: string
+            intents: ["*"]
+            description: "The block number that the question names, for example 23000000."
+        optional:
+          - name: chain
+            type: string
+            intents: ["*"]
+            description: "Chain name: ethereum, polygon or arbitrum. Also base, optimism, bsc, avalanche and ton (balance only). Empty means ethereum."
+          - name: metric
+            type: string
+            intents: ["*"]
+            description: "\"balance\" or \"transaction count\", whichever the question asks for. Both are always returned."
+
+semantics:
+  supported_intents:
+    - ONCHAIN_METRIC_VERIFY_GENERAL
+  signal_mapping:
+    label_field: value
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [address, block]
+  properties:
+    address:
+      type: string
+      description: "The full address that the question names, or an ENS name."
+    block:
+      type: string
+      description: "The block number that the question names, for example 23000000."
+    chain:
+      type: string
+      description: "Chain name: ethereum, polygon or arbitrum. Also base, optimism, bsc, avalanche and ton (balance only). Empty means ethereum."
+    metric:
+      type: string
+      description: "\"balance\" or \"transaction count\", whichever the question asks for. Both are always returned."
+
+output_schema:
+  type: object
+  required: [answer]
+  properties:
+    address: { type: string }
+    chain: { type: string }
+    block: { type: number }
+    value: { type: string }
+    balance: { type: number }
+    balance_exact: { type: string }
+    balance_wei: { type: string }
+    balance_gwei: { type: [number, "null"] }
+    token_symbol: { type: string }
+    transaction_count: { type: [number, "null"] }
+    account_type: { type: [string, "null"] }
+    nodes_agreeing: { type: number }
+    source: { type: string }
+    as_of: { type: [string, "null"] }
+    answer: { type: string }
+
+intent_mapping:
+  ONCHAIN_METRIC_VERIFY_GENERAL:
+    endpoint: /at-block
+    input:
+      address: { from: address }
+      block: { from: block }
+      chain: { from: chain }
+      metric: { from: metric }
+    output:
+      balance_gwei: { path: balance_gwei }
+      tx_count: { path: transaction_count }
+      address: { path: address }
+      chain: { path: chain }
+      block: { path: block }

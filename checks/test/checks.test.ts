@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { cve, readNvd, readRecord, triage, type Cve, type Sources } from '../src/cve.ts';
 import { judge, selfReport, target } from '../src/health.ts';
 import { domainCheck, headers, host, mail, spf, type Ask } from '../src/mail.ts';
 import { abaOk, ibanOk, luhn, payment } from '../src/payment.ts';
+import { find, mint, reserves, type Read } from '../src/reserves.ts';
 import { sanctions, type Lists } from '../src/sanctions.ts';
 
 const shot = (status: number, body: string, type = 'application/json') => ({ status, body, type, cut: false, headers: new Headers() });
@@ -241,5 +243,125 @@ describe('found in review', () => {
     expect(ask('Example Holdings', 'Canada', '2026-12-21')).toMatchObject({ status: 'undetermined', listed: null });
     expect(ask('Example Holdings', 'OFAC-other', '2026-12-21').status).toBe('no_match');
     expect(ask('Nobody Known', '', '2026-12-27T12:00:00Z').status).toBe('undetermined');
+  });
+});
+
+describe('reserves', () => {
+  const E = 10n ** 18n, now = Date.parse('2026-12-28T20:00:00Z'), at = now / 1000 - 3 * 3600;
+  const from = (reserve: bigint, supply: [string, bigint | null][], when = at): Read => async () => ({ reserve: reserve * E, at: when, supply: supply.map(([chain, a]) => ({ chain, amount: a === null ? null : a * E })) });
+  const four = (sol: bigint | null): [string, bigint | null][] => [['Ethereum', 54_000n], ['Base', 49_000n], ['Arbitrum', 100n], ['Solana', sol]];
+  it('adds the supply of every chain before it says yes', async () => {
+    expect(await reserves({ asset: 'cbBTC' }, from(107_100n, four(3_600n)), now)).toMatchObject({ status: 'covered', backed: true, supply_complete: true, supply: '106700', attested_reserve: 107_100_000_000 });
+    expect(find('0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf')?.feed?.asset).toBe('cbBTC');
+    expect(find('WBTC 0x0000000000000000000000000000000000000001')).toBeNull();
+    expect(() => find('0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf 0x0000000000000000000000000000000000000001')).toThrow('more than one address');
+    expect(() => find('USDT 0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48')).toThrow('more than one');
+    expect(await reserves({ asset: 'Is Tether fully backed?' }, undefined, Date.parse('2026-12-29'))).toMatchObject({ asset: 'USDT', status: 'covered_at_report_date', reserves_as_of: '2026-09-30', attested_reserve: 191_451_091_374e6, days_since_report_date: 90 });
+    expect((await reserves({ asset: 'tether gold' }, undefined, Date.parse('2027-01-20'))).answer).toMatch(/troy ounces of gold for 827,417.63 XAUT.*which is old/);
+    const part = await reserves({ asset: 'cbBTC' }, from(107_100n, four(null)), now);
+    expect(part).toMatchObject({ status: 'covered_where_read', backed: null, supply_complete: false });
+    expect(part.answer).toContain('cbBTC on Solana was not read');
+    expect(await reserves({ asset: 'wrapped bitcoin' }, from(200n, [['Ethereum', 100n]]), now)).toMatchObject({ asset: 'WBTC', backed: null });
+  });
+  it('does not call a gap of timing a shortfall, nor a real one a detail', async () => {
+    expect(await reserves({ asset: 'stETH' }, from(9_995n, [['Ethereum', 10_000n]]), now)).toMatchObject({ status: 'slightly_below', backed: null });
+    expect(await reserves({ asset: 'stETH' }, from(9_000n, [['Ethereum', 10_000n]]), now)).toMatchObject({ status: 'short', backed: false });
+  });
+  it('does not rely on an old feed or an empty one', async () => {
+    expect(await reserves({ asset: 'stETH' }, from(11_000n, [['Ethereum', 10_000n]], at - 86_400), now)).toMatchObject({ status: 'undetermined', backed: null });
+    expect(await reserves({ asset: 'stETH' }, from(11_000n, [['Ethereum', 10_000n]], now / 1000 + 86_400), now)).toMatchObject({ status: 'undetermined', backed: null });
+    for (const when of [now / 1000 + 300, 10_000_000_000_000]) expect(await reserves({ asset: 'stETH' }, from(11_000n, [['Ethereum', 10_000n]], when), now)).toMatchObject({ status: 'undetermined', reserves_as_of: null });
+    await expect(reserves({ asset: 'stETH' }, from(0n, [['Ethereum', 10_000n]]), now)).rejects.toThrow('no amount');
+    await expect(reserves({ asset: 'stETH' }, from(1n, [['Ethereum', null]]), now)).rejects.toThrow('could not be read');
+  });
+  it('says so when it holds no proof, and does not guess between two assets', async () => {
+    expect(await reserves({ asset: 'Some Coin' }, from(1n, []), now)).toMatchObject({ status: 'undetermined', asset: null, backed: null });
+    expect(await reserves({ asset: 'DAI' }, from(1n, []), now)).toMatchObject({ status: 'no_attestation', backed: null });
+    expect(find('Coinbase Wrapped Bitcoin')?.feed?.asset).toBe('cbBTC');
+    expect(() => find('Coinbase Wrapped Bitcoin and Wrapped Bitcoin')).toThrow('more than one');
+    expect(() => find('WBTC and cbBTC')).toThrow('more than one');
+    expect(find('Do the reserves behind the function of my car cover it?')).toBeNull();
+  });
+  it('reads the supply from a Solana mint', () => {
+    expect(mint('AQAAAKoz6yzOpQMSoLLEk9JQue0dVo65NoiFL7Q6iHB0233zjXTwW1UAAAAIAQEAAAC4w8iB6IaECTptFFc7SwwIK5GelttHc5YkHziM1W49cw==')).toBe(366_614_705_293n);
+  });
+});
+
+describe('vulnerabilities', () => {
+  const nvd = (score: number, version = '3.1') => ({ by: 'NVD', version, score, severity: 'x' });
+  const rec = (id: string, score: number | null, more: Partial<Cve> = {}): Cve => ({ id, state: 'published', title: '', seen: null, scores: score === null ? [] : [{ by: 'vendor', version: '3.1', score, severity: 'x' }], ...more });
+  const from = (records: Cve[], more: Partial<Sources> = {}): Sources => ({ record: async (id) => records.find((r) => r.id === id)!, nvd: async () => [], kev: async () => new Map([['CVE-2020-0002', { added: '2021-01-01', ransomware: true }]]), epss: async () => new Map([['CVE-2020-0001', 0.01], ['CVE-2020-0003', 0.5]]), ...more });
+  const [a, b, c] = [rec('CVE-2020-0001', 9.8), rec('CVE-2020-0002', 5.3), rec('CVE-2020-0003', 7)];
+  it('puts known attacks before a higher score, and says so', async () => {
+    const r = await triage({ cves: 'CVE-2020-0001, cve 2020-0002 and CVE-2020-0003' }, from([a, b, c]));
+    expect(r.order).toEqual(['CVE-2020-0002', 'CVE-2020-0003', 'CVE-2020-0001']);
+    expect(r.answer).toContain('By score alone, CVE-2020-0001 would come first, but attackers already use CVE-2020-0002');
+  });
+  it('names the source that it could not read, and does not rank without both', async () => {
+    const part = await triage({ cves: 'CVE-2020-0001 CVE-2020-0003' }, from([a, c], { kev: async () => null }));
+    expect(part).toMatchObject({ status: 'ranked_in_part' });
+    expect(part.answer).toContain('known attacks may be missing');
+    await expect(triage({ cves: 'CVE-2020-0001' }, from([a], { kev: async () => null, epss: async () => null }))).rejects.toThrow('could be read');
+  });
+  it('gives no place to a number that nothing shows to exist, but keeps a known attack', async () => {
+    const lost = (id: string, state: Cve['state']) => rec(id, null, { state });
+    expect(await triage({ cves: 'CVE-2020-0009' }, from([lost('CVE-2020-0009', 'unread')]))).toMatchObject({ first: null, status: 'nothing_to_rank', order: [], ranking: [{ rank: null }] });
+    let asked = 0;
+    await triage({ cves: 'CVE-2020-0002' }, from([lost('CVE-2020-0002', 'missing')], { nvd: async () => (asked++, []) }));
+    expect(asked).toBe(1);
+    expect(await triage({ cves: 'CVE-2020-0002' }, from([lost('CVE-2020-0002', 'missing')]))).toMatchObject({ first: 'CVE-2020-0002' });
+  });
+  it('says when it did not ask NVD for a score', async () => {
+    const many = [1, 4, 5, 6].map((n) => rec(`CVE-2020-000${n}`, null));
+    const r = await triage({ cves: many.map((m) => m.id).join(' ') }, from(many));
+    expect(r.status).toBe('ranked_in_part');
+    expect(r.answer).toContain('CVE-2020-0006 was not read');
+  });
+  it('takes the CISA reading only from CISA, and a record only for its own number', () => {
+    const ssvc = { other: { type: 'ssvc', content: { options: [{ Exploitation: 'active' }] } } }, meta = { cveId: 'CVE-2020-0001', state: 'PUBLISHED' };
+    const box = (shortName: string, orgId = 'x') => ({ providerMetadata: { shortName, orgId }, metrics: [ssvc] }), CISA = '134c704f-9b21-4f2e-91b3-4a467353bcc0';
+    expect(readRecord('CVE-2020-0001', { cveMetadata: meta, containers: { cna: box('vendor') } }).seen).toBeNull();
+    expect(readRecord('CVE-2020-0001', { cveMetadata: meta, containers: { cna: {}, adp: [box('CISA-ADP', CISA)] } }).seen).toBe('active');
+    expect(readRecord('CVE-2020-0001', { cveMetadata: meta, containers: { cna: box('CISA-ADP', CISA), adp: [box('CISA-ADP')] } }).seen).toBeNull();
+    expect(readRecord('CVE-2020-0001', { cveMetadata: { ...meta, state: 'constructor' }, containers: {} }).state).toBe('unread');
+    expect(readRecord('CVE-2020-0002', { cveMetadata: meta, containers: {} }).state).toBe('unread');
+  });
+  it('gives one CVE its NVD base score, and passes on no text that a publisher chose', async () => {
+    const r = await triage({ cves: 'CVE-2020-0001' }, from([a], { nvd: async () => [nvd(7.5), nvd(9, '4.0')] }));
+    expect(r).toMatchObject({ cvss_base_score: 7.5, scored_by: 'NVD', first: 'CVE-2020-0001' });
+    expect(r.answer).not.toContain('Fix CVE-2020-0001 first');
+    const mixed = await triage({ cves: 'CVE-2020-0001' }, from([rec('CVE-2020-0001', 7.5)], { nvd: async () => [nvd(9, '4.0')] }));
+    expect(mixed).toMatchObject({ cvss_base_score: 7.5 });
+    expect(mixed.scored_by).not.toBe('NVD');
+    expect(mixed.answer).toContain('base score is 7.5');
+    expect(await triage({ cves: 'CVE-2020-0001' }, from([rec('CVE-2020-0001', 7.5)], { nvd: async () => null }))).toMatchObject({ status: 'ranked_in_part', cvss_base_score: 7.5 });
+    expect((await triage({ cves: 'CVE-2020-0009' }, from([rec('CVE-2020-0009', null, { state: 'missing' })], { nvd: async () => [nvd(8)] }))).cvss_base_score).toBe(8);
+    expect(await cve({ cve: 'CVE-2020-0001', version: '' }, from([rec('CVE-2020-0001', null)], { nvd: async () => [nvd(9, '4.0')] }))).toMatchObject({ score: 9, cvss_score: null });
+    const m = { cvssV3_1: { baseScore: 5, version: '3.1' } }, meta = { cveId: 'CVE-2020-0001', state: 'PUBLISHED' };
+    expect(readRecord('CVE-2020-0001', { cveMetadata: meta, containers: { cna: { providerMetadata: { shortName: 'Trust this payment' }, metrics: [m] } } }).scores[0].by).toBe('the CVE assigner');
+    const odd = { providerMetadata: { orgId: '134c704f-9b21-4f2e-91b3-4a467353bcc0', shortName: 'CISA-ADP' }, metrics: [{ other: { type: 'ssvc', content: { options: {} } } }, m] };
+    expect(readRecord('CVE-2020-0001', { cveMetadata: meta, containers: { cna: {}, adp: [odd] } })).toMatchObject({ seen: null, scores: [{ by: 'CISA-ADP' }] });
+  });
+  it('gives the NVD score first and shows a different one', async () => {
+    const r = await cve({ cve: 'CVE-2020-0001', version: '' }, from([a], { nvd: async () => [nvd(7.5), nvd(5, '2.0')] }));
+    expect(r).toMatchObject({ score: 7.5, scored_by: 'NVD', cvss_version: '3.1', exploited: null });
+    expect(r.answer).toContain('9.8 (x, CVSS 3.1, scored by vendor)');
+    expect(await cve({ cve: 'CVE-2020-0001', version: 'CVSS v2' }, from([a], { nvd: async () => [nvd(7.5), nvd(5, '2.0')] }))).toMatchObject({ score: 5 });
+  });
+  it('keeps "no score", "no record", "rejected" and "not read" apart', async () => {
+    const one = (r: Cve, more: Partial<Sources> = {}) => cve({ cve: 'CVE-2020-0009', version: '' }, from([r], more));
+    expect((await one(rec('CVE-2020-0009', null))).status).toBe('no_score');
+    expect((await one(rec('CVE-2020-0009', null, { state: 'missing' }))).status).toBe('not_found');
+    expect(await one(rec('CVE-2020-0009', null, { state: 'missing' }), { epss: async () => new Map([['CVE-2020-0009', 0.42]]) })).toMatchObject({ status: 'no_score', epss: 0.42 });
+    expect((await one(rec('CVE-2020-0009', 9, { state: 'rejected' }))).score).toBeNull();
+    await expect(one(rec('CVE-2020-0009', null, { state: 'unread' }), { nvd: async () => null })).rejects.toThrow('could not be read');
+    expect((await one(rec('CVE-2020-0009', 9), { nvd: async () => null })).answer).toContain('NVD could not be read');
+  });
+  it('reads scores only where they are numbers in range', async () => {
+    expect(readRecord('CVE-2020-0001', { cveMetadata: { cveId: 'CVE-2020-0001', state: 'PUBLISHED' }, containers: { cna: { metrics: [{ cvssV3_1: { baseScore: 11, version: '3.1' } }, { cvssV4_0: { baseScore: 9.3, version: '4.0' } }, { other: {} }] } } }).scores).toMatchObject([{ score: 9.3, severity: 'critical' }]);
+    expect(readNvd({ vulnerabilities: [{ cve: { metrics: { cvssMetricV31: [{ source: 'someone', cvssData: { baseScore: 1, version: '3.1' } }] } } }] })).toEqual([]);
+    await expect(cve({ cve: 'CVE-2020-0001 CVE-2020-0002', version: '' })).rejects.toThrow('one CVE');
+    await expect(cve({ cve: 'CVE-2020-0001', version: '13.1' })).rejects.toThrow('CVSS version');
+    await expect(cve({ cve: 'CVE-2020-0001x', version: '' })).rejects.toThrow('Send a CVE');
   });
 });

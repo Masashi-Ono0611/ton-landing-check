@@ -47,6 +47,8 @@ Most TON services copy an indexer. These answers come from the contracts, so the
 | `/supply` | `TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL` | `token`, optional `chain` |
 | `/liquidity` | `LIQUIDITY_DEPTH_VERIFY_GENERAL` | `pool`, `chain` |
 | `/gas` | `GAS_PRICE_GENERAL` | `chain`, optional `block` |
+| `/at-block` | `ONCHAIN_METRIC_VERIFY_GENERAL` | `address`, `block`, optional `chain`, `metric` |
+| `/hashprice` | `MINING_HASHPRICE_VERIFY_GENERAL` | optional `block_height`, `unit`, `efficiency` |
 
 ## Where the data comes from
 
@@ -54,6 +56,8 @@ Most TON services copy an indexer. These answers come from the contracts, so the
 |---|---|
 | Public TON liteservers, over TCP | Everything on TON. Each answer is read at one block |
 | PublicNode, then dRPC when PublicNode has no answer | EVM chains and the Ethereum beacon chain |
+| dRPC, Tenderly and Blast public archive nodes | Balances and transaction counts at a past block. On Ethereum and Polygon two of them must agree |
+| PublicNode Bitcoin node, Chainlink BTC/USD | The income from mining |
 | `nft.fragment.com` | The model, backdrop and symbol of a gift |
 | `t.me/nft` | Whether a gift exists that never left Telegram. Only the title is read |
 | STON.fi API | Swap simulation on STON.fi. DeDust is read from its contracts |
@@ -89,6 +93,8 @@ Then open `http://localhost:8787/gas?chain=ton`.
 - `/authentic` cannot prove that a physical product is genuine. A correct check digit only shows that the number is well formed, and the answer says so.
 - Three miners did not pass validation. The network rejected `/route` three times: it answered every question, but no answer matched the reference, and the reason is not published. It rejected `/yield` twice, because the questions cover many more protocols than it reads. It rejected `/invoice` three times: the questions are about orders in web shops, with items, discounts and taxes, and this service reads payments on a blockchain. We do not count these three as working contributions.
 - `/route` compares one or two pools per route on Uniswap v3 and v2, PancakeSwap v3, SushiSwap, Curve and Aerodrome, and splits an order over at most two routes. It does not see private market makers, so an aggregator can be better for large orders.
+- `/at-block` does not give the number of transactions that an address received. On chains other than Ethereum and Polygon only one node keeps old states, and the answer says that nothing confirms it.
+- `/hashprice` covers Bitcoin only. It is income before electricity and pool fees. For a past block it uses the fees of that block alone, and gives no dollar value, because the price of that day is not read. The next difficulty is not rounded in the way that Bitcoin stores it, so it can be off by up to 0.05%.
 - `/validator` covers TON and Ethereum. Free Ethereum nodes keep only the last epochs, so its rate is a short sample. TON does not record the share of blocks per validator.
 - `/yield` measures staking tokens over the last week, and lending rates at this moment. Extra reward tokens are left out.
 - The public nodes limit the number of calls per address, and a Worker shares its address with others. A busy moment can give an error. It never gives an old or guessed value.
