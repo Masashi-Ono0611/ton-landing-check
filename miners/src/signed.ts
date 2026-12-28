@@ -145,9 +145,17 @@ export async function signed(q: SignedQuery, keyOf: KeyOf = readKey, byContract:
   }
 
   // 6. A checksum
+  // The network can put the whole question here. Then take the one value in it that has the length of a checksum.
+  const sentence = q.checksum.trim().split(/\s+/).length > 2;
+  // The question can quote the document, which can hold values and names of its own. Only the quotation is left out.
+  const rest = ['""', "''", '“”', '``'].reduce((t, [open, close]) => (q.document && !/^(?:sha-?\d+|md5)$/i.test(q.document.trim()) ? t.replaceAll(open + q.document + close, ' "" ') : t), q.checksum);
+  const values = new Set([...rest.matchAll(/(?<=^|[\s"'`“‘(\[:=])(?:0x)?([0-9a-f]{128}|[0-9a-f]{96}|[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})(?=["'`”’)\].,;:?!]*(?:\s|$))/gi)].map((m) => m[1].toLowerCase()));
+  if (sentence && values.size > 1) throw new InputError('"checksum" holds more than one value. Send only the one that belongs to the document.');
+  const names = new Set([...rest.matchAll(/\b(?:sha-?(?:1|256|384|512)|md5)\b/gi)].map((m) => m[0].toLowerCase().replace('-', '')));
+  if (sentence && names.size > 1) throw new InputError('"checksum" names more than one kind of checksum. Send only the value.');
   const said = /^([a-z][a-z0-9-]*)\s*[:=\s]/i.exec(q.checksum.trim())?.[0];
-  const label = said?.toLowerCase().replace(/[^a-z0-9]/g, '');
-  const sum = q.checksum.trim().slice(said?.length ?? 0).trim().toLowerCase().replace(/^0x/, '');
+  const label = sentence ? (names.size === 1 ? [...names][0] : undefined) : said?.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const sum = sentence ? ([...values][0] ?? 'none') : q.checksum.trim().slice(said?.length ?? 0).trim().toLowerCase().replace(/^0x/, '');
   if (sum && q.document) {
     const name = ({ 64: 'sha256', 128: 'sha512', 40: 'sha1', 32: 'md5', 96: 'sha384' } as Record<number, string>)[sum.length];
     if (!name || !/^[0-9a-f]+$/.test(sum)) throw new InputError('"checksum" is not a SHA-256, SHA-512, SHA-384, SHA-1 or MD5 value in hex.');

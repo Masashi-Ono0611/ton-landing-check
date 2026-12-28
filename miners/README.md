@@ -95,7 +95,7 @@ Then open `http://localhost:8787/gas?chain=ton`.
 - `/route` compares one or two pools per route on Uniswap v3 and v2, PancakeSwap v3, SushiSwap, Curve and Aerodrome, and splits an order over at most two routes. It does not see private market makers, so an aggregator can be better for large orders.
 - `/at-block` does not give the number of transactions that an address received. On chains other than Ethereum and Polygon only one node keeps old states, and the answer says that nothing confirms it.
 - `/hashprice` covers Bitcoin only. It is income before electricity and pool fees. For a past block it uses the fees of that block alone, and gives no dollar value, because the price of that day is not read. The next difficulty is not rounded in the way that Bitcoin stores it, so it can be off by up to 0.05%.
-- `/validator` covers TON and Ethereum. Free Ethereum nodes keep only the last epochs, so its rate is a short sample. TON does not record the share of blocks per validator.
+- `/validator` covers TON and Ethereum. On Ethereum it takes up to three validators in one question, and then gives each one its own entry instead of one shared value. Free Ethereum nodes keep only the last epochs, so its rate is a short sample. TON does not record the share of blocks per validator.
 - `/yield` measures staking tokens over the last week, and lending rates at this moment. Extra reward tokens are left out.
 - The public nodes limit the number of calls per address, and a Worker shares its address with others. A busy moment can give an error. It never gives an old or guessed value.
 

@@ -41,7 +41,7 @@ export class Checker {
     try {
       let a: Answer;
       if (pathname === '/health') a = await health({ url: get('url'), expect: get('expect') });
-      else if (pathname === '/mail') a = await mail({ domain: get('domain'), message: q.get('message') ?? '' });
+      else if (pathname === '/mail') a = await mail({ domain: get('domain'), message: q.get('message') ?? '', record_type: get('record_type') });
       else if (pathname === '/payment') a = payment({ number: get('number'), institution: get('institution') });
       else if (pathname === '/reserves') a = await reserves({ asset: get('asset') });
       else if (pathname === '/cve') a = await cve({ cve: get('cve'), version: get('version') });

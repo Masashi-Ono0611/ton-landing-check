@@ -9,7 +9,7 @@ It started with a payment of 111 GRAM. The websites that people use called it su
 - [Why TON, what we measured, and where we were wrong](docs/why-ton.md)
 - [The TON miners: what each one answers, its sources and its limits](miners/README.md)
 - [False Green: the same doubt, outside TON](checks/README.md)
-- [What Telegraph answered about TON before we joined](evidence/README.md)
+- [What Telegraph answered about TON, before and after we joined](evidence/README.md)
 
 ## Try it
 
@@ -31,11 +31,11 @@ curl "https://false-green.ton-direct-miners.workers.dev/health?url=https%3A%2F%2
 
 | Validation by the network | Miners |
 |---|---|
-| Passed | Landing check, supply, liquidity, gas, names, authenticity, transaction lookup, validator, signed text, API health, email security, payment number |
-| Waiting | Balance on TON, state at a past block, Bitcoin hashprice, CVE score, order of fixes, reserves |
+| Passed | Landing check, supply, liquidity, gas, names, authenticity, transaction lookup, validator, signed text, API health, email security, payment number, Bitcoin hashprice, CVE score, order of fixes, reserves |
+| Waiting for a first result | Balance on TON, state at a past block |
 | Failed, given up | Swap routes, invoice check and sanctions names (three times each), yields (twice) |
 
-"Passed" means that the network asked at least three questions, and more than half of the answers were right. It is a small test.
+"Passed" means that the network asked at least three questions, and more than half of the answers were right. It is a small test. When we change a registration, the network tests that miner again. The validator check and the gift check are in that queue now, and they stay in service.
 
 The service runs on Cloudflare Workers. It is registered on the Telegraph test network (Ethereum Sepolia), and it reads the real TON and EVM networks.
 

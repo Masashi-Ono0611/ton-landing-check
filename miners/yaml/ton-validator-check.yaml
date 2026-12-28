@@ -40,9 +40,9 @@ semantics:
 
 input_schema:
   type: object
-  required: [validator]
+  required: [validator_index]
   properties:
-    validator:
+    validator_index:
       type: string
       description: "Ethereum validator index or 0x public key, or TON validator wallet address, ADNL address or public key."
     chain:
