@@ -60,6 +60,11 @@ output_schema:
   type: object
   required: [status, answer]
   properties:
+    tx_status: { type: string }
+    block_number: { type: [integer, "null"] }
+    tx_from: { type: [string, "null"] }
+    tx_to: { type: [string, "null"] }
+    value_native: { type: [string, "null"] }
     status: { type: string }
     chain: { type: [string, "null"] }
     tx_hash: { type: string }
@@ -76,6 +81,9 @@ intent_mapping:
       chain: { from: chain }
       account: { from: account }
     output:
-      status: { path: status }
-      transfers: { path: transfers }
-      as_of: { path: as_of }
+      tx_hash: { path: tx_hash }
+      status: { path: tx_status }
+      from: { path: tx_from }
+      to: { path: tx_to }
+      block_number: { path: block_number }
+      value_eth: { path: value_eth }

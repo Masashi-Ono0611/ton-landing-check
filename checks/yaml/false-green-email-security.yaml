@@ -1,0 +1,74 @@
+version: "1"
+kind: miner
+slug: false-green-email-security
+protocol: generic
+name: "False Green: Email Spoofing"
+description: "Tells if a domain can be spoofed by email. Reads SPF, DKIM and DMARC and says what they really stop: p=none only watches, SPF breaks above 10 lookups. Also compares the headers of a suspicious message."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 2
+
+endpoints:
+  - path: /mail
+    external_path: /mail
+    method: GET
+    description: "SPF, DKIM and DMARC of a domain with the records, the policy and what it stops. With raw email headers: contradictions between the sender, the reply address, the return path and the authentication results."
+    intents: [EMAIL_SECURITY_GENERAL]
+    params:
+      query:
+        optional:
+          - name: domain
+            type: string
+            intents: ["*"]
+            description: "Domain name or email address to check, such as example.com. Leave empty if raw headers are given."
+          - name: message
+            type: string
+            intents: ["*"]
+            description: "Raw email headers, or the whole message, when the question supplies one. Keep the line breaks."
+
+semantics:
+  supported_intents:
+    - EMAIL_SECURITY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  properties:
+    domain:
+      type: string
+      description: "Domain name or email address to check, such as example.com. Leave empty if raw headers are given."
+    message:
+      type: string
+      description: "Raw email headers, or the whole message, when the question supplies one. Keep the line breaks."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    lookup_ok: { type: boolean }
+    status: { type: string }
+    spoofable: { type: boolean }
+    dmarc_policy: { type: [string, "null"] }
+    spf: { type: string }
+    dkim: { type: string }
+    dmarc_record: { type: [string, "null"] }
+    spf_record: { type: [string, "null"] }
+    message_flags: { type: [array, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  EMAIL_SECURITY_GENERAL:
+    endpoint: /mail
+    input:
+      domain: { from: domain }
+      message: { from: message }
+    output:
+      lookup_ok: { path: lookup_ok }

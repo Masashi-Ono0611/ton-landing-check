@@ -222,11 +222,25 @@ function report(claim: Required<Claimed>, transfers: Transfer[], whole: Verdict,
   const status = mismatches.length ? (cut ? 'undetermined' : 'mismatch') : outcome;
   const verified = status === 'landed';
   const unknown = best ? warn(best.t) : '';
+  // Tokens that went to a wrong place, or a fake notice, are "failed" too, but the money may be gone. Only a plain revert or refusal is safe.
+  const lost = status === 'failed' && best?.t.verdict === 'failed' && !/nothing moved|no tokens moved/.test(best.t.reason);
+  // The advice is about all the transfers in the transaction, unless the question named one of them.
+  const about = claimed && best ? [best.t] : transfers, home = about.length > 0 && about.every((t) => t.returned && !t.returning), away = about.some((t) => t.returning || (t.verdict === 'returned' && !t.returned));
+  const again = payAgain(lost ? 'undetermined' : (status === 'returned' && !home) || (status === 'failed' && away) ? 'pending' : status);
   const line = best
     ? `${best.t.amount} ${best.t.asset} to ${best.t.to}: ${outcome}. ${best.t.reason}${unknown}${meta.note ? ` ${meta.note}` : ''}`
     : `No transfer was found in this transaction. Status: ${status}.${meta.note ? ` ${meta.note}` : ''}`;
-  return { verified, status, mismatches, ...(best ? { from: best.t.from, to: best.t.to, amount: best.t.amount, token: best.t.asset, token_address: best.t.asset_address, token_known: !unknown } : {}), transfers: transfers.slice(0, 20), ...meta,
-    answer: `${verified ? 'Verified' : 'Not verified'}. ${line}${mismatches.length ? ` The claim does not match: ${mismatches.join('; ')}.` : ''}${facts ? ` ${facts}` : ''}` };
+  return { verified, status, mismatches, ...again, ...(best ? { ...(best.t.returned ? { returned_amount: best.t.returned } : {}), ...(best.t.returning ? { returning_amount: best.t.returning } : {}), from: best.t.from, to: best.t.to, amount: best.t.amount, token: best.t.asset, token_address: best.t.asset_address, token_known: !unknown } : {}), transfers: transfers.slice(0, 20), ...meta,
+    answer: `${verified ? 'Verified' : 'Not verified'}. ${line}${mismatches.length ? ` The claim does not match: ${mismatches.join('; ')}.` : ''}${facts ? ` ${facts}` : ''} ${again.next}` };
+}
+
+/** What an agent asks next: may it send the money again? Only a known end of the first payment allows a yes. */
+export function payAgain(status: string): { pay_again: 'no' | 'yes' | 'wait' | 'ask_a_person'; next: string } {
+  if (status === 'landed' || status === 'succeeded') return { pay_again: 'no', next: 'Do not pay again. It would be a second payment.' };
+  if (status === 'returned') return { pay_again: 'yes', next: 'The money is back at the sender, so a new payment is not a second one. First find out why it was refused.' };
+  if (status === 'failed') return { pay_again: 'yes', next: 'Nothing reached the recipient, so a new payment is not a second one. First find out why it failed.' };
+  if (status === 'pending') return { pay_again: 'wait', next: 'Do not pay again yet. It can still arrive.' };
+  return { pay_again: 'ask_a_person', next: 'Do not pay again on this answer. The end of the first payment is not known, or it is not the payment you described.' };
 }
 
 const LISTED = 5;
@@ -243,7 +257,8 @@ function describe(tx: Tx, facts: string, transfers: Transfer[], claimed: boolean
   // The claim fits the transaction, but none of the transfers in it. That is not a landed payment.
   const calledOnly = tx.ok && claimed && transfers.length > 0;
   const called = calledOnly ? ` The claim describes the call to ${tx.to}, not one of these transfers.` : '';
-  return { verified: tx.ok && !calledOnly, status: !tx.ok ? 'failed' : transfers.length && !calledOnly ? 'landed' : 'succeeded', mismatches: [],
+  const status = !tx.ok ? 'failed' : transfers.length && !calledOnly ? 'landed' : 'succeeded';
+  return { verified: tx.ok && !calledOnly, status, ...payAgain(calledOnly ? 'undetermined' : status), mismatches: [],
     ...(one ? { from: one.from, to: one.to, amount: one.amount, token: one.asset, token_address: one.asset_address, token_known: !unknown } : { from: tx.from, to: tx.to, amount: tx.value, token: tx.symbol, token_address: null }),
     transfers: transfers.slice(0, 20), ...meta, answer: `${facts}${moved}${called}${unknown}${meta.note ? ` ${meta.note}` : ''}` };
 }

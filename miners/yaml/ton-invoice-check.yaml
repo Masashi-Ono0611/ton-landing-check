@@ -1,0 +1,151 @@
+version: "1"
+kind: miner
+slug: ton-invoice-check
+protocol: generic
+name: TON Invoice Check
+description: "Checks if an order was really paid on the TON blockchain: right shop address, amount, token and memo, and not sent back. Finds forged USDT deposit notices, forgotten memos and double payments. Also takes a payment hash on Ethereum-type chains."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://ton-direct-miners.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 2
+
+endpoints:
+  - path: /invoice
+    external_path: /invoice
+    method: GET
+    description: "Compares a TON invoice with the payments that reached the shop: receiving address, total, token (GRAM or USDT) and the memo or order code. With an EVM transaction hash, checks recipient, amount and token of that payment."
+    intents: [COMMERCE_PURCHASE_VERIFY_GENERAL]
+    params:
+      query:
+        optional:
+          - name: order_id
+            type: string
+            intents: ["*"]
+            description: "Order, invoice or receipt number, as the question gives it."
+          - name: merchant
+            type: string
+            intents: ["*"]
+            description: "Name or TON address of the shop."
+          - name: currency
+            type: string
+            intents: ["*"]
+            description: "Currency of the total, such as GRAM, USDT or USD, if the amount does not say it."
+          - name: to
+            type: string
+            intents: ["*"]
+            description: "Address of the shop or merchant that should receive the money."
+          - name: amount
+            type: string
+            intents: ["*"]
+            description: "Order total, such as 12.5 or 12.5 USDT."
+          - name: token
+            type: string
+            intents: ["*"]
+            description: "GRAM (the TON coin), USDT, or the token address. Leave empty for GRAM."
+          - name: memo
+            type: string
+            intents: ["*"]
+            description: "Order id, invoice number or comment that the payment must carry."
+          - name: from
+            type: string
+            intents: ["*"]
+            description: "Wallet address of the buyer, if known. Useful for a very busy shop."
+          - name: since
+            type: string
+            intents: ["*"]
+            description: "Time of the invoice, such as 2026-12-28T10:00:00Z."
+          - name: tx_hash
+            type: string
+            intents: ["*"]
+            description: "Payment transaction hash, if the question gives one."
+          - name: chain
+            type: string
+            intents: ["*"]
+            description: "ton, ethereum, base, arbitrum, optimism, polygon, bsc or avalanche. Leave empty for TON addresses."
+
+semantics:
+  supported_intents:
+    - COMMERCE_PURCHASE_VERIFY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  properties:
+    order_id:
+      type: string
+      description: "Order, invoice or receipt number, as the question gives it."
+    merchant:
+      type: string
+      description: "Name or TON address of the shop."
+    currency:
+      type: string
+      description: "Currency of the total, such as GRAM, USDT or USD, if the amount does not say it."
+    to:
+      type: string
+      description: "Address of the shop or merchant that should receive the money."
+    amount:
+      type: string
+      description: "Order total, such as 12.5 or 12.5 USDT."
+    token:
+      type: string
+      description: "GRAM (the TON coin), USDT, or the token address. Leave empty for GRAM."
+    memo:
+      type: string
+      description: "Order id, invoice number or comment that the payment must carry."
+    from:
+      type: string
+      description: "Wallet address of the buyer, if known. Useful for a very busy shop."
+    since:
+      type: string
+      description: "Time of the invoice, such as 2026-12-28T10:00:00Z."
+    tx_hash:
+      type: string
+      description: "Payment transaction hash, if the question gives one."
+    chain:
+      type: string
+      description: "ton, ethereum, base, arbitrum, optimism, polygon, bsc or avalanche. Leave empty for TON addresses."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    verified: { type: boolean }
+    amount: { type: [string, "null"] }
+    currency: { type: [string, "null"] }
+    paid: { type: [boolean, "null"] }
+    received: { type: [string, "null"] }
+    asked: { type: [string, "null"] }
+    token: { type: [string, "null"] }
+    payments: { type: array }
+    close_calls: { type: array }
+    forged_notices: { type: [integer, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  COMMERCE_PURCHASE_VERIFY_GENERAL:
+    endpoint: /invoice
+    input:
+      order_id: { from: order_id }
+      merchant: { from: merchant }
+      currency: { from: currency }
+      to: { from: to }
+      amount: { from: amount }
+      token: { from: token }
+      memo: { from: memo }
+      from: { from: from }
+      since: { from: since }
+      tx_hash: { from: tx_hash }
+      chain: { from: chain }
+    output:
+      status: { path: status }
+      verified: { path: verified }
+      amount: { path: amount }
+      currency: { path: currency }

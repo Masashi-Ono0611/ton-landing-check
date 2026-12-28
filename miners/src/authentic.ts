@@ -299,6 +299,21 @@ export function classify(input: string): Code | null {
   return /\d/.test(bare) && bare.length <= 60 ? { kind: 'serial', code: bare } : null;
 }
 
+/** The code inside a product text such as "Apple iPhone 15, serial C39XK0ABCD" or "Barilla spaghetti 8076809513753". */
+export function codeIn(product: string): string {
+  const t = product.trim();
+  const whole = classify(t);
+  if (whole && whole.kind !== 'serial') return t;
+  const said = /\b(?:serial(?: number| no\.?)?|s\/n|sn)\s*[:#]?\s*(?:is\s+)?([A-Z0-9][A-Z0-9-]{3,29})\b/i.exec(t)?.[1];
+  if (said && /\d/.test(said)) return `serial ${said}`;
+  const found = [...new Set([...(t.match(/\b\d(?:[ -]?\d){7,14}\b|\b\d(?:-?\d){8}-?X\b/g) ?? []), ...(t.match(/\b[A-HJ-NPR-Z0-9]{17}\b/g) ?? []), ...(t.match(/(?:https?:\/\/)?t\.me\/\S+|(?:^|\s)@\w{4,32}|\+888[\d ]{4,15}/g) ?? [])]
+    .map((x) => x.trim()).filter((x) => { const k = classify(x)?.kind; return k && k !== 'serial'; }))];
+  if (found.length) return found.join(', ');
+  // One word with digits can be a code by itself. A name such as "iPhone 15" is not one.
+  if (whole && !/\s/.test(t)) return t;
+  throw new InputError(`No code was found in "${t.slice(0, 80)}". A name alone proves nothing: send the barcode, ISBN, IMEI, VIN or serial number, or the Telegram gift with its number.`);
+}
+
 export async function authentic(q: { code: string; brand: string }): Promise<Answer> {
   if (!q.code.trim()) throw new InputError('Missing "code".');
   if (q.code.length > 600) throw new InputError('"code" is too long. Send at most four codes.');
@@ -323,6 +338,6 @@ export async function authentic(q: { code: string; brand: string }): Promise<Ans
   if (good.length < found.length) throw new UpstreamError('one of the codes could not be checked');
   const worst = (['not_genuine', 'invalid_number', 'undetermined', 'valid_number', 'genuine'] as const).find((v) => good.some((g) => g.verdict === v))!;
   const as_of = new Date().toISOString();
-  return { verdict: left && (worst === 'genuine' || worst === 'valid_number') ? 'undetermined' : worst, not_checked: left, authentic: worst === 'genuine' ? (left ? null : true) : worst === 'not_genuine' || worst === 'invalid_number' ? false : null, items: good.map(({ text: _, ...rest }) => rest), source: [...new Set(good.map((g) => g.source))].join('; '), as_of,
+  return { verdict: left && (worst === 'genuine' || worst === 'valid_number') ? 'undetermined' : worst, not_checked: left, product: good.map((g) => `${g.kind} ${g.code}`).join(', ').slice(0, 200), authentic: worst === 'genuine' ? (left ? null : true) : worst === 'not_genuine' || worst === 'invalid_number' ? false : null, items: good.map(({ text: _, ...rest }) => rest), source: [...new Set(good.map((g) => g.source))].join('; '), as_of,
     answer: good.map((g) => g.text).join(' ') + (left ? ` ${left} part${left > 1 ? 's' : ''} of the request ${left > 1 ? 'were' : 'was'} not checked${left > 1 || codes.length === 4 ? ': send at most four codes, each written in full' : ', because no code was found in it'}.` : '') };
 }

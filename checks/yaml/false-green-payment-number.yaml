@@ -1,0 +1,80 @@
+version: "1"
+kind: miner
+slug: false-green-payment-number
+protocol: generic
+name: "False Green: Payment Number"
+description: "Checks an IBAN, a US routing number, a BIC or a card BIN by its own rules: length, check digits and network range. Says plainly that a valid number does not prove an open account."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 2
+
+endpoints:
+  - path: /payment
+    external_path: /payment
+    method: GET
+    description: "Format and check digit test for an IBAN, a US bank routing number (ABA), a BIC/SWIFT code, a card BIN or a card number. Returns the type, the country or card network, and what is not proven."
+    intents: [PAYMENT_METHOD_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: number
+            type: string
+            intents: ["*"]
+            description: "The IBAN, BIC, 9-digit US routing number, or card BIN. For a card, send only the first 6 to 8 digits if possible."
+        optional:
+          - name: institution
+            type: string
+            intents: ["*"]
+            description: "Bank or issuer that the question names, if any."
+
+semantics:
+  supported_intents:
+    - PAYMENT_METHOD_VERIFY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [number]
+  properties:
+    number:
+      type: string
+      description: "The IBAN, BIC, 9-digit US routing number, or card BIN. For a card, send only the first 6 to 8 digits if possible."
+    institution:
+      type: string
+      description: "Bank or issuer that the question names, if any."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    issuing_bank: { type: [string, "null"] }
+    issuing_country: { type: [string, "null"] }
+    card_type: { type: [string, "null"] }
+    status: { type: string }
+    valid_format: { type: [boolean, "null"] }
+    type: { type: string }
+    network: { type: [string, "null"] }
+    country: { type: [string, "null"] }
+    account_confirmed: { type: "null" }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  PAYMENT_METHOD_VERIFY_GENERAL:
+    endpoint: /payment
+    input:
+      number: { from: number }
+      institution: { from: institution }
+    output:
+      network: { path: network }
+      issuing_bank: { path: issuing_bank }
+      issuing_country: { path: issuing_country }
+      valid: { path: valid_format }
+      card_type: { path: card_type }

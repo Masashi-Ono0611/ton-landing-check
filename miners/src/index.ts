@@ -1,23 +1,43 @@
-import { authentic } from './authentic';
+import { authentic, codeIn } from './authentic';
 import { InputError } from './errors';
+import { invoice } from './invoice';
 import { dns } from './names';
 import { lookupTx } from './lookup';
 import { route } from './route';
+import { signed } from './signed';
 import { validator } from './validator';
-import { verify } from './verify';
+import { conflicts, verify } from './verify';
+import { findTonAddress } from './chains';
+import { parseTonAddress } from './ton';
 import { yields } from './yields';
 import { balance, gas, liquidity, supply, type Answer } from './services';
 
 const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
+  '/invoice': async (q) => {
+    const order_id = q.get('order_id')?.trim() ?? '', merchant = q.get('merchant') ?? '', memo = q.get('memo')?.trim() ? q.get('memo')! : order_id;
+    const address = (s: string) => { const t = findTonAddress(s); return t ? parseTonAddress(t).toRawString() : /0x[0-9a-f]{40}(?![0-9a-f])/i.exec(s)?.[0].toLowerCase(); };
+    const [shop, named] = [address(q.get('to') ?? ''), address(merchant)];
+    if (shop && named && shop !== named) throw new InputError('"to" and "merchant" are two different addresses.');
+    if (q.get('token') && conflicts('ton', q.get('currency') ?? '', q.get('token')!)) throw new InputError('"token" and "currency" are not the same.');
+    const a = await invoice({ to: q.get('to')?.trim() || merchant, amount: q.get('amount') ?? '', token: q.get('token') || (q.get('currency') ?? ''), memo, from: q.get('from') ?? '', since: q.get('since') ?? '', tx_hash: q.get('tx_hash') ?? '', chain: q.get('chain') });
+    // "verified" says what this check did: true only when the payment was seen. "paid" keeps "no" and "not known" apart.
+    // The payment was compared with the memo. If the order has another number, nothing ties the two together.
+    if (a.paid === true && order_id && order_id !== memo) Object.assign(a, { paid: null, status: 'payment_found', answer: `Not clear for this order: ${a.received} ${a.token} arrived with the memo that you sent, but the order number is a different text. If this memo belongs to the order, the order is paid.` });
+    return { ...a, verified: a.paid === true, amount: a.received ?? null, currency: a.token ?? null };
+  },
+  '/signed': (q) => signed({ document: q.get('document') ?? '', signature: q.get('signature') ?? '', signer: q.get('signer') ?? '', domain: (q.get('domain') ?? '').trim(), timestamp: (q.get('timestamp') ?? '').trim(), checksum: q.get('checksum') ?? '' }),
   '/balance': (q) => balance({ address: q.get('address') ?? '', chain: q.get('chain'), token: q.get('token') ?? '' }),
   '/supply': (q) => supply({ token: q.get('token') ?? '', chain: q.get('chain') }),
   '/liquidity': (q) => liquidity({ pool: q.get('pool') ?? '', chain: q.get('chain') }),
   '/verify': (q) => verify({ tx_hash: q.get('tx_hash') ?? '', chain: q.get('chain'), from: q.get('from') ?? '', to: q.get('to') ?? '', amount: q.get('amount') ?? '', token: q.get('token') ?? '' }),
   '/gas': (q) => gas({ chain: q.get('chain') ?? '', block: q.get('block') ?? '' }),
   '/yield': (q) => yields({ protocol: q.get('protocol') ?? '', asset: q.get('asset') ?? '', chain: q.get('chain') }),
-  '/validator': (q) => validator({ validator: q.get('validator') ?? '', chain: q.get('chain') }),
-  '/dns': (q) => dns({ name: q.get('name') ?? '', type: q.get('type') ?? '' }),
-  '/authentic': (q) => authentic({ code: q.get('code') ?? '', brand: q.get('brand') ?? '' }),
+  '/validator': (q) => validator({ validator: q.get('validator_index') ?? q.get('validator') ?? '', chain: q.get('chain') }),
+  '/dns': async (q) => {
+    const a = await dns({ name: q.get('name') ?? '', type: q.get('record_type') ?? q.get('type') ?? '' });
+    return { ...a, has_record: a.exists === null ? null : a.network === 'dns' ? (a.records as unknown[]).length > 0 : a.exists };
+  },
+  '/authentic': (q) => authentic({ code: q.get('code') || (q.get('product')?.trim() ? codeIn(q.get('product')!) : ''), brand: [q.get('brand'), q.get('product')].filter(Boolean).join(' ') }),
   '/tx': (q) => lookupTx({ tx_hash: q.get('tx_hash') ?? '', chain: q.get('chain'), account: q.get('account') ?? '' }),
   '/route': (q) => route({ from: q.get('from') ?? '', to: q.get('to') ?? '', amount: q.get('amount') ?? '', chain: q.get('chain') }),
 };

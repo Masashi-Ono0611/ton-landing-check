@@ -1,0 +1,81 @@
+version: "1"
+kind: miner
+slug: false-green-sanctions
+protocol: generic
+name: "False Green: Sanctions Names"
+description: "Searches the OFAC, UN, EU and UK sanctions lists for a person, company, ship or wallet, with aliases and near spellings. Says what a match proves and what a miss does not: a name is not an identity."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 2
+
+endpoints:
+  - path: /sanctions
+    external_path: /sanctions
+    method: GET
+    description: "Looks up a name or a wallet address on the OFAC SDN and non-SDN lists, the UN Security Council list, the EU consolidated list and the UK Sanctions List. Returns the entries, the programme, the birth date and the date of each list."
+    intents: [SANCTIONS_SCREENING_MATCH_GENERAL]
+    params:
+      query:
+        required:
+          - name: name
+            type: string
+            intents: ["*"]
+            description: "Name of the person, company, ship or aircraft in Latin letters, or a wallet address."
+        optional:
+          - name: list
+            type: string
+            intents: ["*"]
+            description: "Only if the question names a list: OFAC, SDN, UN, EU or UK. Leave empty to search all."
+
+semantics:
+  supported_intents:
+    - SANCTIONS_SCREENING_MATCH_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [name]
+  properties:
+    name:
+      type: string
+      description: "Name of the person, company, ship or aircraft in Latin letters, or a wallet address."
+    list:
+      type: string
+      description: "Only if the question names a list: OFAC, SDN, UN, EU or UK. Leave empty to search all."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    match_score: { type: [number, "null"] }
+    status: { type: string }
+    listed: { type: [boolean, "null"] }
+    matches: { type: array }
+    lists: { type: array }
+    lists_searched: { type: array }
+    limits: { type: string }
+    list_dates: { type: object }
+    matched: { type: [boolean, "null"] }
+    identity_confirmed: { type: [boolean, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  SANCTIONS_SCREENING_MATCH_GENERAL:
+    endpoint: /sanctions
+    input:
+      name: { from: name }
+      list: { from: list }
+    output:
+      name: { path: query }
+      matched: { path: matched }
+      matches: { path: matches }
+      lists: { path: lists }
+      match_score: { path: match_score }

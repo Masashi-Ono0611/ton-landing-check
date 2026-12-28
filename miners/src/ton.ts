@@ -6,6 +6,8 @@ import { InputError, UpstreamError } from './errors';
 
 const CONNECT_MS = 4000;
 const CALL_MS = 12000;
+/** No new node is tried after this, so a caller waits half a minute at most. */
+const RETRY_MS = 14000;
 
 /** A get method that ran and failed, as opposed to a node we could not reach. */
 export class MethodError extends Error {}
@@ -22,7 +24,7 @@ export type Block = Awaited<ReturnType<LiteClient['getMasterchainInfo']>>['last'
 
 /** One liteserver session, with every read pinned to a single masterchain block. */
 export class Ton {
-  constructor(readonly client: LiteClient, readonly block: Block, readonly server: string) {}
+  constructor(readonly client: LiteClient, readonly block: Block, readonly server: string, /** When this session is cut off. */ readonly until = Date.now() + CALL_MS) {}
 
   async state(address: Address) {
     return this.client.getAccountState(address, this.block);
@@ -50,15 +52,18 @@ export class Ton {
 export async function withTon<T>(work: (ton: Ton) => Promise<T>): Promise<T> {
   const order = [...servers].sort(() => Math.random() - 0.5).slice(0, 4);
   let last: unknown;
+  const began = Date.now();
   for (const s of order) {
+    if (Date.now() - began > RETRY_MS) break;
     const engine = new LiteSingleEngine({ host: `tcp://${s.host}:${s.port}`, publicKey: Buffer.from(s.key, 'base64') });
     engine.on('error', () => {});
     try {
       await deadline(new Promise<void>((resolve) => engine.once('ready', () => resolve())), CONNECT_MS, 'liteserver connect');
       const client = new LiteClient({ engine });
+      const until = Date.now() + CALL_MS;
       return await deadline((async () => {
         const { last: block } = await client.getMasterchainInfo();
-        return work(new Ton(client, block, s.host));
+        return work(new Ton(client, block, s.host, until));
       })(), CALL_MS, 'liteserver call');
     } catch (e) {
       if (e instanceof InputError) throw e;
