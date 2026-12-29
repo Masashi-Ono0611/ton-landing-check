@@ -128,11 +128,11 @@ function snapshot(text: string) {
   for (const l of lines) rest = rest.replace(l.raw, ' '.repeat(l.raw.length)); // the "total" of a line is not the total of the order
   const total = money('total|grand_total');
   if (total === null) return null;
-  const sub = money('subtotal|sub_total|merchandise_total|goods_total|lines_total'), extra = ['freight', 'shipping', 'handling', 'surcharge', 'duty', 'insurance', 'tax|sales_tax|vat'].flatMap((k) => { const v = money(k); return v === null ? [] : [{ name: k.split('|')[0]!, v }]; }), off = money('discount') ?? 0;
+  const sub = money('subtotal|sub_total|merchandise_total|goods_total|lines_total'), extra = ['freight', 'shipping', 'handling', 'surcharge', 'duty', 'insurance', 'tax|sales_tax|vat'].flatMap((k) => { const v = money(k); return v === null ? [] : [{ name: k.split('|')[0]!, v }]; }), off = Math.abs(money('discount') ?? 0);
   const first = text.search(/[\w]+["']?\s*[:=]\s*(?:["'{\n]|[\w]+["']?\s*[:=])|\b(?:po_id|po_number|line_items)\b/), head = first > 0 ? text.slice(0, first) : '';
   return { lines, total, sub, extra, off, head, cur: money_[0] ?? (/\$/.test(text) ? 'USD' : null), id: word('po_id|po_number|po_no'), vendor: word('vendor|vendor_name|supplier'), centre: word('cost_center|cost_centre'), state: /\bapproval\w*["']?\s*[:=]\s*\{?\s*["']?(?:approval_)?status["']?\s*[:=]\s*["']?([A-Za-z_ ]{2,30})/i.exec(text)?.[1]?.trim() ?? word('approval_status'), role: word('role|approver|approver_role'), tier: money('tier_limit|approval_limit|sign_off_limit|signoff_limit|authority_limit|limit'), cap: money('budget_cap|budget|budget_limit|budget_total|approved_budget'), spent: ['prior_encumbrances|prior_encumbrance|encumbered|encumbrances|committed', 'actuals|actuals_to_date|spent|spent_to_date|expended|ytd_spend'].map(money) };
 }
-function fromSnapshot(x: NonNullable<ReturnType<typeof snapshot>>, base: Record<string, unknown> & { po_number: string | null; vendor: string | null }, cap: number | null): Answer {
+function fromSnapshot(x: NonNullable<ReturnType<typeof snapshot>>, base: Record<string, unknown> & { po_number: string | null; vendor: string | null }, cap: number | null, others: { name: string; total: number | null; cur: string | null; id: string | null }[], receipt: boolean): Answer {
   const m = (n: number) => show(n, x.cur), wrong: string[] = [], fine: string[] = []; let gap = 0;
   const test = (good: boolean, yes: string, no: string, by = 0) => { if (good) fine.push(yes); else { wrong.push(no); gap ||= by; } };
   const bad = x.lines.filter((l) => !ok(l.qty * l.price / U, l.ext));
@@ -158,9 +158,15 @@ function fromSnapshot(x: NonNullable<ReturnType<typeof snapshot>>, base: Record<
     left = x.cap - x.spent.reduce<number>((a, v) => a + (v ?? 0), 0);
     test(x.total <= left, `the budget still has ${m(left)}, and ${m(left - x.total)} is left after this order`, `the budget has only ${m(left)} left (${m(x.cap)}${x.spent.some((v) => v) ? ` less ${m(x.cap - left)} already taken` : ''}), so this order of ${m(x.total)} is ${m(x.total - left)} too much`, x.total - left);
   }
+  for (const o of others) {
+    if (o.cur && x.cur && o.cur !== x.cur) wrong.push(`the ${o.name} is in ${o.cur}, but the extract is in ${x.cur}`);
+    if (o.id && x.id && same(o.id) !== same(x.id)) wrong.push(`the ${o.name} is about ${clean(o.id, 60)}, but the extract is about ${clean(x.id, 60)}`);
+  }
+  for (const o of others) if (o.total !== null && !(o.cur && x.cur && o.cur !== x.cur)) test(ok(o.total, x.total), `the ${o.name} has the same total`, `the total of the ${o.name} is ${m(o.total)}, but the extract says ${m(x.total)}`, o.total - x.total);
+  const open = [...others.filter((o) => o.total === null).map((o) => `the total of the ${o.name}`), ...(receipt ? ['the receipt of the goods'] : [])], good = !wrong.length && !open.length;
   const list = (a: string[]) => a.join('; ');
-  return { ...base, po_number: base.po_number ?? x.id, vendor: base.vendor ?? (x.vendor ? clean(x.vendor, 80) : null), status: wrong.length ? 'discrepancy' : 'verified', verified: !wrong.length, amount: x.total / U, computed_total: due / U, currency: x.cur, budget_left_before: left === null ? null : left / U, discrepancy: Math.abs(gap) / U, discrepancies: wrong,
-    answer: `${wrong.length ? `Not verified, do not commit the money yet. ${wrong.length === 1 ? 'One check fails' : `${wrong.length} checks fail`}: ${list(wrong)}.${fine.length ? ` These checks pass: ${list(fine)}.` : ''}` : `Verified: all ${fine.length} checks pass. ${list(fine).replace(/^./, (c) => c.toUpperCase())}.`} This compares only the figures that you sent. We did not look into the ERP system.` };
+  return { ...base, po_number: base.po_number ?? x.id, vendor: base.vendor ?? (x.vendor ? clean(x.vendor, 80) : null), status: wrong.length ? 'discrepancy' : good ? 'verified' : 'not_verified', verified: good, amount: x.total / U, computed_total: due / U, currency: x.cur, budget_left_before: left === null ? null : left / U, discrepancy: Math.abs(gap) / U, discrepancies: wrong,
+    answer: `${wrong.length ? `Not verified, do not commit the money yet. ${wrong.length === 1 ? 'One check fails' : `${wrong.length} checks fail`}: ${list(wrong)}.${fine.length ? ` These checks pass: ${list(fine)}.` : ''}` : `${good ? 'Verified: all' : 'Not fully verified. The'} ${fine.length} checks ${good ? '' : 'that we could do '}pass. ${list(fine).replace(/^./, (c) => c.toUpperCase())}.`}${open.length ? ` We did not compare ${open.join(' and ')}: compare ${open.length > 1 ? 'them' : 'it'} yourself before you pay.` : ''} This compares only the figures that you sent. We did not look into the ERP system.` };
 }
 
 export async function order(q: { po_number: string; vendor: string; order: string; invoice: string; received: string; limit: string }, now = Date.now()): Promise<Answer> {
@@ -168,8 +174,12 @@ export async function order(q: { po_number: string; vendor: string; order: strin
   const base = { po_number: clean(q.po_number, 60) || null, vendor: clean(q.vendor, 80) || null, source: 'arithmetic on the figures that you sent', as_of: new Date(now).toISOString() };
   if (!q.invoice.trim() && !q.received.trim()) { const p = papersIn(q.order); if (/\d/.test(p.order) && /\d/.test(p.invoice + p.received)) q = { ...q, order: p.order, invoice: p.invoice, received: p.received }; }
   const po = read(q.order), inv = read(q.invoice), got = read(q.received), cap = new RegExp(M).exec(q.limit)?.[1] ?? new RegExp(`\\b(?:budget|limit|cap|ceiling)\\s{0,3}(?:(?:is|was|set|of|at|to|:|=)\\s{0,3}){0,3}${M}`, 'i').exec(q.order)?.[1] ?? null;
-  const extract = [q.order, q.invoice].map(snapshot).find(Boolean);
-  if (extract) return fromSnapshot(extract, base, q.limit.length < 60 && cap ? cash(cap) : null);
+  const from = [q.order, q.invoice].find((t) => snapshot(t));
+  if (from) {
+    // The same text often comes in every field. Another text is another paper, and it must not be passed over.
+    const own = (t: string) => { const [a, b] = [t, from].map((v) => v.replace(/\s+/g, ' ').trim()) as [string, string]; return !a || a === b || (a.length > 60 && b.startsWith(a)); };
+    return fromSnapshot(snapshot(from)!, base, q.limit.length < 60 && cap ? cash(cap) : null, [q.order, q.invoice].filter((t) => !own(t)).map((t) => { const rest = t.trim().startsWith(from.trim()) ? t.trim().slice(from.trim().length) : t, e = snapshot(rest), p = read(rest); return { name: t === q.invoice ? 'invoice' : 'order', total: e?.total ?? worth(p), cur: e?.cur ?? p.currency, id: e?.id ?? (/^(?:[A-Z]+-)*PO\b/i.test(p.id ?? '') ? p.id : null) }; }), !own(q.received));
+  }
   const award = await federal(q.po_number.trim() || q.order);
   if (award) {
     const paid = Math.round(award['Award Amount'] * U), wrong: string[] = [], asked = worth(inv) ?? worth(po), name = base.vendor ?? po.vendor;

@@ -543,9 +543,9 @@ describe('power', () => {
     ny('12/28/2026 00:00,N.Y.C.,1,10\n12/28/2026 01:00,N.Y.C.,1,11');
     expect((await ask()).lmp_usd_per_mwh).toBe(11);
     ny('12/28/2026 00:00,N.Y.C.,1,10\n12/28/2026 02:00,N.Y.C.,1,80');
-    await expect(ask()).rejects.toThrow(/missing/);
+    expect(await ask()).toMatchObject({ status: 'source_unavailable', price_per_mwh: null });
     web([['oasis', zip('INTERVALSTARTTIME_GMT,LMP_TYPE,MW\n2026-12-28T17:00:00-00:00,LMP,\n')]]);
-    await expect(power({ node_or_zone: 'SP15', interval_start: '2026-12-28T17:00:00Z' }, new Map(), NOW)).rejects.toThrow(/empty/);
+    expect(await power({ node_or_zone: 'SP15', interval_start: '2026-12-28T17:00:00Z' }, new Map(), NOW)).toMatchObject({ status: 'source_unavailable', price_per_mwh: null });
   });
   it('takes the price from SMARD when Energy-Charts does not answer, each country from its own series', async () => {
     const day = Date.parse('2026-12-27T23:00:00Z'), week = day;
@@ -556,7 +556,7 @@ describe('power', () => {
     web([['energy-charts', 500], ['256/DE/index_quarterhour', { timestamps: [week] }], [`256_DE_quarterhour_${week}`, { series: [[Date.parse('2026-12-28T17:00:00Z'), 61]] }]]);
     expect(await power({ node_or_zone: 'NL', interval_start: '2026-12-28T17:00:00Z' }, new Map(), NOW)).toMatchObject({ price_per_mwh: 61, source: expect.stringContaining('SMARD') });
     web([['energy-charts', 500]]);
-    await expect(power({ node_or_zone: 'SE4', interval_start: '2026-12-28T17:00:00Z' }, new Map(), NOW)).rejects.toThrow(/energy-charts/);
+    expect(await power({ node_or_zone: 'SE4', interval_start: '2026-12-28T17:00:00Z' }, new Map(), NOW)).toMatchObject({ status: 'source_unavailable', price_per_mwh: null });
   });
   it('gives Great Britain its own index, and no price when nothing was traded', async () => {
     const row = (startTime: string, price: number, volume: number, dataProvider = 'APXMIDP') => ({ startTime, dataProvider, price, volume });

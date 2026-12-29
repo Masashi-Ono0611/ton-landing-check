@@ -149,6 +149,7 @@ export async function power(q: { node_or_zone: string; interval_start: string },
   let all: Prices = [];
   if (day <= localDay(now + 24 * HOUR, z.zone)) try { all = await cached(open, `power ${z.id} ${day}`, (p: Prices) => (p.length && !(gb && day >= localDay(now - 6 * HOUR, z.zone)) ? 3600 : 120), () => z.grid === 'CAISO' ? california(z.id, day, z.zone) : z.grid === 'NYISO' ? newYork(z.id, day, z.zone) : gb ? britain(day, z.zone) : europe(z.id, day)); } catch (e) {
     if (e instanceof Closed) return { status: 'not_licensed', ...base, ...none, answer: `The price for ${say} is not open data, so we do not repeat it.` };
+    if (e instanceof UpstreamError) return { status: 'source_unavailable', ...base, ...none, answer: `We could not read the price for ${say} at ${at}: the source did not give a usable answer. This does not mean that there is no price. Nothing is estimated here. Ask again in a few minutes.` };
     throw e;
   }
   // The shortest gap between two prices is the length of one interval.

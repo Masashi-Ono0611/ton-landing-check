@@ -27,6 +27,19 @@ describe('an extract of an ERP system', () => {
     expect((await order({ po_number: 'A-1', vendor: '', order: `${one} stated_po_total: 10.00`, invoice: '', received: '', limit: '$5' })).answer).toContain('over your limit');
     expect(await order({ po_number: 'A-1', vendor: '', order: `${one} stated_po_total_eur: 10.00`, invoice: '', received: '', limit: '' })).toMatchObject({ status: 'verified', currency: 'EUR' });
   });
+  it('does not pass over another invoice or a receipt', async () => {
+    const t = text(), with_ = (o: object) => order({ po_number: 'HC-PO-118', vendor: '', order: t, invoice: '', received: '', limit: '', ...o });
+    expect(await with_({ invoice: 'Invoice total $2,900.00' })).toMatchObject({ status: 'discrepancy', discrepancy: 750 });
+    expect((await with_({ invoice: 'Invoice total $2,150.00' })).status).toBe('verified');
+    expect(await with_({ received: 'Goods receipt: 1 pump' })).toMatchObject({ status: 'not_verified', verified: false, answer: expect.stringContaining('did not compare the receipt') });
+    expect((await with_({ invoice: t.slice(0, 200) })).status).toBe('verified');
+    expect((await with_({ invoice: `${t} Invoice total: $2,900.00` })).status).not.toBe('verified');
+    expect((await with_({ invoice: 'Invoice total EUR 2,150.00' })).answer).toContain('the invoice is in EUR');
+    expect((await with_({ invoice: t.replaceAll('HC-PO-118', 'HC-PO-119') })).answer).toContain('about HC-PO-119');
+  });
+  it('takes a discount with a minus sign as a discount', async () => {
+    expect((await ask('po_id: HC-PO-118 lines: - qty: 2, unit_price: 5.00, total: 10.00 discount: -1.00 stated_po_total: 9.00', '')).status).toBe('verified');
+  });
   it('reads JSON too', async () => {
     const a = await ask('{"po_id":"HC-PO-118","lines":[{"sku":"A","qty":2,"unit_price":10.5,"ext":21}],"tax":1.00,"total":22.00}', '');
     expect(a).toMatchObject({ status: 'verified', amount: 22 });
