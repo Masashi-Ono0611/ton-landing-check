@@ -22,4 +22,8 @@ it('takes up to three validators in one question, and a number with commas as on
   await expect(validator({ validator: `1,234,${key}`, chain: 'ethereum' })).rejects.toThrow('comma and a space');
   await expect(validator({ validator: '1000001, 1000002, 1000003 and 1000004', chain: 'ethereum' })).rejects.toThrow('three');
   await expect(validator({ validator: '1000001, abc', chain: 'ethereum' })).rejects.toThrow('index');
+  asked.length = 0;
+  await validator({ validator: 'Ethereum validator index 12345 performance', chain: null }).catch(() => null);
+  await validator({ validator: key.slice(2), chain: null }).catch(() => null);
+  expect(asked.map((u) => u.split('/').at(-1))).toEqual(['12345', key]);
 });

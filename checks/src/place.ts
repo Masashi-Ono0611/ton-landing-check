@@ -46,7 +46,7 @@ function book(c: Cities) {
 }
 
 /** The time zone of the nearest city, if one is near. */
-function nearZone(lat: number, lon: number, c: Cities): string | null {
+export function nearZone(lat: number, lon: number, c: Cities): string | null {
   let best = 3, zone: string | null = null;
   for (const r of c.rows) { const d = Math.hypot(r[1] - lat, (r[2] - lon) * Math.cos(lat * Math.PI / 180)); if (d < best) { best = d; zone = c.zones[r[6]] ?? null; } }
   return zone;

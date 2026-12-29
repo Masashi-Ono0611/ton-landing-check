@@ -145,6 +145,14 @@ describe('weather', () => {
     web([['api.met.no', met(Array.from({ length: 49 }, (_, h) => hour(h, 10, {}, h < 24 ? 5 : 0)))]]);
     expect(await storm({ location: 'Tokyo', window_hours: '48' }, cities, NOW)).toMatchObject({ risk_level: 'SEVERE', precipitation_mm: 120 });
   });
+  it('knows the areas that US storm alerts name', async () => {
+    const area = (id: string, name: string) => ({ id: `https://api.weather.gov/zones/forecast/${id}`, properties: { name, state: null } }), square = { geometry: { type: 'Polygon', coordinates: [[[-122, 35], [-120, 35], [-120, 36], [-122, 36], [-122, 35]]] } };
+    const feeds: [string, unknown][] = [['api.met.no', met(Array.from({ length: 30 }, (_, h) => hour(h, 10)))], ['zones?type=coastal', { features: [area('PZZ645', 'Point A to Point B Bay out to 10 NM'), area('PZZ670', 'Point A to Point B Bay from 10 to 60 NM')] }], ['zones?type=public', { features: [] }], ['zones/forecast/PZZ645', square], ['/points/', 404], ['/alerts/', { features: [] }], ['nominatim', []]];
+    web(feeds);
+    const a = await storm({ location: 'Point A to Point B Bay', window_hours: '24' }, cities, NOW);
+    expect(a).toMatchObject({ location: 'Point A to Point B Bay out to 10 NM, US', status: 'no_alert_in_force' }); expect(a.answer).toContain('(35.5, -121)');
+    await expect(storm({ location: 'Point C to Point D Bay', window_hours: '24' }, cities, NOW)).rejects.toThrow(/No place/);
+  });
   it('leaves out an alert that ends before the window, and does not read an empty body as "no alert"', async () => {
     const steps = met(Array.from({ length: 60 }, (_, h) => hour(h, 10)));
     web([['api.met.no', steps], ['/points/', 404], ['/alerts/', { features: [{ properties: { event: 'Flood Warning', severity: 'Extreme', ends: '2026-12-29T03:00:00Z', expires: '', onset: null } }] }]]);

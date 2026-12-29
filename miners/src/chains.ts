@@ -28,6 +28,10 @@ const ALIASES: [RegExp, string][] = [
 /** Networks whose names contain a supported chain, such as "Base Sepolia". The same address exists on both. */
 const OTHER_NETWORK = /\b(testnet|sepolia|goerli|holesky|kovan|ropsten|rinkeby|hoodi|amoy|mumbai|fuji|chapel|nova|zkevm|classic)\b/i;
 
+/** Chains that we do not read. "USDC on Tron" is not a question about Ethereum. Some of these names are also tokens, so the word before or after must show that a chain is meant. */
+const NAMES = 'solana|tron|sui|aptos|cardano|near|starknet|zksync(?: era)?|linea|scroll|blast|mantle|celo|gnosis|fantom|sonic|cronos|xrp ledger|xrpl|stellar|algorand|hedera|cosmos|osmosis|berachain|unichain|monad|hyperevm|hyperliquid|plasma|moonbeam|kaia|sei|injective|world chain|ink|abstract|ronin';
+const FOREIGN = new RegExp(`\\b(?:on|in|for)\\s+(?:the\\s+)?(${NAMES})\\b|\\b(${NAMES})\\s+(?:chain|network|mainnet|blockchain)\\b|\\b(solana|trc-?20|spl)\\b`, 'i');
+
 /** Find a chain named anywhere in the text. */
 export function findChain(text: string): string | null {
   for (const [re, id] of ALIASES) if (re.test(text)) return id;
@@ -59,5 +63,7 @@ export function resolveChain(named: string | null, subject: string): string {
     return chain;
   }
   if (isTon) return 'ton';
+  const far = FOREIGN.exec(subject);
+  if (far) throw new InputError(`"${far[1] ?? far[2] ?? far[3]}" is not a chain that we read here. Supported: ton, ${Object.keys(EVM).join(', ')}.`);
   return findChain(subject) ?? 'ethereum';
 }

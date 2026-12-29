@@ -91,7 +91,10 @@ async function ton(id: string): Promise<Answer> {
 }
 
 export async function validator(q: { validator: string; chain: string | null }): Promise<Answer> {
-  const id = q.validator.trim().replace(/^(validator\s*)?(index\s*)?#?/i, '').trim();
+  const asked = q.validator.trim().replace(/^(validator\s*)?(index\s*)?#?/i, '').trim();
+  // A public key without 0x, or one validator inside a sentence.
+  const keys = asked.match(/(?<![0-9a-fA-F])(?:0[xX])?[0-9a-fA-F]{96}(?![0-9a-fA-F])/g) ?? [], said = [...asked.matchAll(/\bvalidator\s+(?:index\s+|number\s+|no\.?\s*)?#?(\d{1,8})\b/gi)].map((m) => m[1]!);
+  const id = keys.length === 1 && !/\d{4,}|[,;&]|\band\b/i.test(asked.replace(keys[0]!, '')) ? `0x${keys[0]!.slice(-96)}` : !keys.length && said.length === 1 && !/[,;&]|\band\b|\bton\b/i.test(asked) ? said[0]! : asked;
   if (!id) throw new InputError('Missing "validator".');
   const named = q.chain?.trim() ? findChain(q.chain) : null;
   if (q.chain?.trim() && named !== 'ton' && named !== 'ethereum') throw new InputError(`Validators on "${q.chain}" are not supported. Supported: ton, ethereum.`);

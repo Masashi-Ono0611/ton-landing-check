@@ -18,6 +18,9 @@ import { balance, gas, liquidity, supply, type Answer } from './services';
 /** The network has its own words for a verdict. `finding` keeps the exact reason. A number that is only well formed stays "Inconclusive". */
 const inWords = (finding: unknown, real: unknown, no: string) => ({ verdict: real === true ? 'Authentic' : real === false ? no : 'Inconclusive', finding });
 
+/** Names of parameters that the log may hold. */
+const KNOWN = new Set(['account', 'address', 'amount', 'asset', 'block', 'block_height', 'brand', 'chain', 'chains', 'checksum', 'code', 'currency', 'document', 'domain', 'efficiency', 'from', 'memo', 'merchant', 'metric', 'name', 'network', 'order_id', 'pool', 'product', 'protocol', 'record_type', 'reference', 'signature', 'signer', 'since', 'timestamp', 'to', 'token', 'tx_hash', 'type', 'unit', 'validator', 'validator_index']);
+
 const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
   '/invoice': async (q) => {
     const order_id = q.get('order_id')?.trim() ?? '', merchant = q.get('merchant') ?? '', memo = q.get('memo')?.trim() ? q.get('memo')! : order_id;
@@ -31,7 +34,7 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
     if (a.paid === true && order_id && order_id !== memo) Object.assign(a, { paid: null, status: 'payment_found', answer: `Not clear for this order: ${a.received} ${a.token} arrived with the memo that you sent, but the order number is a different text. If this memo belongs to the order, the order is paid.` });
     return { ...a, order_id: order_id || null, verified: a.paid === true, amount: a.received ?? null, currency: a.token ?? null };
   },
-  '/signed': async (q) => { const a = await signed({ document: q.get('document') ?? '', signature: q.get('signature') ?? '', signer: q.get('signer') ?? '', domain: (q.get('domain') ?? '').trim(), timestamp: (q.get('timestamp') ?? '').trim(), checksum: q.get('checksum') ?? '' }); return { ...a, authentic: a.genuine ?? null, ...inWords(a.status, a.genuine, 'Likely forged'), evidence: a.answer }; },
+  '/signed': async (q) => { const a = await signed({ document: q.get('document') ?? '', signature: q.get('signature') ?? '', signer: q.get('signer') ?? '', domain: (q.get('domain') ?? '').trim(), timestamp: (q.get('timestamp') ?? '').trim(), checksum: q.get('checksum') ?? '' }); return { ...a, authentic: a.genuine ?? null, ...inWords(a.status, a.genuine, 'Likely forged'), ...(String(a.status).startsWith('genuine_') ? { verdict: 'Likely authentic' } : {}), evidence: a.answer }; },
   '/balance': (q) => balance({ address: q.get('address') ?? '', chain: q.get('chain'), token: q.get('token') ?? '' }),
   '/at-block': (q) => atBlock({ address: q.get('address') ?? '', block: q.get('block') ?? '', chain: q.get('chain'), metric: q.get('metric') ?? '' }),
   '/hashprice': async (q) => { const a = await hashprice({ network: q.get('network') ?? '', unit: q.get('unit') ?? '', efficiency: q.get('efficiency') ?? '', block_height: q.get('block_height') ?? '' }); return { ...a, block_height: a.block ?? null }; },
@@ -84,7 +87,11 @@ export class Reader {
     try {
       return json(await answer(url.searchParams));
     } catch (e) {
-      if (e instanceof InputError) return json({ error: e.message }, 400);
+      if (e instanceof InputError) {
+        // Only the shape of each value: a for letters, 0 for digits, and the length. The message can repeat a value, so it stays out.
+        console.log(JSON.stringify({ refused: new URL(req.url).pathname, shape: Object.fromEntries([...new URL(req.url).searchParams].map(([k, v]) => [KNOWN.has(k) ? k : 'other', `${v.replace(/\p{L}+/gu, 'a').replace(/\d+/g, '0').replace(/[^a0 .,:;/?#=_-]/g, '~').slice(0, 60)} (${v.length})`])) }));
+        return json({ error: e.message }, 400);
+      }
       console.error(url.pathname, e);
       return json({ error: 'The chain node did not give a usable answer. Try again.' }, 502);
     }

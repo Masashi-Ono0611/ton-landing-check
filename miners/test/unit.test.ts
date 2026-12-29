@@ -1,7 +1,7 @@
 import { tokenByName } from '../src/tokens';
 import { beginCell } from '@ton/core';
 import { conflicts, describesTx, succeeded } from '../src/verify';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { findChain, findTonAddress, resolveChain } from '../src/chains';
 import { units } from '../src/num';
 import { blockIn, gas, nextBaseFee, readGasPrice, sqrtToPrice, valueMany, valuePool } from '../src/services';
@@ -115,6 +115,8 @@ it('refuses networks that only sound like a supported one', () => {
   expect(() => resolveChain('Base Sepolia', '')).toThrow(/not supported/);
   expect(() => resolveChain(null, 'USDC on Arbitrum Nova')).toThrow(/not supported/);
   expect(resolveChain('Base', '')).toBe('base');
+  for (const q of ['USDC on Tron', 'USDT TRC-20', 'WETH on zkSync', 'USDC on the Sui network', 'usdc solana']) expect(() => resolveChain(null, q), q).toThrow(/not a chain that we read/);
+  for (const q of ['Mantle', 'What is the supply of NEAR?', 'BLAST token']) expect(resolveChain(null, q), q).toBe('ethereum');
 });
 
 it('accepts a claim about the transaction itself, but not a wrong payment claim', () => {
@@ -145,4 +147,12 @@ it('refuses an amount whose unit names another token', () => {
 
 it('refuses a malformed block instead of using the latest one', async () => {
   for (const block of ['#', '20#23', '1,2', 'abc']) await expect(gas({ chain: 'ethereum', block })).rejects.toThrow(/not a block number/);
+});
+
+it('never answers for a chain that it does not read with the number of Ethereum', async () => {
+  const { supply } = await import('../src/services'), asked: string[] = [];
+  vi.stubGlobal('fetch', async (u: string) => { asked.push(String(u)); return new Response('', { status: 500 }); });
+  for (const [token, chain] of [['USDC on Solana', null], ['USDT', 'Solana'], ['USDT on Tron', null], ['EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', null]] as const) await expect(supply({ token, chain }), token).rejects.toThrow(/not a chain|Unsupported chain|Unknown token/);
+  expect(asked).toHaveLength(0);
+  vi.unstubAllGlobals();
 });
