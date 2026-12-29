@@ -7,6 +7,7 @@ import { evm } from './evm';
 import { InputError } from './errors';
 import { MethodError, parseTonAddress, withTon } from './ton';
 import type { Answer } from './services';
+import { linked, linkIn, load, type Load } from './linked';
 
 export type SignedQuery = { document: string; signature: string; signer: string; domain: string; timestamp: string; checksum: string };
 /** Reads the public key that controls a wallet. `off` means that the owner has switched the key off (wallet v5 can do that). */
@@ -68,7 +69,7 @@ const askContract: ByContract = async (address, text, signature) => {
   } catch { return 'not read'; }
 };
 
-export async function signed(q: SignedQuery, keyOf: KeyOf = readKey, byContract: ByContract = askContract, now = Date.now()): Promise<Answer> {
+export async function signed(q: SignedQuery, keyOf: KeyOf = readKey, byContract: ByContract = askContract, now = Date.now(), get: Load = load): Promise<Answer> {
   if (q.document.length > 20_000) throw new InputError('"document" is too long.');
   const as_of = new Date(now).toISOString();
   const out = (status: string, genuine: boolean | null, kind: string, answer: string, more: object = {}): Answer =>
@@ -80,6 +81,15 @@ export async function signed(q: SignedQuery, keyOf: KeyOf = readKey, byContract:
   // 1. Telegram Mini App login data. It works as a login, so a service that asks for it teaches people to give it away.
   if (/(^|&|\?|#)auth_date=\d/.test(q.document) && /(^|&)(signature|hash)=/.test(q.document)) {
     return out('not_accepted', null, 'Telegram Mini App login data', 'Not checked, on purpose: this text lets anybody who holds it sign in as that user until the bot treats it as expired. Never send it to another service, and do not store it. The bot can check it at home, without its secret token: remove "hash" and "signature", sort the other fields, join them with line ends under the line "<bot id>:WebAppData", and test the Ed25519 "signature" with the public key that Telegram publishes at core.telegram.org/bots/webapps. Then refuse data with an old "auth_date".');
+  }
+
+  // The official question gives "the document, or a link to it". A signature for a text that holds a link is a question about the text.
+  const link = q.signature.trim() || /^\s*\{/.test(q.document) ? null : linkIn(q.document);
+  if (link) {
+    const sums = new Set([...`${q.checksum} ${q.document}`.replaceAll(link, ' ').matchAll(/(?<![0-9a-z])(?:0x)?([0-9a-f]{128}|[0-9a-f]{96}|[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})(?![0-9a-z])/gi)].map((m) => m[1]!.toLowerCase()));
+    if (sums.size > 1) throw new InputError('The question holds more than one checksum. Send only the one that belongs to the document.');
+    const f = await linked(link, [...sums][0] ?? null, get, now);
+    return { ...out(f.status, f.genuine, f.kind, f.answer, f.more), source: 'the file behind the link, the certificates inside it, and the trust lists of PDF readers (Adobe and European Union)' };
   }
 
   let whole: Record<string, any> | null = null;

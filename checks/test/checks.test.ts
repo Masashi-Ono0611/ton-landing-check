@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { cve, readNvd, readRecord, triage, type Cve, type Sources } from '../src/cve.ts';
 import { judge, selfReport, target } from '../src/health.ts';
 import { domainCheck, headers, host, mail, spf, type Ask, type Look } from '../src/mail.ts';
-import { abaOk, ibanOk, luhn, payment } from '../src/payment.ts';
+import { abaOk, ibanOk, luhn, payment, binOf, listed } from '../src/payment.ts';
 import { find, mint, reserves, type Read } from '../src/reserves.ts';
 import { sanctions, type Lists } from '../src/sanctions.ts';
 
@@ -240,6 +240,20 @@ describe('found in review', () => {
     expect(p('AAAAZZ00')).toBe('invalid');
     expect(p('ABA 424242')).toBe('invalid');
     expect(() => p('4242424')).toThrow();
+  });
+  it('payment: a BIN from the public list, and a range that several networks share', () => {
+    const file = '000|VISA|DEBIT|SOME BANK|US\n150|RUPAY|DEBIT|SARASWAT CO-OPERATIVE BANK|IN\n151|DISCOVER|CREDIT||US', ask = (number: string) => payment({ number, institution: '' }, binOf(number) ? listed(file, binOf(number)!) : null);
+    expect(ask('652150')).toMatchObject({ network: 'RuPay', issuing_bank: 'SARASWAT CO-OPERATIVE BANK', issuing_country: 'IN', card_type: 'debit', valid_format: true, issuer_confirmed: null });
+    expect(ask('652150').answer).toContain('no bank confirmed it'); expect(ask('652150').source).toContain('bin-list-data');
+    expect(ask('65215100')).toMatchObject({ network: 'Discover', issuing_bank: null });
+    expect(ask('659999')).toMatchObject({ network: null, valid_format: true });
+    expect(ask('659999').answer).toContain('RuPay in India');
+    expect(ask('424242')).toMatchObject({ network: 'Visa', issuing_bank: null });
+    expect(ask('999999')).toMatchObject({ status: 'undetermined', network: null });
+    expect(binOf('BIN 4242 4242')).toBe('424242');
+    expect(binOf('4242 4242 4242 4242')).toBe('424242');
+    expect(binOf('021000021')).toBeNull();
+    expect(binOf('GB82WEST12345698765432')).toBeNull();
   });
   it('sanctions: scope, age, legal form and one-word names', () => {
     const W = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';

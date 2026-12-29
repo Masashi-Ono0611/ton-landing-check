@@ -28,17 +28,27 @@ export function network(d: string): { name: string; lengths: number[] } | null {
 
 const NOT_PROOF = 'Passing this check does not show that the account exists, is open, or belongs to anybody in particular. Only the bank or a payment provider can confirm that.';
 
+/** One line of the public BIN list. Volunteers keep it, and nobody confirmed it. */
+export type Listed = { brand: string; kind: string; bank: string; country: string };
+const BRAND: Record<string, string> = { VISA: 'Visa', MASTERCARD: 'Mastercard', 'AMERICAN EXPRESS': 'American Express', DISCOVER: 'Discover', 'DINERS CLUB INTERNATIONAL': 'Diners Club', 'CHINA UNION PAY': 'UnionPay', RUPAY: 'RuPay', ELO: 'Elo', MAESTRO: 'Maestro', 'NSPK MIR': 'Mir', TROY: 'Troy', VERVE: 'Verve', DANKORT: 'Dankort', 'VISA/DANKORT': 'Visa/Dankort', 'JCB/RUPAY': 'JCB/RuPay', 'MAESTRO/BANCONTACT': 'Maestro/Bancontact' };
+/** The first six digits of a card number or BIN. Nothing more leaves this function. */
+export const binOf = (number: string): string | null => /^\d{6}(\d\d|\d{6,13})?$/.exec(number.toUpperCase().replace(/^\s*BIN\b[:\s]*/, '').replace(/[\s.-]/g, ''))?.[0].slice(0, 6) ?? null;
+export function listed(file: string, bin: string): Listed | null {
+  const line = `\n${file}`.split(`\n${bin.slice(3)}|`)[1]?.split('\n')[0]?.split('|');
+  return line ? { brand: BRAND[line[0]!] ?? line[0]!, kind: line[1]!.toLowerCase(), bank: line[2]!, country: line[3]! } : null;
+}
+
 /** The answer never repeats the number: a caller may have sent a real card. */
-export function payment(q: { number: string; institution: string }): Answer {
+export function payment(q: { number: string; institution: string }, known: Listed | null = null): Answer {
   if (!q.number) throw new InputError('Give "number": a card BIN, an IBAN, a BIC or a US routing number.');
   if (q.number.length > 60) throw new InputError('"number" is too long.');
   const said = q.number.toUpperCase().match(/^\s*(IBAN|BIC|SWIFT|ABA|RTN|BIN)\b[:\s]*/);
   const s = q.number.toUpperCase().slice(said?.[0].length ?? 0).replace(/[\s.-]/g, '');
   const kind = { IBAN: 'IBAN', BIC: 'BIC', SWIFT: 'BIC', ABA: 'ABA', RTN: 'ABA', BIN: 'BIN' }[said?.[1] ?? ''];
   const who = q.institution ? clean(q.institution, 60) : null;
-  const claim = who ? ` Whether ${who} issued it is not confirmed: this service holds no bank directory.` : '';
+  const claim = who ? ` Whether ${who} issued it is not confirmed: a public list is not proof.` : '';
   const out = (type: string, valid: boolean | null, status: string, text: string, more: Record<string, unknown> = {}): Answer =>
-    ({ type, valid_format: valid, status, account_confirmed: null, issuer_confirmed: null, network: null, issuing_bank: more.bank_code ?? null, issuing_country: more.country ?? null, card_type: null, ...more, source: 'arithmetic check on the number itself, no lookup', as_of: new Date().toISOString(), answer: text });
+    ({ type, valid_format: valid, status, account_confirmed: null, issuer_confirmed: null, network: null, issuing_bank: more.bank_code ?? null, issuing_country: more.country ?? null, card_type: null, source: 'arithmetic check on the number itself, no lookup', ...more, as_of: new Date().toISOString(), answer: text });
   const bad = (type: string, why: string, more = {}) => out(type, false, 'invalid', `Not valid as ${type}: ${why} A payment to it would be refused or go nowhere.`, more);
 
   if (kind === 'IBAN' && !/^[A-Z]{2}\d{2}[A-Z0-9]{6,30}$/.test(s)) return bad('an IBAN', 'an IBAN starts with two letters and two digits.');
@@ -67,16 +77,23 @@ export function payment(q: { number: string; institution: string }): Answer {
     if (!range) return bad('a US routing number', `no routing number starts with ${s.slice(0, 2)}.`);
     return out('US routing number', true, 'well_formed', `The routing number is well formed: the check digit matches and the first two digits are in use.${claim} ${NOT_PROOF}`);
   }
-  const net = network(s);
+  const range = network(s), shared = !known?.brand && /^65/.test(s);
+  // The list knows single numbers, a range knows only the network that owns most of it.
+  const net = known?.brand && known.brand !== range?.name ? { name: known.brand, lengths: null } : range;
+  const place = known?.country && isCountry(known.country) ? names.of(known.country)! : null;
+  const card = { network: shared ? null : net?.name ?? null, issuing_bank: known?.bank || null, issuing_country: known?.country || null, card_type: known?.kind || null };
+  const says = known ? ` A public list of BINs says: ${[known.brand, known.kind && `${known.kind} card`, known.bank && `issued by ${known.bank}`, place && `in ${place}`].filter(Boolean).join(', ')}. The list is from February 2025 and no bank confirmed it.` : '';
+  const from = known ? { source: 'arithmetic check on the number itself, and the list github.com/venelinkochev/bin-list-data (CC BY 4.0, February 2025)' } : {};
   if (s.length === 6 || s.length === 8) {
-    return out('card BIN', net ? true : null, net ? 'well_formed' : 'undetermined', `${net ? `The BIN is in the number range of ${net.name}.` : 'The BIN is not in a range of the large card networks that this service knows.'} A BIN has no check digit, so this shows only the network, not that the BIN is active.${claim}`, { network: net?.name ?? null });
+    const what = shared ? 'The BIN starts with 65. Discover, RuPay in India and Elo in Brazil all use numbers there, so the range does not show the network, and the BIN is not in our list.' : net ? `The BIN belongs to ${net.name}${range && range.name !== net.name ? `, although its first digits are in a range of ${range.name}` : ''}.` : 'The BIN is not in a range of the large card networks that this service knows, and not in our list.';
+    return out('card BIN', net ? true : null, net ? 'well_formed' : 'undetermined', `${what}${says} A BIN has no check digit, so this does not show that the BIN is active or that a card exists.${claim}`, { ...card, ...from });
   }
   if (s.length >= 12 && s.length <= 19) {
     const care = ' Do not send full card numbers to a service like this one. The first 6 to 8 digits are enough to ask about the network.';
-    if (TEST_CARDS.has(s)) return out('card number', true, 'test_number', `This is a public test number of ${net?.name ?? 'a card network'}. It passes the check digit, and no real account is behind it. That is exactly why a passed check proves so little.`, { network: net?.name ?? null });
-    if (net && !net.lengths.includes(s.length)) return bad('a card number', `${net.name} does not use ${s.length} digits.${care}`, { network: net.name });
-    if (!luhn(s)) return bad('a card number', `the check digit does not match.${care}`, { network: net?.name ?? null });
-    return out('card number', true, 'well_formed', `The card number is well formed${net ? ` for ${net.name}` : ''}: the check digit matches.${claim} ${NOT_PROOF}${care}`, { network: net?.name ?? null });
+    if (TEST_CARDS.has(s)) return out('card number', true, 'test_number', `This is a public test number of ${net?.name ?? 'a card network'}. It passes the check digit, and no real account is behind it. That is exactly why a passed check proves so little.`, { ...card, ...from });
+    if (net?.lengths && !net.lengths.includes(s.length)) return bad('a card number', `${net.name} does not use ${s.length} digits.${care}`, { ...card, ...from });
+    if (!luhn(s)) return bad('a card number', `the check digit does not match.${care}`, { ...card, ...from });
+    return out('card number', true, 'well_formed', `The card number is well formed${net && !shared ? ` for ${net.name}` : ''}: the check digit matches.${says}${claim} ${NOT_PROOF}${care}`, { ...card, ...from });
   }
   throw new InputError(`A number with ${s.length} digits is not a card number, a BIN or a US routing number. Account numbers without a country code cannot be checked.`);
 }

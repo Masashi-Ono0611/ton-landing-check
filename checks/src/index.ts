@@ -9,8 +9,10 @@ import yearly from './macro-data.json' with { type: 'json' };
 import { mail } from './mail.ts';
 import { packages } from './packages.ts';
 import { github, patch } from './patch.ts';
+import { sla } from './sla.ts';
+import { fromNumbers } from './uptime.ts';
 import { papers } from './papers.ts';
-import { payment } from './payment.ts';
+import { binOf, listed, payment } from './payment.ts';
 import type { Cities } from './place.ts';
 import { power } from './power.ts';
 import { price, readFeed, type Open } from './price.ts';
@@ -21,7 +23,9 @@ import { sanctions, type Lists } from './sanctions.ts';
 import { forecast, recorded, storm } from './weather.ts';
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
-const PATHS = ['/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch'];
+/** Names of parameters that the log may hold. */
+const KNOWN = new Set(['amount', 'asset', 'company', 'country', 'cve', 'cves', 'date', 'domain', 'downtime', 'failed_requests', 'maintenance', 'measured_uptime', 'total_requests', 'expect', 'from_currency', 'indicator', 'institution', 'interval_start', 'jurisdiction', 'list', 'location', 'message', 'name', 'node_or_zone', 'number', 'patch', 'period', 'query', 'rate', 'record_type', 'route_or_flight', 'service', 'symbol', 'target', 'to_currency', 'url', 'vat_number', 'vendor', 'version', 'window_hours', 'year']);
+const PATHS = ['/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla'];
 const CHECKERS = 4;
 
 type Env = {
@@ -59,7 +63,9 @@ export class Checker {
       let a: Answer;
       if (pathname === '/health') a = await health({ url: get('url'), expect: get('expect') });
       else if (pathname === '/mail') a = await mail({ domain: get('domain'), message: q.get('message') ?? '', record_type: get('record_type') });
-      else if (pathname === '/payment') { a = payment({ number: get('number'), institution: get('institution') }); a = { ...a, valid: a.valid_format }; }
+      else if (pathname === '/payment') {
+        const number = get('number'), bin = binOf(number), res = bin ? await this.env.ASSETS.fetch(`https://assets.local/bins/${bin.slice(0, 3)}.txt`) : null;
+        a = payment({ number, institution: get('institution') }, bin && res?.ok ? listed(await res.text(), bin) : null); a = { ...a, valid: a.valid_format }; }
       else if (pathname === '/reserves') a = await reserves({ asset: get('asset') });
       else if (pathname === '/cve') a = await cve({ cve: get('cve'), version: get('version') });
       else if (pathname === '/triage') a = await triage({ cves: get('cves') });
@@ -76,13 +82,19 @@ export class Checker {
       else if (pathname === '/papers') a = await papers({ query: get('query') });
       else if (pathname === '/packages') a = await packages({ target: get('target') });
       else if (pathname === '/power') a = await power({ node_or_zone: get('node_or_zone'), interval_start: get('interval_start') }, this.open);
+      else if (pathname === '/sla') a = fromNumbers({ service: get('service'), period: get('period'), downtime: get('downtime'), maintenance: get('maintenance'), failed_requests: get('failed_requests'), total_requests: get('total_requests'), measured_uptime: get('measured_uptime'), target: get('target') })
+        ?? await sla({ service: get('service'), period: [get('period'), get('target') && `${get('target').replace(/%?\s*$/, '')}%`].filter(Boolean).join(', ') }, this.open);
       else if (pathname === '/patch') a = await patch({ patch: get('patch') }, github(this.env.GITHUB_READ_KEY));
       else if (pathname === '/rates') a = await rates({ rate: get('rate') }, reader(this.open));
       else if (pathname !== '/sanctions') throw new Error('no such check in this version'); // two versions can run side by side during a deploy
       else a = sanctions({ name: get('name'), list: get('list') }, await this.load<Lists>('lists.json'), Date.now());
       return json(a);
     } catch (e) {
-      if (e instanceof InputError) return json({ error: e.message }, 400);
+      if (e instanceof InputError) {
+        // Only the shape of each value: a for letters, 0 for digits, and the length. The message can repeat a value, so it stays out.
+        console.log(JSON.stringify({ refused: new URL(req.url).pathname, shape: Object.fromEntries([...new URL(req.url).searchParams].map(([k, v]) => [/^[a-z_]{1,24}$/.test(k) ? k : 'other', `${v.replace(/\p{L}+/gu, 'a').replace(/\d+/g, '0').replace(/[^a0 .,:;/?#=_-]/g, '~').slice(0, 60)} (${v.length})`])) }));
+        return json({ error: e.message }, 400);
+      }
       console.error(pathname, String(e)); // never the query: it can hold a name or a card number
       return json({ error: 'A source did not give a usable answer. Try again.' }, 502);
     }

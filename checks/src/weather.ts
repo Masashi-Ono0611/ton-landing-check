@@ -1,7 +1,7 @@
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
-import { grabJson, list, round } from './get.ts';
+import { grabJson, list, plain, round } from './get.ts';
 import { cached, type Open } from './price.ts';
-import { localDay, locate, moment, which, type Cities, type Place } from './place.ts';
+import { UnknownPlace, localDay, locate, moment, nearZone, which, type Cities, type Place } from './place.ts';
 
 const HOUR = 3600_000;
 type Block = { summary?: { symbol_code: string }; details?: { precipitation_amount?: number; air_temperature_max?: number; air_temperature_min?: number; probability_of_precipitation?: number } };
@@ -122,11 +122,47 @@ const GRADES = ['LOW', 'MODERATE', 'HIGH', 'SEVERE'];
 /** Our own fixed steps, not an official scale: [gust km/h, wind km/h, rain mm in a day]. */
 const STEPS = [[50, 39, 20], [75, 62, 50], [103, 89, 100]];
 
+type Zones = { features: { id: string; properties: { name: string; state: string | null } }[] };
+type Shape = { geometry: { coordinates: unknown } | null };
+/** A point that is surely inside the largest part of an area: the middle of its widest stretch at half its height. The middle of all corners can lie on an island. */
+function middle(shape: unknown): { lat: number; lon: number } | null {
+  const rings: [number, number][][] = [], walk = (x: unknown) => { if (!Array.isArray(x)) return; if (Array.isArray(x[0]) && typeof x[0][0] === 'number') rings.push(x as [number, number][]); else x.forEach(walk); };
+  walk(shape);
+  const wide = (r: [number, number][]) => { const a = r.map((p) => p[0]), b = r.map((p) => p[1]); return (Math.max(...a) - Math.min(...a)) * (Math.max(...b) - Math.min(...b)); };
+  const main = rings.sort((a, b) => wide(b) - wide(a))[0];
+  if (!main || main.length < 4) return null;
+  const ys = main.map((p) => p[1]), lat = (Math.min(...ys) + Math.max(...ys)) / 2 + 1e-7;
+  // Every ring counts, so a hole for an island is left out.
+  const xs = rings.flatMap((r) => r.flatMap(([x, y], i) => { const [u, v] = r[(i + 1) % r.length]!; return (y > lat) !== (v > lat) ? [x + ((lat - y) / (v - y)) * (u - x)] : []; })).sort((a, b) => a - b);
+  let best: [number, number] | null = null;
+  for (let i = 0; i + 1 < xs.length; i += 2) if (!best || xs[i + 1]! - xs[i]! > best[1] - best[0]) best = [xs[i]!, xs[i + 1]!];
+  return best && { lat: round(lat, 3), lon: round((best[0] + best[1]) / 2, 3) };
+}
+/** US storm alerts name their own areas, such as "Point Piedras Blancas to Point Sal". No map has these names, but the weather service lists them. */
+async function zone(e: UnknownPlace, cities: Cities, open: Open): Promise<Place & { area_id: string }> {
+  const want = plain(e.asked), found = await cached(open, `zone ${want}`, 86_400, async () => {
+    for (const type of ['coastal,offshore', 'public']) {
+      const all = await grabJson<Zones>(`https://api.weather.gov/zones?type=${type}`), names = (all?.features ?? []).map((x) => ({ ...x, n: plain(x.properties.name) })), same = names.filter((x) => x.n === want || x.id.endsWith(`/${want.toUpperCase()}`));
+      // "A to B" can have a part near the coast and a part farther out. The first one is near the coast.
+      const parts = same.length || want.split(' ').length < 4 ? [] : names.filter((x) => x.n.startsWith(`${want} `)), hits = same.length ? same : parts.slice(0, 1);
+      if (hits.length === 1) {
+        const shape = await grabJson<Shape>(hits[0]!.id), at = middle(shape?.geometry?.coordinates);
+        if (at) return { id: hits[0]!.id.split('/').at(-1)!, name: hits[0]!.properties.name, region: hits[0]!.properties.state ?? '', ...at, more: parts.length > 1 };
+      }
+      if (hits.length) break;
+    }
+    return null;
+  });
+  if (!found) throw e;
+  const { more, id, ...at } = found;
+  return { ...at, area_id: id, name: `${clean(found.name, 80)}, US`, country: 'US', zone: nearZone(found.lat, found.lon, cities), also: null, note: `This is an area of the ${NWS}. The point that we used is near its middle (${found.lat}, ${found.lon}).${more ? ' There are more areas with this name, farther from the coast.' : ''}` };
+}
+
 export async function storm(q: { location: string; window_hours: string }, cities: Cities, now = Date.now(), open: Open = new Map()): Promise<Answer> {
-  const p = await locate(q.location, cities, open);
+  const p = await locate(q.location, cities, open).catch((e) => (e instanceof UnknownPlace ? zone(e, cities, open) : Promise.reject(e)));
   const w = span(q.window_hours || q.location, p.zone, now);
   const maybe = p.country === 'US' || !p.country;
-  const [met, us, alerts] = await Promise.all([global(p, open), american(p).catch(() => undefined), maybe ? grabJson<Alerts>(`https://api.weather.gov/alerts/active?point=${p.lat.toFixed(3)},${p.lon.toFixed(3)}`).catch(() => null) : null]);
+  const [met, us, alerts] = await Promise.all([global(p, open), american(p).catch(() => undefined), maybe ? grabJson<Alerts>(`https://api.weather.gov/alerts/active?${'area_id' in p ? `zone=${p.area_id}` : `point=${p.lat.toFixed(3)},${p.lon.toFixed(3)}`}`).catch(() => null) : null]);
   // Coordinates have no country. The US service then shows by its forecast if the point is inside its area.
   const read_ = Array.isArray(alerts?.features);
   const covered = p.country === 'US' || !!us || (read_ && alerts!.features.length > 0);
