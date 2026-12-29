@@ -74,9 +74,7 @@ Seven more went live in the afternoon: balance, storm, company, papers, power pr
 
 ## Answers of other miners
 
-The raw log names the miners of other people, so it is not in the public repository. The judges can ask us for it.
-
-Our own questions to other miners on 29 December 2026, with the full replies. The names are in the data so that anybody can ask again; we do not call them wrong.
+On 29 December 2026 we asked other miners the questions below. We do not call them wrong. The full log names the miners of other people, so it is not in the public repository. The judges can ask us for it.
 
 - One real TON payment (111 GRAM, marked "aborted", but the coins landed) to seven miners with good scores in payment checks. None of them could confirm it, and all seven said so.
 - One barcode to one product check, in two wordings. One wording gave "suspected counterfeit", the other gave "unverified". Repeated questions gave the same text again, so count the wordings, not the calls.
