@@ -55,7 +55,7 @@ Most TON services copy an indexer. These answers come from the contracts, so the
 | Source | Used for |
 |---|---|
 | Public TON liteservers, over TCP | Everything on TON. Each answer is read at one block |
-| PublicNode, then dRPC when PublicNode has no answer | EVM chains and the Ethereum beacon chain |
+| PublicNode, then dRPC when PublicNode has no answer. For BNB Chain also its own public node | EVM chains and the Ethereum beacon chain |
 | dRPC, Tenderly and Blast public archive nodes | Balances and transaction counts at a past block. On Ethereum and Polygon two of them must agree |
 | PublicNode Bitcoin node, Chainlink BTC/USD | The income from mining |
 | `nft.fragment.com` | The model, backdrop and symbol of a gift |

@@ -1,6 +1,6 @@
 import { InputError } from './errors';
 
-export type EvmChain = { id: string; rpc: string; /** Asked only when `rpc` no longer has a transaction. */ archive: string; symbol: string; v3Factory?: `0x${string}` };
+export type EvmChain = { id: string; rpc: string; /** Asked only when `rpc` no longer has a transaction. */ archive: string; /** Asked when `archive` is busy. */ spare?: string; symbol: string; v3Factory?: `0x${string}` };
 
 const V3_FACTORY = '0x1F98431c8aD98523631AE4a59f267346ea31F984' as const;
 
@@ -10,7 +10,7 @@ export const EVM: Record<string, EvmChain> = {
   arbitrum: { id: 'arbitrum', rpc: 'https://arbitrum-one-rpc.publicnode.com', archive: 'https://arbitrum.drpc.org', symbol: 'ETH', v3Factory: V3_FACTORY },
   optimism: { id: 'optimism', rpc: 'https://optimism-rpc.publicnode.com', archive: 'https://optimism.drpc.org', symbol: 'ETH', v3Factory: V3_FACTORY },
   polygon: { id: 'polygon', rpc: 'https://polygon-bor-rpc.publicnode.com', archive: 'https://polygon.drpc.org', symbol: 'POL', v3Factory: V3_FACTORY },
-  bsc: { id: 'bsc', rpc: 'https://bsc-rpc.publicnode.com', archive: 'https://bsc.drpc.org', symbol: 'BNB' },
+  bsc: { id: 'bsc', rpc: 'https://bsc-rpc.publicnode.com', archive: 'https://bsc.drpc.org', spare: 'https://bsc-dataseed.bnbchain.org', symbol: 'BNB' },
   avalanche: { id: 'avalanche', rpc: 'https://avalanche-c-chain-rpc.publicnode.com', archive: 'https://avalanche.drpc.org', symbol: 'AVAX' },
 };
 

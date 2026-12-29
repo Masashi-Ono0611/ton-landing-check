@@ -41,11 +41,17 @@ We asked our miners the way a stranger would. Several had passed the validation 
 - **Email security** was never a match for a typed question, because our registration had no field for the record type.
 - **Signed text** refused a correct checksum. The network had put the whole question into the checksum field.
 - **Bitcoin hashprice** failed its first validation. It sent 144 requests for one answer, and the free node refused them. It now sends three or four, has a second source, and passed 5 of 5. Then a typed question failed, because the network also puts the whole question into the optional fields. That is fixed too.
+- **Transaction lookup** found a payment on BNB Chain on the second day but left its status empty. One free node had dropped the result, and the next one was busy. It now has a third place to ask, and the same question gives "confirmed".
 
 A green light from the validation is also only a green light. The failed calls are in the log, not removed.
 
-Two gaps are still open.
+## The second day
 
+On 29 December 2026 we asked 16 miners again, each with three different inputs, most of them new. The first round answered 46 of 48. The two failures were typed questions about names: the network also wants the type of record for them, and a typed question does not carry it. With that field, both answered. The BNB Chain payment above was one of the 46, so "answered" does not mean "complete".
+
+## Gaps that are still open
+
+- **Names** need the type of record next to the name, so a typed question alone is turned away.
 - **Order of fixes** can rank up to 12 holes when it is called directly. Through the network it gets only one, because the intent has a field for one CVE number, and a question that names three is turned away before it reaches us.
 - **Transaction lookup** cannot find a TON transaction by its hash alone, because a TON node needs the account too, and the network passes on only the hash and the chain. The landing check does not have this problem when the question names an address.
 

@@ -1,13 +1,17 @@
 import { cve, triage } from './cve.ts';
 import { InputError, type Answer } from './errors.ts';
+import { fx, sources } from './fx.ts';
 import { health } from './health.ts';
+import { loader, macro, type Copy } from './macro.ts';
+import yearly from './macro-data.json' with { type: 'json' };
 import { mail } from './mail.ts';
 import { payment } from './payment.ts';
+import { price, readFeed, type Open } from './price.ts';
 import { reserves } from './reserves.ts';
 import { sanctions, type Lists } from './sanctions.ts';
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
-const PATHS = ['/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage'];
+const PATHS = ['/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro'];
 const CHECKERS = 4;
 
 type Env = {
@@ -32,6 +36,7 @@ export default {
 
 export class Checker {
   private lists: Lists | null = null;
+  private open: Open = new Map();
   private env: Env;
   constructor(_state: unknown, env: Env) { this.env = env; }
 
@@ -46,6 +51,10 @@ export class Checker {
       else if (pathname === '/reserves') a = await reserves({ asset: get('asset') });
       else if (pathname === '/cve') a = await cve({ cve: get('cve'), version: get('version') });
       else if (pathname === '/triage') a = await triage({ cves: get('cves') });
+      else if (pathname === '/price') a = await price({ symbol: get('symbol') }, readFeed(this.open));
+      else if (pathname === '/fx') a = await fx({ from_currency: get('from_currency'), to_currency: get('to_currency'), amount: get('amount') }, sources(this.open));
+      else if (pathname === '/macro') a = await macro({ indicator: get('indicator'), country: get('country'), year: get('year') }, loader(this.open, yearly as unknown as Copy));
+      else if (pathname !== '/sanctions') throw new Error('no such check in this version'); // two versions can run side by side during a deploy
       else a = sanctions({ name: get('name'), list: get('list') }, await this.load(), Date.now());
       return json(a);
     } catch (e) {

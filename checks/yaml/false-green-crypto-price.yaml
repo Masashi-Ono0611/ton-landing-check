@@ -1,0 +1,66 @@
+version: "1"
+kind: miner
+slug: false-green-crypto-price
+protocol: generic
+name: "False Green: Crypto Price"
+description: "The price of a coin in US dollars, with its age. Reads the Chainlink feeds on chain. A late feed gives no current price, and a wrapped or similar coin is not taken for the real one."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /price
+    external_path: /price
+    method: GET
+    description: "Price in US dollars of one of 25 well-known coins, when it was written and how often it must be written. A middle price from many exchanges."
+    intents: [CRYPTO_PRICE_USD]
+    params:
+      query:
+        required:
+          - name: symbol
+            type: string
+            intents: ["*"]
+            description: "The coin, for example BTC, ETH, SOL, BNB, XRP or TON."
+
+semantics:
+  supported_intents:
+    - CRYPTO_PRICE_USD
+  signal_mapping:
+    label_field: price_usd
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [symbol]
+  properties:
+    symbol:
+      type: string
+      description: "The coin, for example BTC, ETH, SOL, BNB, XRP or TON."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    symbol: { type: [string, "null"] }
+    status: { type: string }
+    price_usd: { type: [number, "null"] }
+    last_price_usd: { type: [number, "null"] }
+    price_at: { type: [string, "null"] }
+    age_seconds: { type: [number, "null"] }
+    heartbeat_seconds: { type: number }
+    deviation_percent: { type: number }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  CRYPTO_PRICE_USD:
+    endpoint: /price
+    input:
+      symbol: { from: symbol }
+    output:
+      price_usd: { path: price_usd }
