@@ -1,0 +1,213 @@
+import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
+import { grabJson, list, round } from './get.ts';
+import { cached, type Open } from './price.ts';
+import { localDay, moment, resolve, which, type Cities, type Place } from './place.ts';
+
+const HOUR = 3600_000;
+type Block = { summary?: { symbol_code: string }; details?: { precipitation_amount?: number; air_temperature_max?: number; air_temperature_min?: number; probability_of_precipitation?: number } };
+type Step = { time: string; data: { instant: { details: { air_temperature: number; wind_speed: number; wind_speed_of_gust?: number } }; next_1_hours?: Block; next_6_hours?: Block } };
+type Series = { uom?: string; values: { validTime: string; value: number | null }[] };
+type Grid = Record<'windGust' | 'probabilityOfPrecipitation' | 'quantitativePrecipitation' | 'temperature', Series | undefined>;
+const MET = 'MET Norway', NWS = 'US National Weather Service';
+
+/** The hours that the caller asked for. The answer always repeats them. */
+export function span(text: string, zone: string | null, now: number): { from: number; to: number; label: string } {
+  const t = clean(text, 300).toLowerCase();
+  const n = /^(-?\d+(?:\.\d+)?)$/.exec(t)?.[1] ?? /(-?\d+(?:\.\d+)?)[\s-]*(?:hours?|hrs?|h)\b/.exec(t)?.[1];
+  const days = /(-?\d+(?:\.\d+)?)[\s-]*days?\b/.exec(t)?.[1];
+  if (/\btomorrow\b/.test(t) && !n) {
+    if (!zone) throw new InputError('Give a city, not coordinates, to ask about tomorrow.');
+    const after = (d: string) => new Date(Date.parse(d) + 24 * HOUR).toISOString().slice(0, 10);
+    const day = after(localDay(now, zone));
+    const from = moment(day, '00:00:00', zone);
+    return { from, to: moment(after(day), '00:00:00', zone), label: `${day} (local day)` };
+  }
+  const hours = n ? Number(n) : days ? Number(days) * 24 : /\bweek\b/.test(t) ? 168 : 24;
+  if (!Number.isInteger(hours) || hours < 1 || hours > 216) throw new InputError('The window must be 1 to 216 full hours.');
+  return { from: now, to: now + hours * HOUR, label: `the next ${hours} hour${hours === 1 ? '' : 's'}` };
+}
+
+const KINDS: [RegExp, string][] = [[/thunder/, 'thunderstorms'], [/heavysnow/, 'heavy snow'], [/heavyrain/, 'heavy rain'], [/sleet/, 'sleet'], [/snow/, 'snow'], [/lightrain/, 'light rain'], [/rain/, 'rain'], [/fog/, 'fog'], [/^cloudy/, 'cloudy'], [/partlycloudy/, 'partly cloudy'], [/fair/, 'mostly clear'], [/clearsky/, 'clear sky']];
+const rank = (code: string) => { const i = KINDS.findIndex(([r]) => r.test(code)); return i < 0 ? KINDS.length : i; };
+
+type Piece = { a: number; b: number; mm: number };
+/** The most rain in any 24 hours. An average over two days can hide one very wet day. */
+export function wettest(p: Piece[]) {
+  const inside = (from: number) => p.reduce((s, x) => s + x.mm * Math.max(0, Math.min(x.b, from + 24 * HOUR) - Math.max(x.a, from)) / (x.b - x.a), 0);
+  return Math.max(0, ...p.map((x) => inside(x.a)));
+}
+/** Reads the global forecast for the window. Steps are one hour at first and six hours later. A gap stops it. */
+function read(steps: Step[], from: number, to: number) {
+  let max = -Infinity, min = Infinity, wind = 0, gust: number | null = null, worst = KINDS.length, end = from, chance: number | null = null;
+  const rain: Piece[] = [];
+  for (const s of steps) {
+    const at = Date.parse(s.time);
+    const block = s.data.next_1_hours ?? s.data.next_6_hours;
+    const long = s.data.next_1_hours ? HOUR : 6 * HOUR;
+    if (at + long <= from || at >= to) continue;
+    const d = s.data.instant.details;
+    if (at >= from - HOUR) { max = Math.max(max, d.air_temperature); min = Math.min(min, d.air_temperature); wind = Math.max(wind, d.wind_speed); if (d.wind_speed_of_gust !== undefined) gust = Math.max(gust ?? 0, d.wind_speed_of_gust); }
+    if (!block) continue;
+    if (at > end) throw new UpstreamError('the forecast has a gap');
+    if (long > HOUR && at >= from && at + long <= to) { max = Math.max(max, block.details?.air_temperature_max ?? -Infinity); min = Math.min(min, block.details?.air_temperature_min ?? Infinity); }
+    const mm = block.details?.precipitation_amount;
+    if (typeof mm !== 'number') throw new UpstreamError('the forecast has no amount of rain');
+    // Only the part of a step that is inside the window counts.
+    const a = Math.max(at, from), b = Math.min(at + long, to);
+    rain.push({ a, b, mm: mm * (b - a) / long });
+    if (block.details?.probability_of_precipitation !== undefined) chance = Math.max(chance ?? 0, block.details.probability_of_precipitation);
+    worst = Math.min(worst, rank(block.summary?.symbol_code ?? ''));
+    end = Math.max(end, at + long);
+  }
+  if (max === -Infinity || !rain.length || end < to) throw new UpstreamError('the forecast does not cover the window');
+  return { max: round(max), min: round(min), rain: round(rain.reduce((s, x) => s + x.mm, 0)), day: wettest(rain), wind: round(wind * 3.6), gust: gust === null ? null : round(gust * 3.6), chance, sky: KINDS[worst]?.[1] ?? null };
+}
+// MET Norway asks its users to keep a forecast for some time and not to read it again at once.
+const global = (p: Place, open: Open = new Map()) => cached(open, `met ${p.lat.toFixed(2)} ${p.lon.toFixed(2)}`, 900, () => fresh(p));
+async function fresh(p: Place) {
+  const r = await grabJson<{ properties: { meta: { updated_at: string }; timeseries: Step[] } }>(`https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=${p.lat.toFixed(2)}&lon=${p.lon.toFixed(2)}`);
+  if (!r?.properties?.timeseries?.length) throw new UpstreamError('MET Norway: no forecast');
+  return r.properties;
+}
+/** The local forecast grid of the US service, or null where it has none. */
+async function american(p: Place): Promise<Grid | null> {
+  if (p.country && p.country !== 'US') return null;
+  const at = await grabJson<{ properties: { forecastGridData: string } }>(`https://api.weather.gov/points/${p.lat.toFixed(3)},${p.lon.toFixed(3)}`);
+  if (!at) return null;
+  if (!/^https:\/\/api\.weather\.gov\//.test(at.properties.forecastGridData)) throw new UpstreamError('NWS: no grid');
+  return (await grabJson<{ properties: Grid }>(at.properties.forecastGridData))?.properties ?? null;
+}
+const LONG = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?)?$/;
+/** Values of a grid series that touch the window, with the part of each that is inside. */
+function cells(s: Series | undefined, from: number, to: number, unit: string): (Piece & { value: number; part: number })[] {
+  // Another unit than the usual one is not guessed.
+  if (!s?.uom?.endsWith(unit)) return [];
+  return (s?.values ?? []).flatMap(({ validTime, value }) => {
+    const [start, len] = validTime.split('/');
+    const m = LONG.exec(len ?? '');
+    const a = Date.parse(start), size = m ? (Number(m[1] ?? 0) * 24 + Number(m[2] ?? 0)) * HOUR : 0;
+    if (value === null || !size || a + size <= from || a >= to) return [];
+    const x = Math.max(a, from), y = Math.min(a + size, to), part = (y - x) / size;
+    return [{ value, part, a: x, b: y, mm: value * part }];
+  });
+}
+const top = (c: { value: number }[]) => c.length ? Math.max(...c.map((x) => x.value)) : null;
+
+export async function forecast(q: { location: string; window_hours: string }, cities: Cities, now = Date.now(), open: Open = new Map()): Promise<Answer> {
+  const p = resolve(q.location, cities);
+  const w = span(q.window_hours || q.location, p.zone, now);
+  const [met, us] = await Promise.all([global(p, open), american(p).catch(() => undefined)]);
+  const a = read(met.timeseries, w.from, w.to);
+  const theirs = top(cells(us?.probabilityOfPrecipitation, w.from, w.to, 'percent'));
+  const chance = theirs ?? (a.chance === null ? null : round(a.chance));
+  const all = cells(us?.temperature, w.from, w.to, 'degC');
+  // Two forecasts are compared only when both cover the full window.
+  const heat = all.reduce((s, x) => s + x.b - x.a, 0) >= w.to - w.from - HOUR ? all : [];
+  const high = top(heat), low = heat.length ? Math.min(...heat.map((x) => x.value)) : null;
+  const gap = high === null || low === null ? null : round(Math.max(Math.abs(high - a.max), Math.abs(low - a.min)));
+  const apart = gap !== null && gap >= 3;
+  return {
+    status: apart ? 'forecasts_differ' : 'forecast', location: p.name, when: w.label, temp_max_c: a.max, temp_min_c: a.min,
+    precipitation_probability_pct: chance, precipitation_mm: a.rain, condition: a.sky, wind_max_kmh: a.wind,
+    second_temp_max_c: high === null ? null : round(high), second_temp_min_c: low === null ? null : round(low), largest_difference_c: gap,
+    source: us ? `${MET} (CC BY 4.0) and ${NWS}` : `${MET} (CC BY 4.0)`, issued_at: met.meta.updated_at, as_of: new Date(now).toISOString(),
+    answer: `${p.name}, ${w.label}: high ${a.max}°C, low ${a.min}°C, ${a.sky ?? 'sky not given'}, about ${a.rain} mm of rain or melted snow.${chance === null ? ' The source gives no chance of rain for this place, so we give none.' : ` ${theirs === null ? MET : `The ${NWS}`} gives a highest chance of rain of ${chance}% in any part of it.`}${gap === null ? us === undefined || us ? ' The second forecast could not be read in full.' : ' This is one forecast, and we had no second one to compare.' : apart ? ` A second forecast (${NWS}) says ${round(high!)} and ${round(low!)}°C: the two differ by up to ${gap}°C, so plan for both.` : ` A second forecast (${NWS}) is within ${gap}°C.`}${which(p)}`,
+  };
+}
+
+type Alerts = { features: { properties: { event: string; severity: string; ends: string | null; expires: string; onset: string | null } }[] };
+const GRADES = ['LOW', 'MODERATE', 'HIGH', 'SEVERE'];
+/** Our own fixed steps, not an official scale: [gust km/h, wind km/h, rain mm in a day]. */
+const STEPS = [[50, 39, 20], [75, 62, 50], [103, 89, 100]];
+
+export async function storm(q: { location: string; window_hours: string }, cities: Cities, now = Date.now(), open: Open = new Map()): Promise<Answer> {
+  const p = resolve(q.location, cities);
+  const w = span(q.window_hours || q.location, p.zone, now);
+  const maybe = p.country === 'US' || !p.country;
+  const [met, us, alerts] = await Promise.all([global(p, open), american(p).catch(() => undefined), maybe ? grabJson<Alerts>(`https://api.weather.gov/alerts/active?point=${p.lat.toFixed(3)},${p.lon.toFixed(3)}`).catch(() => null) : null]);
+  // Coordinates have no country. The US service then shows by its forecast if the point is inside its area.
+  const read_ = Array.isArray(alerts?.features);
+  const covered = p.country === 'US' || !!us || (read_ && alerts!.features.length > 0);
+  const a = read(met.timeseries, w.from, w.to);
+  const g = us ? top(cells(us.windGust, w.from, w.to, 'km_h-1')) : null;
+  const rainUs = us ? cells(us.quantitativePrecipitation, w.from, w.to, 'mm') : [];
+  const gust = g !== null ? round(Math.max(g, a.gust ?? 0)) : a.gust;
+  const rain = round(Math.max(a.rain, rainUs.reduce((s, x) => s + x.mm, 0)));
+  const daily = Math.max(a.day, wettest(rainUs));
+  let level = STEPS.reduce((l, [x, y, z], i) => (gust ?? 0) >= x || a.wind >= y || daily >= z ? i + 1 : l, 0);
+  if (a.sky === 'thunderstorms') level = Math.max(level, 1);
+  const live = (read_ ? alerts!.features : []).map((f) => f.properties).filter((x) => !(Date.parse(x.onset ?? '') >= w.to) && !(Date.parse(x.ends ?? x.expires) <= w.from));
+  for (const x of live) level = Math.max(level, x.severity === 'Extreme' ? 3 : x.severity === 'Severe' ? 2 : 1);
+  const events = [...new Set(live.map((x) => clean(x.event)))];
+  const seen = covered && read_;
+  const score = round([0.1, 0.4, 0.7, 0.95][level], 2);
+  return {
+    status: seen ? events.length ? 'alert_in_force' : 'no_alert_in_force' : 'alerts_not_read', location: p.name, risk_score: score, risk_level: GRADES[level], peak_gust_kmh: gust, wind_max_kmh: a.wind,
+    precipitation_mm: rain, window: w.label, official_alerts: seen ? events : null, source: `${MET} (CC BY 4.0)${us ? ` and ${NWS}` : ''}${seen ? ', with its active alerts' : ''}`, as_of: new Date(now).toISOString(),
+    answer: `${p.name}, ${w.label}: storm risk ${GRADES[level]} (${score}). ${seen ? events.length ? `Official alerts for this time: ${list(events)}.` : `The ${NWS} has no alert for this point and time at the moment.` : `No official alert was read${covered ? ' (the service did not answer)' : ', because we read alerts only for the United States'}: this is not the same as "no warning". Check the national weather service.`} Forecast: ${gust === null ? `sustained wind up to ${a.wind} km/h (the source gives no gusts here, and gusts are stronger)` : `gusts up to ${gust} km/h`}, about ${rain} mm of rain or melted snow. The grade comes from our own fixed limits, not from an official scale.${which(p)}`,
+  };
+}
+
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+export function day(text: string, today: string): string {
+  const t = clean(text, 300).toLowerCase();
+  let r: string | null = null;
+  const iso = /\b(\d{4})-(\d{2})-(\d{2})(?!\d)/.exec(t), words = /\b([a-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})\b/.exec(t), back = /\b(\d{1,2})(?:st|nd|rd|th)? ([a-z]{3,9})\.?,? (\d{4})\b/.exec(t);
+  const make = (y: string, m: string, d: string) => { const i = MONTHS.findIndex((x) => x === m || x.slice(0, 3) === m || (m === 'sept' && x === 'september')); return i < 0 ? null : `${y}-${String(i + 1).padStart(2, '0')}-${d.padStart(2, '0')}`; };
+  if (iso) r = iso[0];
+  else if (words) r = make(words[3], words[1], words[2]);
+  else if (back) r = make(back[3], back[2], back[1]);
+  else if (/\byesterday\b/.test(t)) r = new Date(Date.parse(today) - 24 * HOUR).toISOString().slice(0, 10);
+  if (!r || Number.isNaN(Date.parse(r)) || new Date(r).toISOString().slice(0, 10) !== r) throw new InputError('Give "date" as YYYY-MM-DD.');
+  return r;
+}
+
+type Station = { id: string; icaoId: string | null; faaId: string | null; site: string; lat: number; lon: number; state: string | null; country: string; siteType: string[] };
+type Daily = { data: { max_tmpf: number | null; min_tmpf: number | null; precip: number | null; max_gust: number | null; tmpf_est: boolean; name: string }[] };
+type Reports = { data: { utc_valid: string; wxcodes: string | null }[] };
+const PROVINCES = new Set(['AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT']);
+const away = (p: Place, s: Station) => { const r = Math.PI / 180, x = (s.lon - p.lon) * r * Math.cos((s.lat + p.lat) / 2 * r), y = (s.lat - p.lat) * r; return Math.hypot(x, y) * 6371; };
+const celsius = (f: number) => round((f - 32) / 1.8);
+
+export async function recorded(q: { location: string; date: string }, cities: Cities, now = Date.now()): Promise<Answer> {
+  const p = resolve(q.location, cities);
+  const today = localDay(now, p.zone);
+  const date = day(q.date, today);
+  const base = { location: p.name, date, as_of: new Date(now).toISOString() };
+  if (date >= today) return { ...base, status: 'not_over_yet', temp_max_c: null, temp_min_c: null, precipitation_mm: null, condition: null, answer: `${date} is not over yet in ${p.name}, where it is ${today}. There is no record to check a forecast against, so we give none.` };
+  const wide = 0.7 / Math.max(0.2, Math.cos(p.lat * Math.PI / 180));
+  const found = await grabJson<Station[]>(`https://aviationweather.gov/api/data/stationinfo?bbox=${round(p.lat - 0.7, 2)},${round(p.lon - wide, 2)},${round(p.lat + 0.7, 2)},${round(p.lon + wide, 2)}&format=json`, {}, 12, 2, 400, true);
+  const near = (found ?? []).filter((s) => s.siteType?.includes('METAR') && (s.icaoId || s.faaId)).map((s) => ({ s, km: away(p, s) })).sort((a, b) => a.km - b.km).filter((x) => x.km <= 80)
+    .slice(0, 6);
+  let failed = 0;
+  for (const { s, km } of near) {
+    const us = s.country === 'US', id = us ? s.faaId ?? s.icaoId!.replace(/^K/, '') : s.icaoId;
+    if (!id || !/^[A-Z0-9]{3,4}$/.test(id) || !/^[A-Z]{2}$/.test(s.country) || (us && !/^[A-Z]{2}$/.test(s.state ?? ''))) continue;
+    const network = us ? `${s.state}_ASOS` : s.country === 'CA' && PROVINCES.has(s.state ?? '') ? `CA_${s.state}_ASOS` : `${s.country}__ASOS`;
+    const ask = `station=${id}&network=${network}&date=${date}`;
+    let d: Daily['data'][0] | undefined, o: Reports['data'];
+    try {
+      const [x, y] = await Promise.all([grabJson<Daily>(`https://mesonet.agron.iastate.edu/api/1/daily.json?${ask}`), grabJson<Reports>(`https://mesonet.agron.iastate.edu/api/1/obhistory.json?${ask}`)]);
+      if ((x && !Array.isArray(x.data)) || (y && !Array.isArray(y.data))) throw new UpstreamError('no list');
+      d = x?.data[0]; o = y?.data ?? [];
+    } catch { failed++; continue; }
+    // A few reports do not show the high and the low of a day.
+    const hours = new Set(o.map((r) => r.utc_valid.slice(0, 13))).size;
+    if (!d || d.max_tmpf === null || d.min_tmpf === null || d.tmpf_est || hours < 18) continue;
+    const max = celsius(d.max_tmpf), min = celsius(d.min_tmpf);
+    // VCSH is a shower somewhere near, not at the airport.
+    const codes = o.map((r) => (r.wxcodes ?? '').split(' ').filter((c) => !c.includes('VC')).join(' '));
+    const wx = codes.join(' ');
+    const kinds = [/TS/.test(wx) && 'thunderstorms', /SN|SG|PL/.test(wx) && 'snow', /RA|DZ/.test(wx) && 'rain', /GR|GS/.test(wx) && 'hail', /FZ/.test(wx) && 'freezing fog or rain', /\bFG|FG\b/.test(wx) && 'fog'].filter(Boolean) as string[];
+    const rain = us && d.precip !== null ? round(d.precip * 25.4) : null;
+    const wet = codes.filter((c) => /RA|DZ|SN|SG|PL|GR|GS|UP/.test(c)).length;
+    const condition = kinds.length ? `${list(kinds)} reported` : rain ? 'rain or snow measured' : 'no rain, snow or fog reported';
+    return {
+      ...base, status: 'recorded', temp_max_c: max, temp_min_c: min, precipitation_mm: rain, condition, max_gust_kmh: d.max_gust === null ? null : round(d.max_gust * 1.852), reports: o.length, reports_with_rain_or_snow: wet,
+      station: `${id} ${clean(s.site)}`, station_distance_km: round(km), source: 'Airport weather reports (METAR), archive of the Iowa Environmental Mesonet',
+      answer: `Measured on ${date} (local day) at ${clean(s.site)}, ${round(km)} km from the centre of ${p.name}: high ${max}°C, low ${min}°C. ${condition[0].toUpperCase()}${condition.slice(1)} (${wet} of ${o.length} reports with rain or snow).${rain === null ? us ? ' The station gave no amount of rain for this day.' : ' Airports outside the United States do not report the amount of rain here, so we give no amount. That is not zero.' : ` Amount: ${rain} mm.`} This is a measurement, not an earlier forecast. A forecast came true only if it is close to these numbers.${which(p)}`,
+    };
+  }
+  if (failed) throw new UpstreamError('the archive of weather reports did not answer');
+  return { ...base, status: 'no_station', temp_max_c: null, temp_min_c: null, precipitation_mm: null, condition: null, answer: `We asked ${near.length} airport${near.length === 1 ? '' : 's'} within 80 km of ${p.name}, and none has a full day of weather reports for ${date}. We do not fill the gap with a model, so there is no record to give.` };
+}

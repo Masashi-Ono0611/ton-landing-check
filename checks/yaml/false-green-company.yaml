@@ -1,0 +1,79 @@
+version: "1"
+kind: miner
+slug: false-green-company
+protocol: generic
+name: "False Green: Company Record"
+description: "Looks up a company in the global LEI register. It says when an active record was not renewed, and it does not choose between two companies with the same name."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /registry
+    external_path: /registry
+    method: GET
+    description: "Legal name, company number, status, address and date of formation of a company, from GLEIF."
+    intents: [CORPORATE_REGISTRY_LOOKUP_GENERAL]
+    params:
+      query:
+        required:
+          - name: company
+            type: string
+            intents: ["*"]
+            description: "The legal name of the company, or its LEI."
+          - name: jurisdiction
+            type: string
+            intents: ["*"]
+            description: "The country or US state of registration, for example Germany or Delaware."
+
+semantics:
+  supported_intents:
+    - CORPORATE_REGISTRY_LOOKUP_GENERAL
+  signal_mapping:
+    label_field: legal_name
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [company, jurisdiction]
+  properties:
+    company:
+      type: string
+      description: "The legal name of the company, or its LEI."
+    jurisdiction:
+      type: string
+      description: "The country or US state of registration, for example Germany or Delaware."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    legal_name: { type: [string, "null"] }
+    registration_id: { type: [string, "null"] }
+    lei: { type: [string, "null"] }
+    active: { type: [boolean, "null"] }
+    jurisdiction: { type: [string, "null"] }
+    registered_address: { type: [string, "null"] }
+    incorporated: { type: [string, "null"] }
+    source: { type: [string, "null"] }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  CORPORATE_REGISTRY_LOOKUP_GENERAL:
+    endpoint: /registry
+    input:
+      company: { from: company }
+      jurisdiction: { from: jurisdiction }
+    output:
+      legal_name: { path: legal_name }
+      registration_id: { path: registration_id }
+      active: { path: active }
+      jurisdiction: { path: jurisdiction }
+      registered_address: { path: registered_address }
+      incorporated: { path: incorporated }
