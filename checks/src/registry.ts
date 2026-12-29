@@ -10,11 +10,14 @@ const FORMS = new Set('the inc incorporated corp corporation co company ltd limi
 /** A name without its legal form, so "Tesla" fits "TESLA, INC." and not "Tesla Engineering Inc". */
 export const core = (s: string) => { const w = plain(s.replace(/\b(\w)\.(?=\w\b)/g, '$1').replace(/&/g, ' and ')).replace(LONG, '').split(' '); const k = w.filter((x) => !FORMS.has(x)); return (k.length ? k : w).join(' '); };
 /** The legal form in its short spelling, or '' when the name has none. */
-const SAME: [RegExp, string][] = [[/\baktiengesellschaft\b/g, 'ag'], [/\bgesellschaft mit beschrankter haftung\b/g, 'gmbh'], [/\bincorporated\b/g, 'inc'], [/\bcorporation\b/g, 'corp'], [/\bpublic limited company\b/g, 'plc'], [/\blimited liability company\b/g, 'llc'], [/\blimited partnership\b/g, 'lp'], [/\blimited\b/g, 'ltd'], [/\bsociete anonyme\b/g, 'sa'], [/\bnaamloze vennootschap\b/g, 'nv'], [/\bbesloten vennootschap\b/g, 'bv'], [/\baktiebolag\b/g, 'ab']];
-const form = (s: string) => { let t = plain(s.replace(/\b(\w)\.(?=\w\b)/g, '$1')); for (const [r, x] of SAME) t = t.replace(r, x); return t.split(' ').filter((w) => FORMS.has(w) && !['the', 'co', 'company'].includes(w)).join(' '); };
+const SAME: [RegExp, string][] = [[/\baktiengesellschaft\b/g, 'ag'], [/\bgesellschaft mit beschrankter haftung\b/g, 'gmbh'], [/\bincorporated\b/g, 'inc'], [/\bcorporation\b/g, 'corp'], [/\bpublic limited company\b/g, 'plc'], [/\blimited liability company\b/g, 'llc'], [/\blimited partnership\b/g, 'lp'], [/\blimited\b/g, 'ltd'], [/\bsociete anonyme\b/g, 'sa'], [/\bsociete par actions simplifiee\b/g, 'sas'], [/\bsociedad anonima\b/g, 'sa'], [/\bsocieta per azioni\b/g, 'spa'], [/\bkommanditgesellschaft\b/g, 'kg'], [/\baktieselskab\b/g, 'as'], [/\bkabushiki kaisha\b/g, 'kk'], [/\bnaamloze vennootschap\b/g, 'nv'], [/\bbesloten vennootschap\b/g, 'bv'], [/\baktiebolag\b/g, 'ab']];
+/** The whole name with its legal form in the short spelling: "Siemens AG" is "Siemens Aktiengesellschaft". */
+export const whole = (s: string) => { let t = plain(s.replace(/\b(\w)\.(?=\w\b)/g, '$1').replace(/&/g, ' and ')); for (const [r, x] of SAME) t = t.replace(r, x); return t; };
+const form = (s: string) => { const t = whole(s); return t.split(' ').filter((w) => FORMS.has(w) && !['the', 'co', 'company'].includes(w)).join(' '); };
 /** Both names have a legal form, and the forms are not the same: Acme GmbH is not Acme AG. */
 const differ = (a: string, b: string) => !!form(a) && !!form(b) && form(a) !== form(b);
 export const address = (a: Address) => clean([...a.addressLines, a.city, a.postalCode, a.region, a.country].filter(Boolean).join(', '), 200);
+const DEAD = ['DUPLICATE', 'ANNULLED', 'CANCELLED'];
 const URL_ = 'https://api.gleif.org/api/v1/lei-records';
 
 const SPELL: [RegExp, string][] = [[/\bag\b\.?$/i, 'Aktiengesellschaft'], [/\bgmbh$/i, 'Gesellschaft mit beschränkter Haftung'], [/\bplc$/i, 'Public Limited Company'], [/\bab$/i, 'Aktiebolag'], [/\bs\.?a\.?$/i, 'Société Anonyme'], [/\bn\.?v\.?$/i, 'Naamloze Vennootschap']];
@@ -32,8 +35,22 @@ export async function companies(name: string, country: string | null): Promise<{
     if ((r.meta?.pagination?.total ?? 0) > r.data.length) cut = true;
     return r.data;
   }));
-  const rows = [...new Map(lists.flat().map((x) => [x.attributes.lei, x])).values()].filter((x) => !['DUPLICATE', 'ANNULLED', 'CANCELLED'].includes(x.attributes.registration.status) && (!country || !x.attributes.entity.jurisdiction || x.attributes.entity.jurisdiction.slice(0, 2) === country));
+  const rows = [...new Map(lists.flat().map((x) => [x.attributes.lei, x])).values()].filter((x) => !DEAD.includes(x.attributes.registration.status) && (!country || !x.attributes.entity.jurisdiction || x.attributes.entity.jurisdiction.slice(0, 2) === country));
   return { rows, cut };
+}
+
+type Claims = { entities?: Record<string, { claims?: { P1278?: { rank?: string; mainsnak?: { datavalue?: { value?: string } } }[] } }> };
+/** The LEI that Wikidata (CC0) gives for a well-known name. It counts only when one single item has exactly this name, as its label or as an alias. */
+async function known(name: string): Promise<string | null> {
+  const api = 'https://www.wikidata.org/w/api.php?format=json&';
+  const s = await grabJson<{ 'search-continue'?: number; search?: { id: string; match?: { text?: string } }[] }>(`${api}${new URLSearchParams({ action: 'wbsearchentities', search: name, language: 'en', type: 'item', limit: '50' })}`);
+  if (!Array.isArray(s?.search)) throw new UpstreamError('Wikidata: no list');
+  const ids = [...new Set(s.search.filter((x) => /^Q\d+$/.test(x.id) && whole(x.match?.text ?? '') === whole(name)).map((x) => x.id))];
+  // Another item with this name can be on the next page.
+  if (ids.length !== 1 || s['search-continue'] !== undefined) return null;
+  const e = await grabJson<Claims>(`${api}${new URLSearchParams({ action: 'wbgetentities', ids: ids.join('|'), props: 'claims' })}`);
+  const fit = ids.flatMap((id) => (e?.entities?.[id]?.claims?.P1278 ?? []).filter((c) => c.rank !== 'deprecated').map((c) => c.mainsnak?.datavalue?.value ?? '').filter((v) => /^[A-Z0-9]{18}\d{2}$/.test(v)));
+  return new Set(fit).size === 1 ? fit[0] : null;
 }
 
 export async function registry(q: { company: string; jurisdiction: string }): Promise<Answer> {
@@ -65,21 +82,29 @@ export async function registry(q: { company: string; jurisdiction: string }): Pr
     const legal = all.filter((x) => core(x.attributes.entity.legalName.name) === core(name));
     hits = legal.length ? legal : all.filter((x) => names(x).some((n) => core(n) === core(name)));
   }
+  // "BMW AG" is a name that everybody uses, and the register has only "Bayerische Motoren Werke".
+  let brand = false, unread = false;
+  if (!code && hits.every((x) => differ(name, x.attributes.entity.legalName.name))) {
+    const link = await known(name).catch(() => { unread = true; return null; });
+    const r = link ? await grabJson<{ data: Lei }>(`${URL_}/${link}`) : null;
+    if (r?.data?.attributes && !DEAD.includes(r.data.attributes.registration.status)) { hits = [r.data]; brand = true; }
+  }
   // A company of another place is not the one that was asked for.
   const inside = (x: Lei) => { const j = x.attributes.entity.jurisdiction ?? ''; return (!country || j.slice(0, 2) === country || (both && j === `US-${both}`)) && (!state || j === `US-${state}` || j === 'US'); };
   elsewhere = hits.filter((x) => !inside(x)).map((x) => `${clean(x.attributes.entity.legalName.name)} (${x.attributes.entity.jurisdiction}, LEI ${x.attributes.lei})`);
   hits = hits.filter(inside);
-  const exact = code ? [] : hits.filter((x) => plain(x.attributes.entity.legalName.name) === plain(name));
+  const exact = code ? [] : hits.filter((x) => whole(x.attributes.entity.legalName.name) === whole(name));
+  const alike = exact.length ? hits.length - exact.length : 0;
   if (exact.length) hits = exact;
   const none = { legal_name: null, registration_id: null, lei: null, active: null, jurisdiction: null, registered_address: null, incorporated: null };
   if (!hits.length && cut && !elsewhere.length) return { ...base, status: 'search_incomplete', ...none, answer: `The search for "${clean(name)}" gave more companies than we read, and none of the first ones has this name. Give the full legal name or the LEI.` };
-  if (!hits.length) return { ...base, status: 'not_in_this_register', ...none, answer: `${elsewhere.length ? `Not found in ${clean(where, 40)}, but in another place: ${list(elsewhere.slice(0, 3))}. We do not take that one for yours. ` : ''}GLEIF has no record under the name "${clean(name)}"${where ? ` in ${clean(where, 40)}` : ''}. This does not show that the company does not exist: only companies that needed an LEI are in it. Look in the national register, or try the full legal name.` };
+  if (!hits.length) return { ...base, status: 'not_in_this_register', ...none, answer: `${elsewhere.length ? `Not found in ${clean(where, 40)}, but in another place: ${list(elsewhere.slice(0, 3))}. We do not take that one for yours. ` : ''}GLEIF has no record under the name "${clean(name)}"${where ? ` in ${clean(where, 40)}` : ''}. This does not show that the company does not exist: only companies that needed an LEI are in it. Look in the national register, or try the full legal name.${unread ? ' We could not look for a better known name of it at the moment.' : ''}` };
   if (hits.length > 1) {
     const some = hits.slice(0, 5).map((x) => `${clean(x.attributes.entity.legalName.name)} (${x.attributes.entity.jurisdiction}, LEI ${x.attributes.lei}, ${x.attributes.entity.status.toLowerCase()})`);
     return { ...base, status: 'several_companies', ...none, candidates: some, answer: `${hits.length} different companies fit the name "${clean(name)}": ${list(some)}${hits.length > 5 ? ' and more' : ''}. We do not pick one. Ask again with the country, the US state or the LEI.` };
   }
   const { entity: e, registration: r, lei } = hits[0].attributes;
-  const other = !code && differ(name, e.legalName.name) && core(e.legalName.name) === core(name);
+  const other = !code && !brand && differ(name, e.legalName.name) && core(e.legalName.name) === core(name);
   if (other) return { ...base, status: 'other_legal_form', ...none, candidates: [`${clean(e.legalName.name)} (${e.jurisdiction}, LEI ${lei})`], answer: `We found ${clean(e.legalName.name, 200)} in ${e.jurisdiction} (LEI ${lei}), but its legal form is not the one in "${clean(name)}". It can be another company, so we do not say that it is yours. Ask again with this name or LEI if you meant it.` };
   const active = e.status === 'ACTIVE' ? true : e.status === 'INACTIVE' ? false : null;
   const stale = r.status === 'LAPSED';
@@ -89,7 +114,7 @@ export async function registry(q: { company: string; jurisdiction: string }): Pr
   return {
     ...base, status: active === false ? 'inactive' : stale ? 'active_but_record_not_renewed' : active ? 'active' : 'undetermined', legal_name: clean(e.legalName.name, 200), registration_id: e.registeredAs, lei, active, jurisdiction: e.jurisdiction,
     registered_address: address(e.legalAddress), incorporated: e.creationDate?.slice(0, 10) ?? null, lei_status: r.status, record_updated: checked, next_renewal: r.nextRenewalDate?.slice(0, 10) ?? null, corroboration: r.corroborationLevel,
-    answer: `${code || core(e.legalName.name) === core(name) ? '' : `"${clean(name)}" is another name of this company. `}${title} is ${active === null ? 'listed without a clear status' : active ? 'listed as active' : `listed as inactive${e.expiration.date ? ` since ${e.expiration.date.slice(0, 10)}` : ''}${e.expiration.reason ? ` (${clean(e.expiration.reason).toLowerCase().replace(/_/g, ' ')})` : ''}`} in ${e.jurisdiction}${e.registeredAs ? `, company number ${e.registeredAs}` : ''}, LEI ${lei}. Registered address: ${address(e.legalAddress)}.${e.creationDate ? ` The register gives ${e.creationDate.slice(0, 10)} as its start; after a move to another state or country this can be the date of the move.` : ''}${stale ? ` But the record was not renewed (LEI status ${clean(r.status)}): its check was due${r.nextRenewalDate ? ` on ${r.nextRenewalDate.slice(0, 10)}` : ''} and was not done, so "active" is old news.` : ` The record was last updated on ${checked}.`}${r.corroborationLevel === 'FULLY_CORROBORATED' ? '' : ' The data was not fully checked against an official register.'} "Active" means that the company exists. It does not mean that it is solvent or honest: a bankrupt company can stay listed as active.${nation ? ` The register says ${e.jurisdiction}; it does not show if that is ${nation}.` : ''}${cut ? ' The search gave more results than we read, so there can be another company with this name.' : ''}`,
+    answer: `${brand ? `${cut ? 'The records that we read have' : 'The register has'} no company with the exact name "${clean(name)}". Wikidata links this name to the company below. ` : code || core(e.legalName.name) === core(name) ? '' : `"${clean(name)}" is another name of this company. `}${title} is ${active === null ? 'listed without a clear status' : active ? 'listed as active' : `listed as inactive${e.expiration.date ? ` since ${e.expiration.date.slice(0, 10)}` : ''}${e.expiration.reason ? ` (${clean(e.expiration.reason).toLowerCase().replace(/_/g, ' ')})` : ''}`} in ${e.jurisdiction}${e.registeredAs ? `, company number ${e.registeredAs}` : ''}, LEI ${lei}. Registered address: ${address(e.legalAddress)}.${e.creationDate ? ` The register gives ${e.creationDate.slice(0, 10)} as its start; after a move to another state or country this can be the date of the move.` : ''}${stale ? ` But the record was not renewed (LEI status ${clean(r.status)}): its check was due${r.nextRenewalDate ? ` on ${r.nextRenewalDate.slice(0, 10)}` : ''} and was not done, so "active" is old news.` : ` The record was last updated on ${checked}.`}${r.corroborationLevel === 'FULLY_CORROBORATED' ? '' : ' The data was not fully checked against an official register.'} "Active" means that the company exists. It does not mean that it is solvent or honest: a bankrupt company can stay listed as active.${nation ? ` The register says ${e.jurisdiction}; it does not show if that is ${nation}.` : ''}${alike ? ` ${alike} other ${alike === 1 ? 'company has' : 'companies have'} almost the same name; we took the one that fits your spelling.` : ''}${cut ? ' The search gave more results than we read, so there can be another company with this name.' : ''}`,
   };
 }
 

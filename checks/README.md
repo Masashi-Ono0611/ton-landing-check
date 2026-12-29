@@ -21,6 +21,8 @@ It comes from our [TON miners](../miners/README.md). There, a red light ("aborte
 | `/forecast` | `WEATHER_FORECAST_GENERAL` | "It will be 18 degrees" | Does a second forecast agree, and which place of that name is it? |
 | `/storm` | `STORM_ALERT_GENERAL` | "No storm alert" | Did we read the official alerts at all? |
 | `/recorded` | `WEATHER_FORECAST_VERIFY_GENERAL` | "That day had 13 degrees" | Who measured it, how far away, and on how many reports? |
+| `/air` | `AIR_QUALITY_INDEX_GENERAL` | "The air is good" | Was it measured here and now, or is there only no data? |
+| `/travel` | `TRAVEL_DISRUPTION_GENERAL` | "LAX is closed" | Closed to airlines, or only to some private aircraft? |
 | `/registry` | `CORPORATE_REGISTRY_LOOKUP_GENERAL` | "The company is active" | When did somebody last check that record? |
 | `/vendor` | `VENDOR_VERIFY_GENERAL` | "The VAT number is valid" | Whose number is it? |
 | `/papers` | `ACADEMIC_SEARCH_GENERAL` | "There is a paper on it" | Was the paper retracted? |
@@ -43,6 +45,8 @@ curl "https://false-green.ton-direct-miners.workers.dev/macro?indicator=unemploy
 curl "https://false-green.ton-direct-miners.workers.dev/forecast?location=Austin,%20Texas&window_hours=48"
 curl "https://false-green.ton-direct-miners.workers.dev/storm?location=Manila"
 curl "https://false-green.ton-direct-miners.workers.dev/recorded?location=London&date=2026-12-26"
+curl "https://false-green.ton-direct-miners.workers.dev/air?location=Los%20Angeles"
+curl "https://false-green.ton-direct-miners.workers.dev/travel?route_or_flight=JFK%20to%20LAX"
 curl "https://false-green.ton-direct-miners.workers.dev/registry?company=Wirecard%20AG&jurisdiction=Germany"
 curl "https://false-green.ton-direct-miners.workers.dev/vendor?vendor=Acme%20Trading&vat_number=IE6388047V"
 curl "https://false-green.ton-direct-miners.workers.dev/papers?query=10.1016/S0140-6736(20)31180-6"
@@ -66,6 +70,9 @@ curl "https://false-green.ton-direct-miners.workers.dev/rates?rate=3-month%20ter
 - **"Latest" can be a year old.** `/macro` always names the year. When a year has no value, it names the nearest one that has, but does not put it in the answer field.
 - **A question is read in full, or not answered.** `/price`, `/fx` and `/macro` accept a whole sentence. If one word, number or sign in it is not understood, they refuse. "Baby Doge" is then not Dogecoin, and Tokyo is not Japan.
 - **Two sources that differ give no single amount.** When the Chainlink feeds and the European Central Bank are more than 1.5% apart, `/fx` shows both and leaves the answer field empty.
+- **An airport can be "closed" and full of passengers.** On 29 December 2026 the FAA page listed Los Angeles, Las Vegas and San Diego under "closures". The notices were only for private aircraft that come without a schedule. `/travel` reads the notice and says so.
+- **"Florida" is also a town in Cuba.** Our own `/storm` once gave the weather of that town. A US state or a country now gives its largest city, and the answer says that it is only that.
+- **BMW AG is not in the company register.** Its legal name is Bayerische Motoren Werke. `/registry` follows the well-known name through Wikidata, only when exactly one item has that name, and says that it did.
 - **Wirecard is "active".** The company went bankrupt in 2020. The global register still lists it as active, because nobody renewed the record. `/registry` shows when the check was due.
 - **A package that does not exist has 0 known flaws.** Ask a flaw database about lodash 99.9.9 and it finds nothing. `/packages` first asks if the version was ever released. For a real version with 0 known flaws it still does not say "secure".
 - **A valid VAT number can belong to somebody else.** A false invoice can carry the real number of a real company. `/vendor` compares the names. Germany does not show the name, so there we say "valid, owner not confirmed".
@@ -86,9 +93,11 @@ curl "https://false-green.ton-direct-miners.workers.dev/rates?rate=3-month%20ter
 - `/macro` has yearly totals for whole countries. It has no monthly figures and no parts of the total, such as youth unemployment.
 - `/forecast` compares two forecasts in the United States only. Elsewhere it has one, and no chance of rain, because the source gives none there.
 - `/storm` reads official alerts in the United States only. Its grade uses our own fixed limits. It is not a warning service.
-- `/recorded` has the nearest airport, not the city centre. Outside the United States it has no amount of rain.
+- `/recorded` has the nearest airport, not the city centre. Outside the United States airports give no amount of rain. There, and where no airport is near, it gives an estimate of a NASA model and marks it as one.
+- `/air` has the official index for North America only. Elsewhere it needs 3 public sensors within 25 km. In our test Tokyo, Delhi and Beijing had too few, so it gave no value there.
+- `/travel` reads the US aviation authority only. It cannot see a single flight.
 - `/registry` knows only companies with an LEI. Most small companies have none. `/vendor` knows the EU and Northern Ireland only.
-- `/papers` compares words in titles. It does not read the papers. A retraction can reach Crossref late.
+- `/papers` compares words in titles, in Crossref and in arXiv. It does not read the papers. A retraction can reach Crossref late.
 - `/packages` reads lists of known flaws. It does not read code, contracts or web sites.
 - `/power` has day-ahead prices for California, New York and some European zones, and no real-time prices. We found no licence text for the prices of the two US grids, only that they are public.
 - `/rates` has the newest value only. It has no mortgage rates: the terms of Freddie Mac do not let a program collect them.
@@ -106,9 +115,16 @@ curl "https://false-green.ton-direct-miners.workers.dev/rates?rate=3-month%20ter
 | [US National Weather Service](https://www.weather.gov/documentation/services-web-api) | Forecasts and alerts in the United States |
 | [Aviation Weather Center](https://aviationweather.gov/), US government, and the [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/) | Weather stations and their past reports |
 | [GeoNames](https://www.geonames.org/), CC BY 4.0. We kept only some columns | Places |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) through Nominatim, © OpenStreetMap contributors, ODbL | Places that are not in GeoNames' list of cities |
+| [NASA POWER](https://power.larc.nasa.gov/) | Estimates of temperature and rain for past days |
+| [AirNow](https://www.airnow.gov/), US EPA and partner agencies. Preliminary data | Air quality in North America |
+| [Sensor.Community](https://sensor.community/), ODbL | Air quality in other places |
+| [FAA National Airspace System status](https://nasstatus.faa.gov/) | Airport delays |
+| [Wikidata](https://www.wikidata.org/), CC0 | Well-known names of companies |
 | [GLEIF](https://www.gleif.org/), CC0 | Company records |
 | [VIES](https://ec.europa.eu/taxation_customs/vies/), European Commission | VAT numbers |
 | [Crossref](https://www.crossref.org/), with the Retraction Watch data | Papers and retractions |
+| [DataCite](https://datacite.org/), CC0 | Preprints of arXiv |
 | [OSV](https://osv.dev/) and [deps.dev](https://deps.dev/), CC BY 4.0 | Known flaws and released versions |
 | [California ISO](https://oasis.caiso.com/), [New York ISO](https://www.nyiso.com/), and SMARD.de of the Bundesnetzagentur through [Energy-Charts](https://www.energy-charts.info/), CC BY 4.0 | Power prices |
 | [New York Fed](https://www.newyorkfed.org/markets/reference-rates), [ECB](https://data.ecb.europa.eu/), [Bank of England](https://www.bankofengland.co.uk/boeapps/database/) (Open Government Licence v3.0) | Interest rates |

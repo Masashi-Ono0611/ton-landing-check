@@ -3,7 +3,7 @@ kind: miner
 slug: false-green-weather-record
 protocol: generic
 name: "False Green: Weather Record"
-description: "What the weather really was on a past day, measured at the nearest airport. It names the station and the distance, and it does not fill a gap with a model."
+description: "What the weather really was on a past day, measured at the nearest airport. It names the station and the distance. A number that comes from a model of NASA is always marked as an estimate."
 # The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
 base_url: https://false-green.ton-direct-miners.workers.dev
 
@@ -16,7 +16,7 @@ endpoints:
   - path: /recorded
     external_path: /recorded
     method: GET
-    description: "Measured high, low and weather for a city on a past date, from airport reports. Use it to check if a forecast came true."
+    description: "High, low, rain and weather for a place on a past date, from airport reports. What no airport measured is a marked estimate of NASA. Use it to check if a forecast came true."
     intents: [WEATHER_FORECAST_VERIFY_GENERAL]
     params:
       query:
@@ -24,7 +24,7 @@ endpoints:
           - name: location
             type: string
             intents: ["*"]
-            description: "The city, with the country or US state if the name is common, for example Austin, Texas. Or latitude, longitude."
+            description: "The place, with the country or US state if the name is common, for example Austin, Texas. Or latitude, longitude."
           - name: date
             type: string
             intents: ["*"]
@@ -43,7 +43,7 @@ input_schema:
   properties:
     location:
       type: string
-      description: "The city, with the country or US state if the name is common, for example Austin, Texas. Or latitude, longitude."
+      description: "The place, with the country or US state if the name is common, for example Austin, Texas. Or latitude, longitude."
     date:
       type: string
       description: "The past date, as YYYY-MM-DD."
@@ -58,6 +58,7 @@ output_schema:
     temp_max_c: { type: [number, "null"] }
     temp_min_c: { type: [number, "null"] }
     precipitation_mm: { type: [number, "null"] }
+    precipitation_is: { type: [string, "null"] }
     condition: { type: [string, "null"] }
     station: { type: [string, "null"] }
     station_distance_km: { type: [number, "null"] }
@@ -77,4 +78,8 @@ intent_mapping:
       temp_max_c: { path: temp_max_c }
       temp_min_c: { path: temp_min_c }
       precipitation_mm: { path: precipitation_mm }
+      precipitation_is: { path: precipitation_is }
+      status: { path: status }
+      source: { path: source }
+      answer: { path: answer }
       condition: { path: condition }

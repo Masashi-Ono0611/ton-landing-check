@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forget } from '../src/price.ts';
 import { merge, packages, target } from '../src/packages.ts';
 import { papers, standing } from '../src/papers.ts';
-import { countryOf, localDay, moment, resolve, type Cities } from '../src/place.ts';
+import { countryOf, localDay, moment, resolve, type Cities, locate } from '../src/place.ts';
 import { power, start, unzip, zone } from '../src/power.ts';
 import { rates, type Table } from '../src/rates.ts';
 import { core, registry, vendor } from '../src/registry.ts';
@@ -35,6 +35,45 @@ describe('place', () => {
     expect(at('Birmingham, UK')).toBe('Birmingham, GB');
     expect(at('New York')).toBe('New York City, NY, US');
     expect(at('What is the risk of a storm in New Orleans over the next 48 hours?')).toBe('New Orleans, LA, US');
+  });
+  it('takes a state or a country as its largest city, and says so', () => {
+    expect(resolve('Florida', cities)).toMatchObject({ name: 'Jacksonville, FL, US', area: 'Florida' });
+    expect(resolve('What is the storm risk in Florida today?', cities)).toMatchObject({ area: 'Florida' });
+    expect(resolve('Philippines', cities)).toMatchObject({ country: 'PH', area: 'Philippines' });
+    expect(resolve('Kansas', cities)).toMatchObject({ region: 'KS', area: 'Kansas' });
+    expect(resolve('Singapore', cities).area).toBeUndefined();
+    expect(at('New York')).toBe('New York City, NY, US');
+    expect(() => at('Georgia')).toThrow(/a US state and a country/);
+  });
+  it('reads the port, the bay and the airport of a city', () => {
+    expect(at('Port of Miami')).toBe('Miami, FL, US');
+    expect(at('Tampa Bay')).toBe('Tampa, FL, US');
+    expect(at('Port Elizabeth')).toBe('Gqeberha, ZA');
+    expect(at('Port Arthur, Texas')).toBe('Port Arthur, TX, US');
+    expect(resolve('lat 25.76, lon -80.19', cities)).toMatchObject({ lat: 25.76, lon: -80.19 });
+    for (const x of ['North Sea', 'Outer Banks, North Carolina', 'Bay of Bengal']) expect(() => at(x)).toThrow(/No place/);
+  });
+  it('reads labelled coordinates in any order, and names with a prefix', () => {
+    expect(resolve('lon -80.19, lat 25.76', cities)).toMatchObject({ lat: 25.76, lon: -80.19 });
+    expect(resolve('latitude: 35.68 N, longitude: 139.69 E', cities)).toMatchObject({ lat: 35.68, lon: 139.69 });
+    expect(at('Port of Spain, Trinidad and Tobago')).toMatch(/^Port of Spain/i);
+    expect(resolve('UK', cities)).toMatchObject({ country: 'GB', area: 'UK' });
+    expect(() => at('DE')).toThrow(/a country and a US state/);
+    expect(resolve('lat 25, -80', cities)).toMatchObject({ lat: 25, lon: -80 });
+    expect(() => at('lat 25, lon -80 or lat 35, lon 139')).toThrow(/one latitude/);
+    expect(resolve('Washington', cities).also).toContain('the state of Washington');
+    expect(() => at('What is the storm risk in Florida and Miami?')).toThrow(/More than one place/);
+  });
+  it('asks a map for a place that is not a city, and takes no church for a region', async () => {
+    const spot = (more: object) => ({ category: 'place', type: 'island', importance: 0.5, lat: '35.5663', lon: '-75.4684', display_name: 'Outer Banks, Dare County, North Carolina, United States', boundingbox: ['35.2', '35.8', '-75.7', '-75.1'], address: { country_code: 'us', 'ISO3166-2-lvl4': 'US-NC' }, ...more });
+    web([['nominatim', [spot({ category: 'amenity' }), spot({})]]]);
+    expect(await locate('Outer Banks, North Carolina', cities)).toMatchObject({ name: 'Outer Banks, US', country: 'US', region: 'NC', lat: 35.566, note: expect.stringContaining('OpenStreetMap') });
+    web([['nominatim', [spot({ boundingbox: ['5', '22', '78', '94'], address: {}, display_name: 'Bay of Bengal' })]]]);
+    expect((await locate('Bay of Bengal', cities)).note).toContain('is large');
+    web([['nominatim', [spot({ category: 'amenity' })]]]);
+    await expect(locate('Gulf Church Region', cities)).rejects.toThrow(/No place/);
+    expect(web([])).toEqual([]);
+    expect((await locate('Tokyo', cities)).name).toBe('Tokyo, JP');
   });
   it('does not take another place when one word is unknown', () => {
     expect(() => at('Paris, Narnia')).toThrow(/No place/);
@@ -134,6 +173,17 @@ describe('weather', () => {
   const station = (id: string, lat: number) => ({ id, icaoId: id, faaId: null, site: id, lat, lon: -0.12, state: 'EN', country: 'GB', siteType: ['METAR'] });
   const obs = (n: number, wx: string | null) => ({ data: Array.from({ length: n }, (_, i) => ({ utc_valid: `2026-12-26T${String(i).padStart(2, '0')}:20Z`, wxcodes: wx })) });
   const daily = (max: number) => ({ data: [{ max_tmpf: max, min_tmpf: 41, precip: null, max_gust: 34, tmpf_est: false, name: 'x' }] });
+  it('says "a trace" and does not turn it into a measured 0', async () => {
+    const miami = { ...station('KMIA', 25.8), lon: -80.29, state: 'FL', country: 'US', faaId: 'MIA' };
+    const read = async (precip: number, precip_est = false) => {
+      web([['stationinfo', [miami]], ['daily.json', { data: [{ ...daily(50).data[0], precip, precip_est }] }], ['obhistory.json', obs(24, '-SN')]]);
+      return recorded({ location: 'Miami, FL', date: '2026-12-26' }, cities, NOW);
+    };
+    expect((await read(0.0001)).answer).toContain('a trace');
+    expect((await read(0)).answer).toContain('Amount: 0 mm');
+    expect(await read(0.5)).toMatchObject({ precipitation_mm: 12.7 });
+    expect(await read(0.5, true)).toMatchObject({ precipitation_mm: null });
+  });
   it('skips a station with only a few reports', async () => {
     web([['stationinfo', [station('AAAA', 51.5), station('BBBB', 51.6)]], ['daily.json?station=AAAA', daily(90)], ['obhistory.json?station=AAAA', obs(4, null)], ['daily.json?station=BBBB', daily(50)], ['obhistory.json?station=BBBB', obs(24, '-RA')]]);
     const a = await recorded({ location: 'London', date: '2026-12-26' }, cities, NOW);
@@ -149,6 +199,21 @@ describe('weather', () => {
     await expect(recorded({ location: 'London', date: '2026-12-26' }, cities, NOW)).rejects.toThrow(/did not answer/);
     web([['stationinfo', []]]);
     expect((await recorded({ location: 'London', date: '2026-12-26' }, cities, NOW)).status).toBe('no_station');
+    const nasa = (max: number, mm: number) => ({ properties: { parameter: { T2M_MAX: { 20261226: max }, T2M_MIN: { 20261226: max < 0 ? max : 1 }, PRECTOTCORR: { 20261226: mm } } } });
+    web([['stationinfo', []], ['power.larc', nasa(9.04, 3.21)]]);
+    expect(await recorded({ location: 'London', date: '2026-12-26' }, cities, NOW)).toMatchObject({ status: 'estimated', temp_max_c: 9, precipitation_mm: 3.2, precipitation_is: 'model estimate', answer: expect.stringContaining('not a measurement') });
+    web([['stationinfo', []], ['power.larc', nasa(-999, -999)]]);
+    expect((await recorded({ location: 'London', date: '2026-12-26' }, cities, NOW)).status).toBe('no_station');
+    web([['stationinfo', []], ['power.larc', nasa(-999, 3.21)]]);
+    expect(await recorded({ location: 'London', date: '2026-12-26' }, cities, NOW)).toMatchObject({ status: 'estimated', temp_max_c: null, precipitation_mm: 3.2 });
+    web([['stationinfo', []], ['power.larc', 403]]);
+    expect((await recorded({ location: 'London', date: '2026-12-26' }, cities, NOW)).answer).toContain('could not be read');
+    web([['stationinfo', 403], ['power.larc', nasa(9, 3.21)]]);
+    expect((await recorded({ location: 'London', date: '2026-12-26' }, cities, NOW)).status).toBe('estimated');
+    web([['stationinfo', [station('AAAA', 51.5)]], ['daily.json', daily(50)], ['obhistory.json', obs(24, '-RA')], ['power.larc', nasa(9, 3.21)]]);
+    const mixed = await recorded({ location: 'London', date: '2026-12-26' }, cities, NOW);
+    expect(mixed).toMatchObject({ status: 'recorded', temp_max_c: 10, precipitation_mm: 3.2, precipitation_is: 'model estimate' });
+    expect(mixed.answer).toContain('model estimate by NASA');
   });
 });
 
@@ -172,6 +237,13 @@ describe('company and vendor', () => {
     web([['gleif', { data: [lei('Acme AG', { lei: 'A' }), lei('Acme AG', { lei: 'B', reg: 'DUPLICATE' })] }]]);
     expect((await registry({ company: 'Acme AG', jurisdiction: 'Germany' })).status).toBe('active');
   });
+  it('takes the company whose legal form was named in another spelling', async () => {
+    web([['gleif', { data: [lei('Acme Aktiengesellschaft', { lei: 'A' }), lei('Acme GmbH', { lei: 'B' }), lei('ACME', { lei: 'C', j: 'BE' })] }]]);
+    const a = await registry({ company: 'Acme AG', jurisdiction: '' });
+    expect(a).toMatchObject({ status: 'active', lei: 'A', legal_name: 'Acme Aktiengesellschaft' });
+    expect(a.answer).toContain('2 other companies have almost the same name');
+    expect((await registry({ company: 'Acme', jurisdiction: 'Germany' })).status).toBe('several_companies');
+  });
   it('does not give a company of another state or country', async () => {
     web([['gleif', { data: [lei('Acme Inc', { j: 'US-DE' })] }]]);
     const a = await registry({ company: 'Acme Inc', jurisdiction: 'Texas' });
@@ -185,6 +257,26 @@ describe('company and vendor', () => {
     web([['gleif', { data: [lei('Acme Ltd', { j: 'GB' })] }]]);
     expect((await registry({ company: 'Acme Limited', jurisdiction: 'Scotland' })).answer).toContain('does not show if that is Scotland');
     await expect(registry({ company: 'Acme Inc', jurisdiction: 'x'.repeat(50) })).rejects.toThrow(/only the country/);
+  });
+  it('follows a well-known name to the legal name, only when one item has exactly that name', async () => {
+    const LEI = 'YEH5ZCD6E441RHVHD759';
+    const item =  ({ entities: { Q1: { claims: { P1278: [{ rank: 'normal', mainsnak: { datavalue: { value: LEI } } }] } } } });
+    const table = (label: string): [string, unknown][] => [[`lei-records/${LEI}`, { data: lei('Bayerische Motoren Werke Aktiengesellschaft', { lei: LEI }) }], ['gleif', { data: [] }], ['wbsearchentities', { search: [{ id: 'Q1', match: { text: label } }] }], ['wbgetentities', item]];
+    web(table('BMW AG'));
+    const a = await registry({ company: 'BMW AG', jurisdiction: '' });
+    expect(a).toMatchObject({ status: 'active', lei: LEI });
+    expect(a.answer).toContain('Wikidata links this name');
+    expect((await registry({ company: 'BMW AG', jurisdiction: 'France' })).status).toBe('not_in_this_register');
+    web([[`lei-records/${LEI}`, { data: lei('Bayerische Motoren Werke Aktiengesellschaft', { lei: LEI, reg: 'ANNULLED' }) }], ...table('BMW AG').slice(1)]);
+    expect((await registry({ company: 'BMW AG', jurisdiction: '' })).status).toBe('not_in_this_register');
+    web([['gleif', { data: [] }], ['wbsearchentities', { search: ['Q1', 'Q2'].map((id) => ({ id, match: { text: 'BMW AG' } })) }]]);
+    expect((await registry({ company: 'BMW AG', jurisdiction: '' })).status).toBe('not_in_this_register');
+    web([['gleif', { data: [] }], ['wbsearchentities', 403]]);
+    expect((await registry({ company: 'BMW AG', jurisdiction: '' })).answer).toContain('could not look for a better known name');
+    web([[`lei-records/${LEI}`, 403], ...table('BMW AG').slice(1)]);
+    await expect(registry({ company: 'BMW AG', jurisdiction: '' })).rejects.toThrow();
+    web(table('BMW Museum'));
+    expect((await registry({ company: 'BMW AG', jurisdiction: '' })).status).toBe('not_in_this_register');
   });
   it('does not say that a company does not exist', async () => {
     web([['gleif', { data: [lei('Other AG')] }]]);
@@ -234,6 +326,51 @@ describe('papers', () => {
     const a = await papers({ query: 'Find papers about graph networks for drug design' });
     expect(a).toMatchObject({ status: 'found_some_flagged', total_matches: 2 });
     expect(a.answer).toContain('RETRACTED');
+  });
+  const arx = (title: string, id = '10.48550/arxiv.1') => ({ id, attributes: { titles: [{ title }], creators: [{ familyName: 'Vaswani' }], publicationYear: 2017 } });
+  it('puts the paper whose title was named before its copies', async () => {
+    web([['crossref', found([work('Attention Is All You Need', { DOI: '10.1/copy' }), work('Attention in all birds you need')])], ['datacite', { data: [arx('Not All Attention Is All You Need', '10.48550/arxiv.2'), arx('Attention Is All You Need')] }]]);
+    const a = await papers({ query: 'Find the paper "Attention Is All You Need"' });
+    expect((a.dois as string[])[0]).toBe('10.48550/arxiv.1');
+    expect(a.status).toBe('found');
+    expect(a.answer).toContain('A preprint is not peer reviewed');
+    web([['crossref', found([work('Deep Residual Learning', { DOI: '10.1/real', 'is-referenced-by-count': 9000, issued: { 'date-parts': [[2018]] } })])], ['datacite', { data: [arx('Deep Residual Learning')] }]]);
+    expect(((await papers({ query: 'Deep Residual Learning' })).dois as string[])[0]).toBe('10.1/real');
+  });
+  it('says so when arXiv is silent, and looks there for a DOI that Crossref lacks', async () => {
+    web([['crossref', found([work('Graph networks')])], ['datacite', 500]]);
+    expect((await papers({ query: 'graph networks' })).answer).toContain('arXiv could not be read');
+    web([['crossref', 404], ['datacite', { data: arx('Attention Is All You Need') }]]);
+    const a = await papers({ query: '10.48550/arXiv.1706.03762' });
+    expect(a).toMatchObject({ status: 'found', source: 'DataCite' });
+    expect(a.answer).toContain('could not check');
+    web([['crossref', 404], ['datacite', 404]]);
+    expect((await papers({ query: '10.9999/none' })).status).toBe('not_found');
+  });
+  it('keeps a paper that was named, whatever the other words are', async () => {
+    web([['crossref', found([work('Cats fish birds and pigs', { DOI: '10.1/c' }), work('Deep Graph Models', { DOI: '10.1/d' })])]]);
+    expect(((await papers({ query: 'Explain "Deep Graph Models" for cats fish birds and pigs' })).dois as string[])).toContain('10.1/d');
+    web([['crossref', found([work('Deep Neural Networks', { DOI: '10.1/s', 'is-referenced-by-count': 2000 }), work('Deep Neural Networks for Birds', { DOI: '10.1/l', 'is-referenced-by-count': 3 })])]]);
+    expect(((await papers({ query: '"Deep Neural Networks for Birds"' })).dois as string[])[0]).toBe('10.1/l');
+  });
+  it('uses arXiv alone when Crossref is down, and does not call a failed search "nothing"', async () => {
+    web([['crossref', 403], ['datacite', { data: [arx('Graph Models')] }]]);
+    const a = await papers({ query: 'graph models' });
+    expect(a).toMatchObject({ status: 'found', crossref_loose_matches: null });
+    expect(a.answer).toContain('Crossref did not answer');
+    web([['crossref', 403], ['datacite', 403]]);
+    await expect(papers({ query: 'graph models' })).rejects.toThrow();
+    web([['crossref', found([])], ['datacite', 403]]);
+    expect((await papers({ query: 'graph models' })).status).toBe('search_incomplete');
+  });
+  it('flags a withdrawn title and a dataset in DataCite, and a broken reply is not "no such DOI"', async () => {
+    web([['crossref', 404], ['datacite', { data: arx('WITHDRAWN: Deep Graph Models') }]]);
+    expect(await papers({ query: '10.48550/arXiv.1' })).toMatchObject({ status: 'found_but_flagged', answer: expect.stringContaining('Do not rely') });
+    const set = arx('Bird counts', '10.1234/data');
+    web([['crossref', 404], ['datacite', { data: { ...set, attributes: { ...set.attributes, types: { resourceTypeGeneral: 'Dataset' } } } }]]);
+    expect(await papers({ query: '10.1234/data' })).toMatchObject({ status: 'found_but_not_a_paper' });
+    web([['crossref', 404], ['datacite', {}]]);
+    await expect(papers({ query: '10.1234/data' })).rejects.toThrow();
   });
   it('keeps the short answer inside 80 characters', async () => {
     web([['crossref', found([work(`Graph networks ${'x'.repeat(200)}`)])]]);

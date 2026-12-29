@@ -25,12 +25,12 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
     // "verified" says what this check did: true only when the payment was seen. "paid" keeps "no" and "not known" apart.
     // The payment was compared with the memo. If the order has another number, nothing ties the two together.
     if (a.paid === true && order_id && order_id !== memo) Object.assign(a, { paid: null, status: 'payment_found', answer: `Not clear for this order: ${a.received} ${a.token} arrived with the memo that you sent, but the order number is a different text. If this memo belongs to the order, the order is paid.` });
-    return { ...a, verified: a.paid === true, amount: a.received ?? null, currency: a.token ?? null };
+    return { ...a, order_id: order_id || null, verified: a.paid === true, amount: a.received ?? null, currency: a.token ?? null };
   },
-  '/signed': (q) => signed({ document: q.get('document') ?? '', signature: q.get('signature') ?? '', signer: q.get('signer') ?? '', domain: (q.get('domain') ?? '').trim(), timestamp: (q.get('timestamp') ?? '').trim(), checksum: q.get('checksum') ?? '' }),
+  '/signed': async (q) => { const a = await signed({ document: q.get('document') ?? '', signature: q.get('signature') ?? '', signer: q.get('signer') ?? '', domain: (q.get('domain') ?? '').trim(), timestamp: (q.get('timestamp') ?? '').trim(), checksum: q.get('checksum') ?? '' }); return { ...a, authentic: a.genuine ?? null, verdict: a.status, evidence: a.answer }; },
   '/balance': (q) => balance({ address: q.get('address') ?? '', chain: q.get('chain'), token: q.get('token') ?? '' }),
   '/at-block': (q) => atBlock({ address: q.get('address') ?? '', block: q.get('block') ?? '', chain: q.get('chain'), metric: q.get('metric') ?? '' }),
-  '/hashprice': (q) => hashprice({ network: q.get('network') ?? '', unit: q.get('unit') ?? '', efficiency: q.get('efficiency') ?? '', block_height: q.get('block_height') ?? '' }),
+  '/hashprice': async (q) => { const a = await hashprice({ network: q.get('network') ?? '', unit: q.get('unit') ?? '', efficiency: q.get('efficiency') ?? '', block_height: q.get('block_height') ?? '' }); return { ...a, block_height: a.block ?? null }; },
   '/supply': (q) => supply({ token: q.get('token') ?? '', chain: q.get('chain') }),
   '/liquidity': (q) => liquidity({ pool: q.get('pool') ?? '', chain: q.get('chain') }),
   '/verify': (q) => verify({ tx_hash: q.get('tx_hash') ?? '', chain: q.get('chain'), from: q.get('from') ?? '', to: q.get('to') ?? '', amount: q.get('amount') ?? '', token: q.get('token') ?? '' }),
@@ -41,7 +41,7 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
     const a = await dns({ name: q.get('name') ?? '', type: q.get('record_type') ?? q.get('type') ?? '' });
     return { ...a, has_record: a.exists === null ? null : a.network === 'dns' ? (a.records as unknown[]).length > 0 : a.exists };
   },
-  '/authentic': (q) => authentic({ code: q.get('code') || (q.get('product')?.trim() ? codeIn(q.get('product')!) : ''), brand: [q.get('brand'), q.get('product')].filter(Boolean).join(' ') }),
+  '/authentic': async (q) => { const a = await authentic({ code: q.get('code') || (q.get('product')?.trim() ? codeIn(q.get('product')!) : ''), brand: [q.get('brand'), q.get('product')].filter(Boolean).join(' ') }); return { ...a, evidence: a.answer }; },
   '/tx': (q) => lookupTx({ tx_hash: q.get('tx_hash') ?? '', chain: q.get('chain'), account: q.get('account') ?? '' }),
   '/route': (q) => route({ from: q.get('from') ?? '', to: q.get('to') ?? '', amount: q.get('amount') ?? '', chain: q.get('chain') }),
 };

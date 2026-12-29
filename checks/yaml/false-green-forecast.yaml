@@ -24,12 +24,12 @@ endpoints:
           - name: location
             type: string
             intents: ["*"]
-            description: "The city, with the country or US state if the name is common, for example Austin, Texas. Or latitude, longitude."
+            description: "The place, with the country or US state if the name is common, for example Austin, Texas. Or latitude, longitude."
         optional:
           - name: window_hours
             type: string
             intents: ["*"]
-            description: "Hours from now, 1 to 216. 24 if not given."
+            description: "Hours from now, 1 to 240. 24 if not given."
 
 semantics:
   supported_intents:
@@ -44,10 +44,10 @@ input_schema:
   properties:
     location:
       type: string
-      description: "The city, with the country or US state if the name is common, for example Austin, Texas. Or latitude, longitude."
+      description: "The place, with the country or US state if the name is common, for example Austin, Texas. Or latitude, longitude."
     window_hours:
       type: string
-      description: "Hours from now, 1 to 216. 24 if not given."
+      description: "Hours from now, 1 to 240. 24 if not given."
 
 output_schema:
   type: object
@@ -79,3 +79,6 @@ intent_mapping:
       temp_min_c: { path: temp_min_c }
       precipitation_probability_pct: { path: precipitation_probability_pct }
       condition: { path: condition }
+      status: { path: status }
+      source: { path: source }
+      answer: { path: answer }
