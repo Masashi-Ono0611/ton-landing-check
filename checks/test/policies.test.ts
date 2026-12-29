@@ -22,7 +22,7 @@ describe('/returns', () => {
   it('gives no number for a shop that we did not read', () => expect(returns({ retailer: 'Amazon' }, now)).toMatchObject({ verified: false, return_window_days: null }));
 });
 describe('/carrier and /delivery', () => {
-  it('sends mail for the forces and embassies to USPS', () => { const at = (c: string, area: string) => carrier({ carrier: c, area }).serviceable; expect(at('FedEx Ground', 'US military APO/FPO address')).toBeNull(); expect(at('UPS', 'DPO AE 09870')).toBe(false); expect(at('USPS', 'APO AE 09398')).toBe(true); expect(at('any', 'APO AE 09398')).toBe(true); expect(at('any', 'APO AE 09398, 1000 kg')).toBe(false); expect(at('ImaginaryShip', 'APO AE')).toBeNull(); });
+  it('sends mail for the forces and embassies to USPS', () => { const at = (c: string, area: string) => carrier({ carrier: c, area }).serviceable; expect(at('FedEx Ground', 'US military APO/FPO address')).toBe(false); expect(at('FedEx Ground Economy', 'APO AE 09398')).not.toBe(false); expect(at('UPS', 'PO Box 12, Austin, Texas')).toBe(false); expect(at('UPS', 'PO boxes in Texas')).toBe(false); expect(at('UPS', 'apo ae 09012')).toBe(false); expect(carrier({ carrier: 'UPS', area: 'APO AE 09012, 100 kg' }).answer).not.toContain('Send it with USPS'); expect(at('UPS', 'Texas')).toBe(true); expect(carrier({ carrier: 'Evri', area: 'Isle of Wight, United Kingdom' }).answer).toContain('£2.99'); expect(at('UPS', 'DPO AE 09870')).toBe(false); expect(at('USPS', 'APO AE 09398')).toBe(true); expect(at('any', 'APO AE 09398')).toBe(true); expect(at('any', 'APO AE 09398, 1000 kg')).toBe(false); expect(at('ImaginaryShip', 'APO AE')).toBeNull(); });
   it('does not say no for a border when only the pages about parcels at home were read', () => {
     const at = (c: string, area: string) => carrier({ carrier: c, area }); expect(at('UPS', 'Paris, France')).toMatchObject({ status: 'page_not_read', serviceable: null }); expect(at('PostNL', 'Germany')).toMatchObject({ serviceable: null });
     expect(at('UPS', 'Hawaii').services).not.toContain('UPS 3 Day Select'); expect(at('UPS', 'Texas').services).toContain('UPS 3 Day Select');
@@ -38,4 +38,9 @@ describe('/carrier and /delivery', () => {
     const at = (c: string, r: string) => delivery({ carrier: c, route: r }, C, now); expect(at('USPS Priority Mail', 'New York to Los Angeles')).toMatchObject({ transit_days_min: 2, transit_days_max: 3, is_estimate: true });
     expect(at('USPS Priority Mail', '10001 to Unknownville')).toMatchObject({ status: 'place_not_found', transit_days_max: null }); expect(at('Japan Post EMS', 'Tokyo to New York')).toMatchObject({ transit_days_max: 4 }); expect(at('FedEx Ground', 'Dallas to Miami')).toMatchObject({ transit_days_max: null }); expect(at('any', 'delivery window for order #48213')).toMatchObject({ status: 'private_order', transit_days_max: null });
   });
+});
+
+it('reads the days from the name of a service whose pages we could not read', () => {
+  expect(delivery({ carrier: 'FedEx 2Day', route: 'Miami, FL -> Boston, MA' })).toMatchObject({ status: 'by_name', transit_days_max: 2 });
+  expect(delivery({ carrier: 'FedEx', route: 'Miami, FL -> Boston, MA' }).status).toBe('page_not_read');
 });

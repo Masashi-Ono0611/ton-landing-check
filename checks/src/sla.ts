@@ -70,6 +70,7 @@ export function period(text: string, now: number): { from: number; to: number; l
   if (/\bthis year|year to date\b/.test(t)) return make(Date.UTC(y, 0, 1), now, 'this year so far');
   const only = /\b(20\d{2})\b/.exec(t);
   if (only) return make(Date.UTC(Number(only[1]), 0, 1), Date.UTC(Number(only[1]) + 1, 0, 1), only[1]!);
+  if (/\b(?:year|annual)\W?look\W?back\b/.test(t)) return make(now - 365 * DAY, now, 'the last 365 days');
   if (/\byesterday\b/.test(t)) return make(today - DAY, today, 'yesterday');
   if (/\btoday\b/.test(t)) return make(today, now, 'today');
   if (span) return make(now - { hour: DAY / 24, day: DAY, week: 7 * DAY, month: 30 * DAY, quarter: 90 * DAY, year: 365 * DAY }[span[1] as 'day']!, now, `the last ${span[1]}`);

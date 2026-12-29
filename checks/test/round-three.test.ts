@@ -49,6 +49,11 @@ describe('papers in one text', () => {
   it('finds the invoice inside a chain of papers', async () => {
     expect(await ledger({ ...none, invoice: 'INV-107A', ledger: 'PO-107 (15u @ $80 = $1,200) / GRN-107 (15u) / INV-107A ($1,200).' })).toMatchObject({ status: 'reconciled', discrepancy: 0, invoice_total: 1200 });
     expect(await ledger({ ...none, invoice: 'INV-107A', ledger: 'PO-107 (15u @ $80 = $1,200) / GRN-107 (12u) / INV-107A ($1,300)' })).toMatchObject({ status: 'discrepancy', discrepancy: 100 }); expect(paperOf('INV-1', 'INV-107A $5 / PO-1 $5')).toBeNull();
+    const whole = (net: string) => `INV-2026-508 ($6,480.00 for 80 units @ $75.00 + 8% VAT) against GL-10442 (${net}) and PO-809 (80 units @ $75.00 + 8% VAT = $6,480.00). Identify the ledger discrepancy.`, two = { invoice: 'INV-2026-508', ledger: 'GL-10442' };
+    const gap = await ledger({ ...two, tolerance: whole('$6,000.00') }); expect(gap).toMatchObject({ status: 'discrepancy', discrepancy: 480, invoice_total: 6480, ledger_total: 6000 }); expect(gap.answer).toContain('The whole difference is the tax of USD 480.00');
+    expect((await ledger({ invoice: 'INV-1', ledger: 'GL-2', tolerance: 'INV-1 ($100.00 (tax included)) against GL-2 ($101.00), tolerance 2%' })).status).toBe('within_tolerance');
+    expect(await ledger({ ...two, tolerance: whole('$6,480.00') })).toMatchObject({ status: 'reconciled', discrepancy: 0 });
+    expect(await ledger({ ...none, invoice: '80 units @ $75.00 + 8% VAT = $6,490.00', ledger: '$6,490.00' })).toMatchObject({ status: 'discrepancy' });
     const l = (ledger_: string, tolerance = '') => ledger({ ...none, invoice: 'INV-1', ledger: ledger_, tolerance });
     expect(await l('PO-1 $100 / GRN-1 $80 / INV-1 $80')).toMatchObject({ status: 'discrepancy', discrepancy: 20 }); expect(await l('PO-1 USD 100 / INV-1 EUR 100')).toMatchObject({ status: 'discrepancy', discrepancy: null });
     expect((await l('PO-1 $100 / INV-1 -$100')).reconciled).not.toBe(true); expect((await l('PO-1 $100.00 / INV-1 100.00 EUR')).reconciled).not.toBe(true); expect(await l('PO-1 2.5 units @ $20 / INV-1 $50')).toMatchObject({ status: 'reconciled' }); expect(await l('PO-1 $100 / GRN-1 1u / INV-1 $100 / INV-2 2u')).toMatchObject({ status: 'reconciled' });

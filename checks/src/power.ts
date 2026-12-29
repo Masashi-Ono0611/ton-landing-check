@@ -1,5 +1,6 @@
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 import { grab, grabJson, round } from './get.ts';
+import { hourIn } from './asked.ts';
 import { localDay, moment } from './place.ts';
 import { cached, type Open } from './price.ts';
 
@@ -138,7 +139,7 @@ export async function power(q: { node_or_zone: string; interval_start: string },
   const z = zone(q.node_or_zone);
   const none = { lmp_usd_per_mwh: null, price_per_mwh: null, currency: null, market: 'day-ahead', as_of: new Date(now).toISOString() };
   if (!z) return { status: 'not_covered', node_or_zone: clean(q.node_or_zone), interval_start: null, ...none, answer: `"${clean(q.node_or_zone, 60)}" is not a place that we read. We read California (CAISO nodes, hubs NP15, SP15, ZP26), New York (NYISO zones), Great Britain and some European bidding zones. We do not give the price of a nearby market in its place.` };
-  const s = start(q.interval_start || q.node_or_zone, z.zone);
+  const h = hourIn(q.interval_start || q.node_or_zone, z.zone, now), s = start(h.text, z.zone);
   const day = localDay(s.ms, z.zone);
   const at = new Date(s.ms).toISOString();
   const gb = z.grid === 'GB', kind = gb ? 'market index' : 'day-ahead';
@@ -165,6 +166,6 @@ export async function power(q: { node_or_zone: string; interval_start: string },
   return {
     status: 'published', ...base, interval_start: new Date(hit.at).toISOString(), interval_minutes: step / 60000, lmp_usd_per_mwh: usd ? price : null, price_per_mwh: price, hour_average_per_mwh: mean, currency: usd ? 'USD' : gb ? 'GBP' : 'EUR', market: none.market, as_of: none.as_of,
     source: gb ? `Contains BMRS data © Elexon Limited copyright and database right ${at.slice(0, 4)}. Licence: https://www.elexon.co.uk/bsc/data/balancing-mechanism-reporting-agent/copyright-licence-bmrs-data/` : z.grid === 'CAISO' ? 'California ISO, OASIS' : z.grid === 'NYISO' ? 'New York ISO' : SMARD[z.id] ? 'Bundesnetzagentur | SMARD.de (CC BY 4.0), read there or through Energy-Charts' : 'Energy-Charts, from Bundesnetzagentur SMARD.de (CC BY 4.0)',
-    answer: `${gb ? 'Market index' : 'Day-ahead'} price for ${say}, the ${step / 60000} minutes from ${new Date(hit.at).toISOString()}: ${price} ${usd ? 'US dollars' : gb ? 'pounds' : 'euros'} per MWh.${mean === null ? '' : ` The average of that full hour is ${mean}.`}${s.assumed ? ` You gave no time zone, so we took ${z.zone}, the time of this market.` : ''}${usd ? '' : ` It is in ${gb ? 'pounds' : 'euros'}: we did not turn it into dollars.`}${price < 0 ? ' The price is below zero: a producer pays to deliver.' : ''} ${gb ? 'This is the average of short-term trades for that half hour (Elexon, from the APX exchange), not the day-ahead auction. Great Britain has no separate prices by node.' : 'This is the price set one day before, not the real-time price.'} It is not what a household pays.`,
+    answer: `${gb ? 'Market index' : 'Day-ahead'} price for ${say}, the ${step / 60000} minutes from ${new Date(hit.at).toISOString()}: ${price} ${usd ? 'US dollars' : gb ? 'pounds' : 'euros'} per MWh.${mean === null ? '' : ` The average of that full hour is ${mean}.`}${h.taken ? ' You gave no hour, so we took the hour of the clock now. The price changes every hour.' : s.assumed ? ` You gave no time zone, so we took ${z.zone}, the time of this market.` : ''}${usd ? '' : ` It is in ${gb ? 'pounds' : 'euros'}: we did not turn it into dollars.`}${price < 0 ? ' The price is below zero: a producer pays to deliver.' : ''} ${gb ? 'This is the average of short-term trades for that half hour (Elexon, from the APX exchange), not the day-ahead auction. Great Britain has no separate prices by node.' : 'This is the price set one day before, not the real-time price.'} It is not what a household pays.`,
   };
 }

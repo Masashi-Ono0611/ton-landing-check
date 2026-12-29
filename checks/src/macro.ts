@@ -40,11 +40,16 @@ const TWO: Record<string, string> = { korea: 'South Korea or North Korea', congo
 
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
 const NAMES: [string, string][] = [...PLACES.map((p): [string, string] => [plain(p.name), p.iso3]), ...Object.entries(ALIAS), ...Object.keys(TWO).map((k): [string, string] => [k, k])].sort((a, b) => b[0].length - a[0].length);
-type Indicator = { id: string; name: string; ask: RegExp; note: string };
+type Indicator = { id: string; name: string; ask: RegExp; note: string; /** Percent when it is not given. */ unit?: 'USD' | 'people' };
 export const INDICATORS: Indicator[] = [
   { id: 'SL.UEM.TOTL.ZS', name: 'unemployment rate', ask: /(total )?unemployment(, total)?( rate)?( ?\((% of total labou?r force|%)\))?( ?\(model+ed ilo estimate\))?|jobless rate|sl\.uem\.totl\.zs/g, note: 'It is an estimate from a model of the ILO for the whole year, so it differs from the monthly national figure in the news.' },
   { id: 'FP.CPI.TOTL.ZG', name: 'inflation rate', ask: /(consumer price |cpi |annual )?inflation( rate)?(, consumer prices)?( ?\((annual )?%\))?|fp\.cpi\.totl\.zg/g, note: 'It is the average change of consumer prices over the whole year, so it differs from the monthly figure in the news.' },
-  { id: 'NY.GDP.MKTP.KD.ZG', name: 'GDP growth rate', ask: /(real |annual )*gdp (annual )?growth( rate)?( ?\((annual )?%\))?|growth( rate)? of (the )?(real )?gdp|economic growth( rate)?|ny\.gdp\.mktp\.kd\.zg/g, note: 'It is the growth over the whole year without price changes. Statistics offices still revise such figures later.' },
+  { id: 'NY.GDP.MKTP.KD.ZG', name: 'GDP growth rate', ask: /(real |annual )*gdp (annual )?growth( rate)?( ?\((annual )?%\))?|growth( rate)? of (the )?(real )?gdp|gdp rate|economic growth( rate)?|ny\.gdp\.mktp\.kd\.zg/g, note: 'It is the growth over the whole year without price changes. Statistics offices still revise such figures later.' },
+  { id: 'NY.GDP.PCAP.CD', name: 'GDP per person', unit: 'USD', ask: /(nominal )?gdp (per capita|per person|per head)( ?\((current )?(us ?\$|usd)\))?|ny\.gdp\.pcap\.cd/g, note: 'It is in US dollars of that year (nominal), so the exchange rate changes it too, and it is not what a person earns.' },
+  { id: 'GC.DOD.TOTL.GD.ZS', name: 'debt of the central government as a share of GDP', ask: /central government debt(,? total)?( ?\(% of gdp\)| to gdp( ratio)?| as (a )?(%|percent|percentage|share) of gdp)?|gc\.dod\.totl\.gd\.zs/g, note: 'It counts the central government only, so it is lower than figures of general government debt. Many countries do not report it.' },
+  { id: 'BN.CAB.XOKA.GD.ZS', name: 'current account balance as a share of GDP', ask: /current account( balance)?( ?\(% of gdp\)| to gdp( ratio)?| as (a )?(%|percent|percentage|share) of gdp)|bn\.cab\.xoka\.gd\.zs/g, note: 'A minus means that more money went out than came in.' },
+  { id: 'NY.GDP.MKTP.CD', name: 'GDP', unit: 'USD', ask: /(nominal |total )*(gdp|gross domestic product)( ?\((nominal|(current )?(us ?\$|usd))\))?|ny\.gdp\.mktp\.cd/g, note: 'It is in US dollars of that year (nominal), so the exchange rate changes it too. Statistics offices still revise such figures later.' },
+  { id: 'SP.POP.TOTL', name: 'population', unit: 'people', ask: /(total )?population( size|, total)?|number of (people|inhabitants)|sp\.pop\.totl/g, note: 'It is an estimate for the middle of the year.' },
 ];
 const ASK = `${COMMON} was were rate annual yearly data figure how much percent percentage % on did have has newest`;
 
@@ -58,7 +63,7 @@ export function said(field: string, text: string, now: number): Said {
   if (exact) return { places: [exact.iso3], ids: [], years: [], latest: false };
   const ids = new Set<string>(), found = new Set<string>(), years = new Set<number>();
   // In a sentence, "US" and "DE" in capital letters are countries, but "What IS" does not ask about Iceland.
-  const marked = /[a-z]/.test(text) ? text.replace(/(?<![\w.-])[A-Z]{2,3}(?!\w|[.-]\w)/g, (m) => { const p = WORDS.has(m) ? undefined : PLACES.find((x) => x.iso3 === m || x.iso2 === m); if (p) found.add(p.iso3); return p ? ' , ' : m; }) : text;
+  const marked = /[a-z]/.test(text) ? text.replace(/(?<![\w.-])[A-Z]{2,3}(?!\w|[.-]\w| ?\$)/g, (m) => { const p = WORDS.has(m) ? undefined : PLACES.find((x) => x.iso3 === m || x.iso2 === m); if (p) found.add(p.iso3); return p ? ' , ' : m; }) : text;
   let rest = marked.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ');
   for (const i of INDICATORS) rest = rest.replace(new RegExp(`(?<![\\w.-])(?:${i.ask.source})(?![\\w%]|[.-]\\w)`, 'g'), () => { ids.add(i.id); return ' '; });
   rest = rest.replace(/\b((according to|from|by) )?(the )?(world bank|world development indicators)\b('s)?/g, ' ').replace(/\b(tell|give|show) us\b/g, ' ')
@@ -70,7 +75,7 @@ export function said(field: string, text: string, now: number): Said {
   if (/[^a-z0-9\s.,;:?!'"’“”()&%-]|\d%|-\d/.test(rest)) throw new InputError(`"${field}" holds a sign that this service does not read.`);
   rest = ` ${rest.split('%').map(plain).join(' % ')} `;
   for (const [n, iso] of NAMES) while (rest.includes(` ${n} `)) { found.add(iso); rest = rest.replace(` ${n} `, ' , '); }
-  if (!only(rest.replaceAll(',', ' '), ASK)) throw new InputError(`"${field}" holds something besides a known indicator, a country and a year. This service has yearly totals of whole countries on the World Bank list: unemployment rate, inflation rate and GDP growth rate. It has no cities, months, age groups or index levels.`);
+  if (!only(rest.replaceAll(',', ' '), ASK)) throw new InputError(`"${field}" holds something besides a known indicator, a country and a year. This service has yearly totals of whole countries on the World Bank list: unemployment rate, inflation rate, GDP growth rate, GDP, GDP per person, population, debt of the central government and current account balance as a share of GDP. It has no cities, months, age groups or index levels.`);
   return { places: [...found], ids: [...ids], years: [...years], latest };
 }
 
@@ -101,13 +106,14 @@ export const loader = (open: Open = new Map(), copy: Copy = {}): Load => (iso3, 
 
 export async function macro(q: { indicator: string; country: string; year: string }, load: Load = loader(), now = Date.now()): Promise<Answer> {
   const texts = [q.indicator, q.country, q.year], as_of = new Date(now).toISOString(), current = new Date(now).getUTCFullYear();
-  if (!q.indicator) throw new InputError('Give "indicator": unemployment rate, inflation rate or GDP growth rate.');
+  if (!q.indicator) throw new InputError('Give "indicator": for example unemployment rate, inflation rate, GDP growth rate, GDP or population.');
   if (texts.some((t) => t.length > 300)) throw new InputError('A field is too long.');
-  const none = { indicator: null, indicator_id: null, country: null, country_code: null, year: null, rate_pct: null, nearest_year: null, nearest_rate_pct: null, latest_year: null, is_estimate: null, is_group: null, source: 'none', as_of };
+  const none = { indicator: null, indicator_id: null, country: null, country_code: null, year: null, rate_pct: null, value: null, unit: null, nearest_year: null, nearest_rate_pct: null, nearest_value: null, latest_year: null, is_estimate: null, is_group: null, source: 'none', as_of };
   const all = [said('indicator', q.indicator, current), said('country', q.country, current), said('year', q.year, current)];
   const one = <T>(what: string, l: T[]) => { const v = [...new Set(l)]; if (v.length > 1) throw new InputError(`More than one ${what} was named. Ask about one at a time.`); return v[0]; };
   const id = one('indicator', all.flatMap((x) => x.ids)), where = one('country', all.flatMap((x) => x.places)), year = one('year', all.flatMap((x) => x.years)), latest = all.some((x) => x.latest);
-  if (!id) throw new InputError('"indicator" must be one of: unemployment rate, inflation rate, GDP growth rate.');
+  if (id && INDICATORS.find((i) => i.id === id)!.unit && texts.some((t) => /%|\bper ?cent(?:age)?\b/i.test(t))) throw new InputError('This figure is not a percentage. Ask for the GDP growth rate, or leave out the percent sign.');
+  if (!id) throw new InputError('"indicator" must be one of: unemployment rate, inflation rate, GDP growth rate, GDP, GDP per person, population, central government debt as a share of GDP, current account balance as a share of GDP.');
   if (!where) throw new InputError('Give "country", for example Japan or USA.');
   if (TWO[where]) throw new InputError(`That name means two places: ${TWO[where]}. Say which one.`);
   const ind = INDICATORS.find((i) => i.id === id)!, head = { ...none, indicator: ind.name, indicator_id: ind.id };
@@ -116,13 +122,13 @@ export async function macro(q: { indicator: string; country: string; year: strin
   if (latest && year !== undefined && year !== newest?.year) throw new InputError('The question asks for the latest figure and also names another year. Ask about one at a time.');
   const hit = year === undefined ? newest : s.values.find((v) => v.year === year);
   const near = hit || year === undefined ? undefined : [...s.values].sort((a, b) => Math.abs(a.year - year) - Math.abs(b.year - year))[0];
-  const round = (n: number) => Number(n.toFixed(3)), pct = (n: number) => `${round(n)}%`;
-  const out = { ...head, country: place.name, country_code: place.iso3, is_group: place.group, year: year ?? hit?.year ?? null, latest_year: newest?.year ?? null, is_estimate: ind.id === 'SL.UEM.TOTL.ZS', data_updated: s.updated || null, read: s.copy ? 'our copy of the World Bank data' : 'live', source: `World Bank, ${ind.id}, CC BY 4.0, https://data.worldbank.org/indicator/${ind.id}` };
+  const round = (n: number) => Number(n.toFixed(3)), pct = (n: number) => (!ind.unit ? `${round(n)}%` : ind.unit === 'people' ? `${Math.round(n).toLocaleString('en-US')} people` : Math.abs(n) >= 1e12 ? `$${(n / 1e12).toFixed(3)} trillion` : Math.abs(n) >= 1e9 ? `$${(n / 1e9).toFixed(2)} billion` : Math.abs(n) >= 1e6 ? `$${(n / 1e6).toFixed(2)} million` : `$${Math.round(n).toLocaleString('en-US')}`);
+  const out = { ...head, country: place.name, country_code: place.iso3, is_group: place.group, year: year ?? hit?.year ?? null, latest_year: newest?.year ?? null, is_estimate: ['SL.UEM.TOTL.ZS', 'SP.POP.TOTL'].includes(ind.id), data_updated: s.updated || null, read: s.copy ? 'our copy of the World Bank data' : 'live', source: `World Bank, ${ind.id}, CC BY 4.0, https://data.worldbank.org/indicator/${ind.id}` };
   const copied = s.copy ? ` The live source did not answer in time, so this comes from our copy of its data of ${s.updated}.` : '';
   const group = place.group ? ` ${place.name} is a group of countries, so this is a combined figure, not that of any one country.` : '';
-  if (!hit) return { ...out, status: 'no_value', nearest_year: near?.year ?? null, nearest_rate_pct: near ? round(near.value) : null,
+  if (!hit) return { ...out, status: 'no_value', nearest_year: near?.year ?? null, nearest_rate_pct: near && !ind.unit ? round(near.value) : null, nearest_value: near ? round(near.value) : null, unit: ind.unit ?? 'percent',
     answer: `No value: ${s.copy ? 'our copy of the World Bank data' : 'the World Bank'} has no ${ind.name} for ${place.name}${year === undefined ? '' : ` in ${year}`}${year !== undefined && year >= current ? `, because that year is not over or its figure is not out yet` : ''}. ${near ? `The nearest year with one is ${near.year}, with ${pct(near.value)}. That is not the figure for ${year}.` : 'It has none for any year.'}${copied}` };
   const age = current - hit.year;
-  return { ...out, status: 'ok', rate_pct: round(hit.value),
-    answer: `${ind.name[0]!.toUpperCase()}${ind.name.slice(1)}, ${place.name}: ${pct(hit.value)} in ${hit.year}.${year === undefined ? ` That is the latest year that ${s.copy ? 'our copy' : 'the World Bank'} has${age > 1 ? `, ${age} years back` : ''}, not the rate of today.` : ''}${group} ${ind.note}${copied} Source: World Bank, CC BY 4.0.` };
+  return { ...out, status: 'ok', rate_pct: ind.unit ? null : round(hit.value), value: round(hit.value), unit: ind.unit ?? 'percent',
+    answer: `${ind.name[0]!.toUpperCase()}${ind.name.slice(1)}, ${place.name}: ${pct(hit.value)} in ${hit.year}.${year === undefined ? ` That is the latest year that ${s.copy ? 'our copy' : 'the World Bank'} has${age > 1 ? `, ${age} years back` : ''}, not the figure of today.` : ''}${group} ${ind.note}${copied} Source: World Bank, CC BY 4.0.` };
 }

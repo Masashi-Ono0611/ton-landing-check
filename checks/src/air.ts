@@ -1,4 +1,4 @@
-import { UpstreamError, clean, type Answer } from './errors.ts';
+import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 import { grab, grabJson, list, round } from './get.ts';
 import { cached, type Open } from './price.ts';
 import { locate, which, type Cities, type Place } from './place.ts';
@@ -28,12 +28,53 @@ export function rows(file: string): Row[] {
     return [{ area: c[7], state: c[8], lat: Number(c[9]), lon: Number(c[10]), kind: c[11] === 'OZONE' ? 'ozone' : c[11], aqi: Number(c[12]), at, time: `${c[2]} ${c[3]}`, by: c[16].trim() }];
   });
 }
+export type Station = { name: string; state: string; country: string; lat: number; lon: number; agency: string; area: string; at: number; aqi: Record<string, number>; raw: string[] };
+/** Reads the hourly file of AirNow with one line for each station. */
+export function stations(file: string): Station[] {
+  const [head = '', ...lines] = file.split('\n'), cut = (l: string) => l.trim().replace(/^"|"$/g, '').split('","'), at = new Map(cut(head).map((k, i) => [k, i]));
+  return lines.flatMap((l) => {
+    const c = cut(l), v = (k: string) => (c[at.get(k) ?? -1] ?? '').trim(), d = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(v('ValidDate')), h = /^(\d\d):(\d\d)$/.exec(v('ValidTime'));
+    if (c.length < 20 || !d || !h || !v('SiteName')) return [];
+    const aqi = Object.fromEntries(([['ozone', 'OZONE'], ['PM10', 'PM10'], ['PM2.5', 'PM25'], ['NO2', 'NO2']] as const).flatMap(([n, k]) => (/^\d+$/.test(v(`${k}_AQI`)) ? [[n, Number(v(`${k}_AQI`))]] : [])));
+    const raw = ([['PM2.5', 'PM25'], ['PM10', 'PM10'], ['ozone', 'OZONE'], ['NO2', 'NO2'], ['SO2', 'SO2'], ['CO', 'CO']] as const).flatMap(([n, k]) => (/^\d+(?:\.\d+)?$/.test(v(k)) ? [`${n} ${Number(v(k))} ${v(`${k}_Unit`).replace(/UG\/M3/i, 'µg/m³').toLowerCase()}`] : []));
+    return [{ name: v('SiteName'), state: v('StateName'), country: v('CountryCode'), lat: Number(v('Latitude')), lon: Number(v('Longitude')), agency: v('DataSource'), area: v('ReportingArea_PipeDelimited').split('|')[0]!, at: Date.UTC(+d[3]!, +d[1]! - 1, +d[2]!, +h[1]!), aqi, raw }];
+  });
+}
+const words = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+/** The stations that the text names: "East HS station (Ohio EPA-DAPC)". The agency, the state or the area may stand in brackets or after a comma. */
+export function named(text: string, all: Station[]): Station[] {
+  const [, own = text, more = ''] = /^([^(,]+)[(,]?([^]*)$/.exec(text) ?? [], bare = (s: string) => words(s).replace(/\b(?:air|quality|monitoring|monitor|station|site|sensor|the|at|near)\b/g, ' ').replace(/\s+/g, ' ').trim(), key = bare(own);
+  if (key.length < 3) return [];
+  const hit = all.filter((s) => bare(s.name) === key), rest = words(more); if (!rest) return hit;
+  const fit = hit.filter((s) => { const a = words(s.agency); if (/^[a-z]{2}$/.test(rest)) return rest === s.state.toLowerCase(); return (a !== '' && (` ${a} `.includes(` ${rest} `) || ` ${rest} `.includes(` ${a} `))) || rest.split(' ').includes(s.state.toLowerCase()) || (s.area !== '' && words(s.area).includes(rest)); });
+  return fit;
+}
+const STATION = /\b(?:station|monitor|monitoring|site|hs|school|epa|deq|dep|dnr|daq|aqmd|apcd)\b/i;
 type Sensor = { timestamp: string; location: { id: number; latitude: string; longitude: string; indoor: number }; sensor: { id: number; sensor_type: { name: string } }; sensordatavalues: { value_type: string; value: string }[] };
 const km = (p: Place, lat: number, lon: number) => { const r = Math.PI / 180; return 6371 * Math.hypot((lon - p.lon) * r * Math.cos(((lat + p.lat) / 2) * r), (lat - p.lat) * r); };
 const quantile = (a: number[], q: number) => { const s = [...a].sort((x, y) => x - y), i = (s.length - 1) * q, l = Math.floor(i); return s[l] + (s[Math.min(l + 1, s.length - 1)] - s[l]) * (i - l); };
 const MAX_KM = 60;
 
 export async function air(q: { location: string }, cities: Cities, now = Date.now(), open: Open = new Map()): Promise<Answer> {
+  if (STATION.test(q.location)) {
+    const file = await cached(open, 'airnow stations', 900, async () => {
+      for (const back of [1, 2, 3]) {
+        const s = new Date(now - back * 3600_000).toISOString(), day = s.slice(0, 10).replaceAll('-', ''), r = stations(await (await grab(`https://files.airnowtech.org/airnow/${s.slice(0, 4)}/${day}/HourlyAQObs_${day}${s.slice(11, 13)}.dat`, {}, 15, 1).catch(() => null))?.text() ?? '');
+        if (r.filter((x) => Object.keys(x.aqi).length).length >= 300) return r;
+      }
+      throw new UpstreamError('AirNow: no hourly file');
+    }).catch(() => []), hit = named(q.location, file), first = hit[0];
+    // Two entries of one agency in one place are one station with two devices.
+    if (first && hit.some((s) => s.agency !== first.agency || Math.hypot(s.lat - first.lat, s.lon - first.lon) > 0.05)) throw new InputError(`AirNow has ${hit.length} stations with this name: ${list(hit.slice(0, 5).map((s) => `${s.name} (${s.agency}, ${s.state})`))}. Name the state or the agency.`);
+    if (first) {
+      const one = { ...first, raw: [...new Set(hit.flatMap((s) => s.raw))], aqi: hit.reduce<Record<string, number>>((o, s) => { for (const [k, v] of Object.entries(s.aqi)) o[k] = Math.max(o[k] ?? 0, v); return o; }, {}) };
+      const got = Object.entries(one.aqi).sort((a, b) => b[1] - a[1]), top = got[0], hour = `${new Date(one.at).toISOString().slice(0, 16).replace('T', ' ')} UTC`, name = `${clean(one.name, 60)}, ${/^(?:CC|)$/.test(one.state) ? (one.country === 'CA' ? 'Canada' : one.country) : one.state}`, src = 'AirNow (US EPA and partner agencies), preliminary data';
+      const pm = (k: string) => { const x = one.raw.find((r) => r.startsWith(`${k} `)); return x ? Number(x.split(' ')[1]) : null; }, base = { location: name, as_of: new Date(now).toISOString(), area: one.area || null, distance_km: 0, measured_at: new Date(one.at).toISOString(), stations: 1, source: src, pm25_ug_m3: pm('PM2.5'), pm10_ug_m3: pm('PM10') };
+      const tail = `${one.raw.length ? ` Measured in that hour: ${list(one.raw.map((r) => r))}.` : ''} The station belongs to ${clean(one.agency, 80)}${one.area ? `, in the area ${clean(one.area, 60)}` : ''}, at ${one.lat}, ${one.lon}. Data: AirNow, not yet checked.`;
+      if (!top) return { ...base, status: 'no_reading', aqi: null, category: null, main_pollutant: null, answer: `The station ${name} gave no air quality index for the hour ${hour}.${tail}` };
+      return { ...base, status: 'measured', aqi: top[1], category: category(top[1]), main_pollutant: top[0], by_pollutant: one.aqi, answer: `The US air quality index at the station ${name} is ${top[1]} (${category(top[1])}), from ${top[0]}, for the hour ${hour}.${got.length > 1 ? ` Also: ${list(got.slice(1).map(([k, v]) => `${k} ${v}`))}.` : ''}${tail}` };
+    }
+  }
   const p = await locate(q.location, cities, open);
   const base = { location: p.name, as_of: new Date(now).toISOString() };
   const none = { aqi: null, category: null, main_pollutant: null, pm25_ug_m3: null, pm10_ug_m3: null };

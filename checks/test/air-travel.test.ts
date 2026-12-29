@@ -1,3 +1,4 @@
+import { named, stations } from '../src/air.ts';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { air, category, index, rows } from '../src/air.ts';
@@ -67,7 +68,7 @@ describe('itinerary', () => {
     ['Flights to Boston from Newark', 'EWR', 'BOS', ''], ['Is my flight from Boston to Miami delayed?', 'BOS', 'MIA', ''], ['Flights to Newark', '', 'EWR', ''],
     ['Any delays to or from SFO?', 'SFO', 'SFO', ''], ["Any delays at New York's JFK airport?", '', '', ''], ['Any delays on flights out of SFO?', 'SFO', '', ''],
     ['Any delays on flights to Miami or Boston?', '', 'MIA BOS', ''], ['Flights from JFK and Newark to Miami', 'JFK EWR', 'MIA', ''], ['JFK-ATL-BOS', 'JFK ATL', 'ATL BOS', ''], ['Flights in and out of Denver', 'DEN', 'DEN', ''],
-    ['JFK to buffalo', 'JFK', '', 'buffalo'], ['JFK to LHR', 'JFK', '', 'LHR'], ['jfk to lhr', 'JFK', '', 'lhr'], ['Paris to JFK', '', 'JFK', 'Paris'], ['JFK to São Paulo', 'JFK', '', 'São Paulo'],
+    ['JFK to smithtown', 'JFK', '', 'smithtown'], ['JFK to LHR', 'JFK', '', 'LHR'], ['jfk to lhr', 'JFK', '', 'lhr'], ['Paris to JFK', '', 'JFK', 'Paris'], ['JFK to São Paulo', 'JFK', '', 'São Paulo'],
     ['When is LAX expected to be open?', '', '', ''], ['Is there an FAA ground stop at ATL?', '', '', ''], ['Boston Logan International Airport to Dallas/Fort Worth', 'BOS', 'DFW', ''],
   ])('%s', (text, from, to, lost) => {
     const r = itinerary(text, known);
@@ -130,4 +131,23 @@ describe('travel', () => {
     web([['nasstatus', '<html>busy</html>']]);
     await expect(travel({ route_or_flight: 'ATL' }, NOW)).rejects.toThrow('no list');
   });
+});
+
+describe('a station of AirNow', () => {
+  const H = '"AQSID","SiteName","Status","EPARegion","Latitude","Longitude","Elevation","GMTOffset","CountryCode","StateName","ValidDate","ValidTime","DataSource","ReportingArea_PipeDelimited","OZONE_AQI","PM10_AQI","PM25_AQI","NO2_AQI","PM25","PM25_Unit","OZONE","OZONE_Unit"';
+  const row = (name: string, state: string, by: string, pm = '31') => `"1","${name}","Active","R5","41.06","-81.46","0","-5","US","${state}","12/29/2026","17:00","${by}","Akron","","9","${pm}","","6.2","UG/M3","",""`;
+  const all = stations([H, row('East HS', 'OH', 'Ohio EPA-DAPC'), row('Miami East HS', 'OH', 'Ohio EPA-DAPC'), row('East HS', 'WI', 'Wisconsin DNR', '')].join('\n'));
+  it('reads each line', () => { expect(all).toHaveLength(3); expect(all[0]).toMatchObject({ name: 'East HS', aqi: { PM10: 9, 'PM2.5': 31 }, raw: ['PM2.5 6.2 µg/m³'], at: Date.UTC(2026, 11, 29, 17) }); expect(all[2]!.aqi).toEqual({ PM10: 9 }); });
+  it('finds the station by its name, and by its agency or state', () => { expect(named('East HS station (Ohio EPA-DAPC)', all).map((s) => s.state)).toEqual(['OH']); expect(named('East HS, WI', all).map((s) => s.state)).toEqual(['WI']); expect(named('East HS station', all)).toHaveLength(2); expect(named('Miami East HS, IO', all)).toEqual([]); expect(named('East HS (Texas)', all)).toEqual([]); expect(named('West HS station', all)).toEqual([]); });
+});
+
+it('reads smaller US airports, and no airport in a common word', () => {
+  const known = new Set(['ASE', 'FAR', 'PBI', 'JFK']);
+  expect(itinerary('ASE', known).ports).toEqual(['ASE']);
+  expect(itinerary('JFK to Aspen', known).ports).toEqual(['JFK', 'ASE']);
+  expect(itinerary('HOW FAR is the delay at JFK', known).ports).toEqual(['JFK']);
+  expect(itinerary('JFK to FAR', known).ports).toEqual(['JFK', 'FAR']);
+  expect(itinerary('Delays at FAR?', known).ports).toEqual(['FAR']);
+  expect(itinerary('JFK to abe', new Set(['JFK', 'ABE'])).ports).toEqual(['JFK', 'ABE']);
+  expect(itinerary('JFK to LAX on DAY 2', new Set(['JFK', 'LAX', 'DAY'])).ports).toEqual(['JFK', 'LAX']);
 });

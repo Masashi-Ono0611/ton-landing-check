@@ -93,7 +93,9 @@ const usd = (n: number) => `$${n.toLocaleString('en-US', n < 1 ? { maximumSignif
 const coins = (n: number) => n.toFixed(n < 0.0001 ? 11 : 8).replace(/\.?0+$/, '');
 
 /** The network can put the whole question into an optional field. */
-const isQuestion = (text: string) => /\?\s*$/.test(text) || text.trim().split(/\s+/).length >= 7;
+// It can also be cut to its first words: "How lucrative was hashing". No unit and no number of joules starts with such a word.
+const CUT = /^(?:how|what|whats|which|when|give|verify|check|is|was|were|did|does|compute|calculate|tell)\b/i;
+const isQuestion = (text: string) => CUT.test(text.trim()) || /\?\s*$/.test(text) || text.trim().split(/\s+/).length >= 7;
 const OTHER_COINS = /\b(?:testnet\d?|signet|regtest|bitcoin[ -](?:cash|sv|gold)|bch|bsv|btg|litecoin|ltc|doge(?:coin)?|kaspa|kas|ethereum classic|etc|monero|xmr|zcash|zec|ravencoin|rvn|ethereum|eth|dash|kadena|kda|alephium|digibyte|dgb|nervos|ckb|ergo|conflux|aleo|namecoin|fractal)\b/i;
 const OTHER_TIMES = /\b(?:hourly|weekly|monthly|yearly|annual(?:ly)?)\b|(?:\bper|\ban?|\beach|\/)\s*(?:h|hr|hour|minute|week|month|year)\b/i;
 
@@ -102,6 +104,7 @@ function fromQuestion(text: string, part: RegExp, name: string): string {
   if (!isQuestion(text)) return text;
   if (OTHER_COINS.test(text)) throw new InputError('Only Bitcoin is covered. Other networks, Bitcoin Cash included, have their own difficulty and price.');
   if (OTHER_TIMES.test(text)) throw new InputError('Only the income per day is given.');
+  if (name === 'unit' && /(?<![\w-])[KMGZ]H(?:\/s(?:ec(?:ond)?)?|ps)?\b/i.test(text)) throw new InputError('"unit" must be TH/s, PH/s or EH/s.');
   const found = [...new Set([...text.matchAll(part)].map((m) => m[1].toUpperCase()))];
   if (found.length > 1) throw new InputError(`"${name}" holds more than one value. Send only one.`);
   return found[0] ?? '';

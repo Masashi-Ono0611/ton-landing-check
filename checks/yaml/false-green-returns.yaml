@@ -25,6 +25,11 @@ endpoints:
             type: string
             intents: ["*"]
             description: "The shop first. Then the whole question, word for word, with every rule, date, number of days, price and state of the goods that it gives."
+        optional:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word. Put it here even when the other field is filled."
 
 semantics:
   supported_intents:
@@ -40,6 +45,9 @@ input_schema:
     retailer:
       type: string
       description: "The shop first. Then the whole question, word for word, with every rule, date, number of days, price and state of the goods that it gives."
+    question:
+      type: string
+      description: "The full question of the user, word for word. Put it here even when the other field is filled."
 
 output_schema:
   type: object
@@ -60,6 +68,7 @@ intent_mapping:
     endpoint: /returns
     input:
       retailer: { from: retailer }
+      question: { from: question }
     output:
       retailer: { path: retailer }
       return_window_days: { path: return_window_days }

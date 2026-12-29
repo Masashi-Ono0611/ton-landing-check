@@ -1,5 +1,6 @@
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 import { grabJson, list, plain, round } from './get.ts';
+import { judge, plan } from './claims.ts';
 import { cached, type Open } from './price.ts';
 import { UnknownPlace, areaIn, localDay, locate, moment, nearZone, regionIn, resolve, which, type Cities, type Place } from './place.ts';
 
@@ -10,10 +11,18 @@ type Series = { uom?: string; values: { validTime: string; value: number | null 
 type Grid = Record<'windGust' | 'probabilityOfPrecipitation' | 'quantitativePrecipitation' | 'temperature', Series | undefined>;
 const MET = 'MET Norway', NWS = 'US National Weather Service';
 
+const WEEK = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const TIME = String.raw`(?:(?:for|over|in|on|during|within)\s+)?(?:(?:the|this|next|coming|following)\s+)*(?:(?:\d{1,3}|two|three|five|seven|ten)[\s-]*(?:hours?|hrs?|h|days?)|week(?:end)?|tomorrow|today|tonight|now|morning|afternoon|evening|night|${WEEK.join('|')})(?:\s+(?:morning|afternoon|evening|night))?`;
+/** "Chicago tomorrow" is the city of Chicago. The words for the time go, and the time is read from the full text. */
+export function placeOnly(text: string): string {
+  const t = clean(text, 300).replace(/[?!.\s]+$/, '');
+  const short = t.replace(new RegExp(String.raw`(?:[\s,;:-]+(?:${TIME}|(?:weather\s+)?forecast|weather))+$`, 'i'), '').replace(/^(?:the\s+)?(?:weather|forecast)(?:\s+forecast)?\s+(?:for|in|at)\s+/i, '');
+  return /\p{L}{2}|\d/u.test(short) ? short : t;
+}
 /** The hours that the caller asked for. The answer always repeats them. */
 export function span(text: string, zone: string | null, now: number): { from: number; to: number; label: string } {
   const t = clean(text, 300).toLowerCase();
-  const n = /^(-?\d+(?:\.\d+)?)$/.exec(t)?.[1] ?? /(-?\d+(?:\.\d+)?)[\s-]*(?:hours?|hrs?|h)\b/.exec(t)?.[1];
+  const n = /^\s*(-?\d+(?:\.\d+)?)\s*$/.exec(t)?.[1] ?? /(-?\d+(?:\.\d+)?)[\s-]*(?:hours?|hrs?|h)\b/.exec(t)?.[1];
   const days = /(-?\d+(?:\.\d+)?)[\s-]*days?\b/.exec(t)?.[1];
   if (/\btomorrow\b/.test(t) && !n) {
     if (!zone) throw new InputError('Give a city, not coordinates, to ask about tomorrow.');
@@ -21,6 +30,17 @@ export function span(text: string, zone: string | null, now: number): { from: nu
     const day = after(localDay(now, zone));
     const from = moment(day, '00:00:00', zone);
     return { from, to: moment(after(day), '00:00:00', zone), label: `${day} (local day)` };
+  }
+  if (/\btonight\b/.test(t) && !n && zone) {
+    const today = localDay(now, zone), next = new Date(Date.parse(today) + 24 * HOUR).toISOString().slice(0, 10);
+    return { from: Math.max(now, moment(today, '18:00:00', zone)), to: moment(next, '06:00:00', zone), label: `tonight, ${today} 18:00 to 06:00 (local time)` };
+  }
+  const name = !n && !days ? new RegExp(`\\b(weekend|${WEEK.join('|')})\\b`).exec(t)?.[1] : undefined;
+  if (name && zone) {
+    const today = localDay(now, zone), at = new Date(today).getUTCDay(), plus = (i: number) => new Date(Date.parse(today) + i * 24 * HOUR).toISOString().slice(0, 10);
+    // On a Saturday or a Sunday, the weekend is the rest of this one.
+    const first = name === 'weekend' ? (at === 0 || at === 6 ? 0 : 6 - at) : (WEEK.indexOf(name) - at + 7) % 7, last = name === 'weekend' ? (at === 0 ? 1 : first + 2) : first + 1;
+    return { from: Math.max(now, moment(plus(first), '00:00:00', zone)), to: moment(plus(last), '00:00:00', zone), label: name === 'weekend' ? `the weekend, ${plus(first)} to ${plus(last - 1)} (local days)` : `${name[0]!.toUpperCase()}${name.slice(1)}, ${plus(first)} (local day)` };
   }
   const hours = n ? Number(n) : days ? Number(days) * 24 : /\bweek\b/.test(t) ? 168 : 24;
   if (!Number.isInteger(hours) || hours < 1 || hours > 240) throw new InputError('The window must be 1 to 240 full hours.');
@@ -95,9 +115,12 @@ function cells(s: Series | undefined, from: number, to: number, unit: string): (
 }
 const top = (c: { value: number }[]) => c.length ? Math.max(...c.map((x) => x.value)) : null;
 
-export async function forecast(q: { location: string; window_hours: string }, cities: Cities, now = Date.now(), open: Open = new Map()): Promise<Answer> {
-  const p = await locate(q.location, cities, open);
-  const w = span(q.window_hours || q.location, p.zone, now);
+export async function forecast(q: { location: string; window_hours: string; question?: string }, cities: Cities, now = Date.now(), open: Open = new Map()): Promise<Answer> {
+  const place = placeOnly(q.location), after = clean(q.location, 300).slice(place.length);
+  const p = await locate(place, cities, open);
+  // A day in the question says more than a number of hours that somebody counted from it.
+  const asked = clean(q.question ?? '', 800), named = new RegExp(`\\b(?:tomorrow|tonight|weekend|${WEEK.join('|')})\\b`, 'i').test(asked) && (p.zone || !/tomorrow/i.test(asked));
+  const w = span(named ? asked.replace(/\b\d+[\s-]*(?:hours?|hrs?|h|days?)\b/gi, ' ') : q.window_hours || asked || `${after.length > 3 && q.location.trim().startsWith(place) ? after : q.location} `.replace(/^\s*-?\d+(?:\.\d+)?\s*$/, 'place'), p.zone, now);
   const [met, us] = await Promise.all([global(p, open), american(p).catch(() => undefined)]);
   const a = read(met.timeseries, w.from, w.to);
   const theirs = top(cells(us?.probabilityOfPrecipitation, w.from, w.to, 'percent'));
@@ -113,7 +136,7 @@ export async function forecast(q: { location: string; window_hours: string }, ci
     precipitation_probability_pct: chance, precipitation_mm: a.rain, condition: a.sky, wind_max_kmh: a.wind,
     second_temp_max_c: high === null ? null : round(high), second_temp_min_c: low === null ? null : round(low), largest_difference_c: gap,
     source: us ? `${MET} (CC BY 4.0) and ${NWS}` : `${MET} (CC BY 4.0)`, issued_at: met.meta.updated_at, as_of: new Date(now).toISOString(),
-    answer: `${p.name}, ${w.label}: high ${a.max}°C, low ${a.min}°C, ${a.sky ?? 'sky not given'}, about ${a.rain} mm of rain or melted snow.${chance === null ? ' The source gives no chance of rain for this place, so we give none.' : ` ${theirs === null ? MET : `The ${NWS}`} gives a highest chance of rain of ${chance}% in any part of it.`}${gap === null ? us === undefined || us ? ' The second forecast could not be read in full.' : ' This is one forecast, and we had no second one to compare.' : apart ? ` A second forecast (${NWS}) says ${round(high!)} and ${round(low!)}°C: the two differ by up to ${gap}°C, so plan for both.` : ` A second forecast (${NWS}) is within ${gap}°C.`}${which(p)}`,
+    answer: `${plan(asked, { max: a.max, min: a.min, mm: a.rain, chance, sky: a.sky, wind: a.wind, gust: a.gust }, p.country)}${p.name}, ${w.label}: high ${a.max}°C, low ${a.min}°C${p.country === 'US' ? ` (${Math.round(a.max * 1.8 + 32)}°F and ${Math.round(a.min * 1.8 + 32)}°F)` : ''}, ${a.sky ?? 'sky not given'}, about ${a.rain} mm of rain or melted snow, wind up to ${a.wind} km/h${a.gust ? ` with gusts up to ${a.gust} km/h` : ''}.${chance === null ? ' The source gives no chance of rain for this place, so we give none.' : ` ${theirs === null ? MET : `The ${NWS}`} gives a highest chance of rain of ${chance}% in any part of it.`}${gap === null ? us === undefined || us ? ' The second forecast could not be read in full.' : ' This is one forecast, and we had no second one to compare.' : apart ? ` A second forecast (${NWS}) says ${round(high!)} and ${round(low!)}°C: the two differ by up to ${gap}°C, so plan for both.` : ` A second forecast (${NWS}) is within ${gap}°C.`}${which(p)}`,
   };
 }
 
@@ -141,7 +164,7 @@ function middle(shape: unknown): { lat: number; lon: number; size: number } | nu
 /** US storm alerts name their own areas, such as "Point Piedras Blancas to Point Sal". No map has these names, but the weather service lists them. */
 async function zone(e: UnknownPlace, cities: Cities, open: Open): Promise<Place & { area_id: string }> {
   const want = plain(e.asked), named = areaIn(e.asked), found = await cached(open, `zone ${want} ${named?.state ?? ''}`, 86_400, async () => {
-    for (const type of ['coastal,offshore', 'public']) {
+    for (const type of ['coastal,offshore', 'public', 'fire']) {
       const all = await grabJson<Zones>(`https://api.weather.gov/zones?type=${type}`), names = (all?.features ?? []).map((x) => ({ ...x, n: plain(x.properties.name) }));
       const exact = names.filter((x) => x.n === want || x.id.endsWith(`/${want.toUpperCase()}`));
       // "Boise Mountains area of Idaho": the list has the name and the state apart.
@@ -215,6 +238,12 @@ export function day(text: string, today: string): string {
   if (iso) r = iso[0];
   else if (words) r = make(words[3], words[1], words[2]);
   else if (back) r = make(back[3], back[2], back[1]);
+  else if (/\b\d{1,2}\/\d{1,2}\/20\d\d\b/.test(t)) { const [, a, b, y] = /\b(\d{1,2})\/(\d{1,2})\/(20\d\d)\b/.exec(t)!, [m, d] = Number(a) > 12 ? [b, a] : [a, b]; r = `${y}-${m!.padStart(2, '0')}-${d!.padStart(2, '0')}`; } // the American order, unless it cannot be
+  else if (/\b[a-z]{3,9}\.? \d{1,2}\b|\b\d{1,2} [a-z]{3,9}\b/.test(t) && !/\d{4}/.test(t)) {
+    // Without a year, it is the last such day.
+    const [, m1, d1, d2, m2] = /\b([a-z]{3,9})\.? (\d{1,2})\b|\b(\d{1,2}) ([a-z]{3,9})\b/.exec(t.replace(/(\d)(?:st|nd|rd|th)\b/g, '$1'))!, y = Number(today.slice(0, 4)), one = make(String(y), (m1 ?? m2)!, (d1 ?? d2)!);
+    r = one; for (let i = 1; i < 9 && r && (r > today || Number.isNaN(Date.parse(r)) || new Date(r).toISOString().slice(0, 10) !== r); i++) r = make(String(y - i), (m1 ?? m2)!, (d1 ?? d2)!);
+  }
   else if (/\byesterday\b/.test(t)) r = new Date(Date.parse(today) - 24 * HOUR).toISOString().slice(0, 10);
   if (!r || Number.isNaN(Date.parse(r)) || new Date(r).toISOString().slice(0, 10) !== r) throw new InputError('Give "date" as YYYY-MM-DD.');
   return r;
@@ -239,7 +268,7 @@ async function estimate(p: Place, date: string) {
 }
 const NASA = 'NASA POWER (model estimate)';
 
-export async function recorded(q: { location: string; date: string }, cities: Cities, now = Date.now(), open: Open = new Map()): Promise<Answer> {
+export async function recorded(q: { location: string; date: string; question?: string }, cities: Cities, now = Date.now(), open: Open = new Map()): Promise<Answer> {
   const p = await locate(q.location, cities, open);
   const today = localDay(now, p.zone);
   const date = day(q.date, today);
@@ -276,11 +305,12 @@ export async function recorded(q: { location: string; date: string }, cities: Ci
     const rain = us && d.precip !== null && !d.precip_est ? round(d.precip * 25.4) : null;
     const wet = codes.filter((c) => /RA|DZ|SN|SG|PL|GR|GS|UP/.test(c)).length;
     const model = rain === null ? nasa?.mm ?? null : null;
+    const told = q.question ? judge(q.question, { max, min, mm: rain ?? model, estimate: rain === null, wet: wet > 0, snow: /SN|SG|PL/.test(wx), storm: /TS/.test(wx), fog: kinds.includes('fog') }, p.country) : null;
     const condition = kinds.length ? `${list(kinds)} reported` : rain ? 'rain or snow measured' : 'no rain, snow or fog reported';
     return {
-      ...base, status: 'recorded', temp_max_c: max, temp_min_c: min, precipitation_mm: rain ?? model, precipitation_is: rain !== null ? 'measured' : model !== null ? 'model estimate' : 'not known', condition, max_gust_kmh: d.max_gust === null ? null : round(d.max_gust * 1.852), reports: o.length, reports_with_rain_or_snow: wet,
+      ...base, status: 'recorded', forecast_verdict: told?.verdict ?? null, temp_max_c: max, temp_min_c: min, precipitation_mm: rain ?? model, precipitation_is: rain !== null ? 'measured' : model !== null ? 'model estimate' : 'not known', condition, max_gust_kmh: d.max_gust === null ? null : round(d.max_gust * 1.852), reports: o.length, reports_with_rain_or_snow: wet,
       station: `${id} ${clean(s.site)}`, station_distance_km: round(km), source: `Airport weather reports (METAR), archive of the Iowa Environmental Mesonet${model === null ? '' : `, and ${NASA}`}`,
-      answer: `Measured on ${date} (local day) at ${clean(s.site)}, ${round(km)} km from the centre of ${p.name}: high ${max}°C, low ${min}°C. ${condition[0].toUpperCase()}${condition.slice(1)} (${wet} of ${o.length} reports with rain or snow).${model !== null ? ` Amount: about ${model} mm. This one number is a model estimate by NASA for an area of about 50 km and for the day by the sun, which can differ from the local day by an hour or more, because the airport gives no amount.` : rain === null ? us ? ' The station gave no amount of rain for this day.' : ' Airports outside the United States do not report the amount of rain here, so we give no amount. That is not zero.' : trace ? ' Amount: a trace, which means that some fell but too little to measure (written as 0).' : ` Amount: ${rain} mm.`} The temperatures are a measurement, not an earlier forecast. A forecast came true only if it is close to these numbers.${which(p)}`,
+      answer: `${told ? `${told.say} ` : ''}Measured on ${date} (local day) at ${clean(s.site)}, ${round(km)} km from the centre of ${p.name}: high ${max}°C, low ${min}°C. ${condition[0].toUpperCase()}${condition.slice(1)} (${wet} of ${o.length} reports with rain or snow).${model !== null ? ` Amount: about ${model} mm. This one number is a model estimate by NASA for an area of about 50 km and for the day by the sun, which can differ from the local day by an hour or more, because the airport gives no amount.` : rain === null ? us ? ' The station gave no amount of rain for this day.' : ' Airports outside the United States do not report the amount of rain here, so we give no amount. That is not zero.' : trace ? ' Amount: a trace, which means that some fell but too little to measure (written as 0).' : ` Amount: ${rain} mm.`}${told ? '' : ' The temperatures are a measurement, not an earlier forecast. A forecast came true only if it is close to these numbers.'}${which(p)}`,
     };
   }
   const m = await guess;

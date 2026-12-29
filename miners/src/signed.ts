@@ -7,6 +7,7 @@ import { evm } from './evm';
 import { InputError } from './errors';
 import { MethodError, parseTonAddress, withTon } from './ton';
 import type { Answer } from './services';
+import { forms, readPasted, sha256, tester } from './pasted';
 import { linked, linkIn, load, type Load } from './linked';
 
 export type SignedQuery = { document: string; signature: string; signer: string; domain: string; timestamp: string; checksum: string };
@@ -69,6 +70,9 @@ const askContract: ByContract = async (address, text, signature) => {
   } catch { return 'not read'; }
 };
 
+/** Wallet data has its own rules below. */
+const tonLike = (q: SignedQuery) => /^\s*\{/.test(q.document) || !!findTonAddress(q.signer) || EVM_ADDRESS.test(q.signer);
+
 export async function signed(q: SignedQuery, keyOf: KeyOf = readKey, byContract: ByContract = askContract, now = Date.now(), get: Load = load): Promise<Answer> {
   if (q.document.length > 20_000) throw new InputError('"document" is too long.');
   const as_of = new Date(now).toISOString();
@@ -81,6 +85,28 @@ export async function signed(q: SignedQuery, keyOf: KeyOf = readKey, byContract:
   // 1. Telegram Mini App login data. It works as a login, so a service that asks for it teaches people to give it away.
   if (/(^|&|\?|#)auth_date=\d/.test(q.document) && /(^|&)(signature|hash)=/.test(q.document)) {
     return out('not_accepted', null, 'Telegram Mini App login data', 'Not checked, on purpose: this text lets anybody who holds it sign in as that user until the bot treats it as expired. Never send it to another service, and do not store it. The bot can check it at home, without its secret token: remove "hash" and "signature", sort the other fields, join them with line ends under the line "<bot id>:WebAppData", and test the Ed25519 "signature" with the public key that Telegram publishes at core.telegram.org/bots/webapps. Then refuse data with an old "auth_date".');
+  }
+
+  // The same with the address of an Ethereum wallet in place of the key.
+  const long = /(?<![0-9a-z])0x[0-9a-f]{130}(?![0-9a-z])/i.exec(q.checksum)?.[0], from = [...new Set([...q.checksum.matchAll(/(?<![0-9a-z])0x[0-9a-f]{40}(?![0-9a-z])/gi)].map((m) => m[0].toLowerCase()))], inside = /<<<?([^]*?)>>>?/.exec(q.checksum)?.[1] ?? q.document;
+  if (long && from.length === 1 && inside && !q.signature && !q.signer) for (const f of forms(inside)) { const by = await recoverMessageAddress({ message: f.text, signature: long as `0x${string}` }).catch(() => null); if (by?.toLowerCase() === from[0]) { q = { ...q, document: f.text, signature: long, signer: from[0]!, checksum: '' }; break; } }
+  if (long && from.length === 1 && inside && !q.signature && !q.signer) q = { ...q, document: inside, signature: long, signer: from[0]!, checksum: '' };
+  // The whole question can stand in one field: the document between << and >>, its hash, the signature and the public key.
+  const tagged = (name: string, v: string) => (/\s/.test(v.trim()) || !v.trim() ? v : `${name}: ${v}`), all = [q.checksum, tagged('Signature', q.signature), tagged('Public key', q.signer), q.document].filter((v, i, l) => v.trim() && l.indexOf(v) === i).join('\n');
+  const p = tonLike(q) ? null : readPasted(all, q.document);
+  if (p) {
+    const kind = 'signature with its public key', who = p.cert ? ` The certificate names ${clean(p.cert.subject.replace(/\n/g, ' '))}, given out by ${p.cert.issuer === p.cert.subject ? 'itself, so nobody else confirms that name' : clean(p.cert.issuer.replace(/\n/g, ' '))}, valid from ${new Date(p.cert.validFrom).toISOString().slice(0, 10)} to ${new Date(p.cert.validTo).toISOString().slice(0, 10)}. We did not follow the chain or ask if it was withdrawn.` : '';
+    if (p.bad || !p.key) return out('undetermined', null, kind, 'Not checked: the public key in the question could not be read. Send it as PEM, or as 32 bytes in hex for Ed25519.');
+    if (!p.document) return out('undetermined', null, kind, 'Not checked: the signed text was not found. Put it between << and >>.');
+    const test = await tester(p).catch((e) => { console.log(`key not usable: ${e instanceof Error ? e.name : 'error'}`); return null; });
+    if (!test) return out('undetermined', null, kind, 'Not checked: the signature has a length or a form that does not fit this kind of key, so it may be cut off, or we cannot test this kind. That is no sign of a forgery. RSA, ECDSA on P-256, P-384 and P-521, and Ed25519 work.');
+    let found: { text: string; note: string; by: string } | null = null, hashed: string | null = null;
+    const all_ = [p.document, ...p.also].flatMap((d, i, l) => (l.indexOf(d) === i ? [...forms(d)] : [])), deep: typeof all_ = all_.slice(0, 1);
+    for (const f of all_) { if (p.digest && sha256(f.text) === p.digest) { hashed = f.note || ' as it stands'; deep.push(f); } const by = await test(Buffer.from(f.text, 'utf8')); if (by) { found = { ...f, by }; break; } }
+    if (!found) for (const f of deep) { const by = await test(Buffer.from(f.text, 'utf8'), true); if (by) { found = { ...f, by }; break; } }
+    const day = /no (?:trusted )?time-?\s?stamp|claims? signing on|signed on|signing date/i.test(all) ? ' The date of signing is only a claim: a signature holds no proof of its time without a stamp from a trusted time service.' : '', money = /bank|iban|account|payment|payee|invoice|treasury/i.test(all) ? ' Do not change payment details because of this alone. Call the partner on a number that you already had.' : '';
+    if (found) return out('genuine', true, kind, `The signature is valid: ${found.by}, made with the private key of the given public key, over exactly this text (${utf8(found.text).length} bytes, SHA-256 ${sha256(found.text)})${found.note}. Nothing in it was changed after the signing. What this does not prove is who holds the key: it came together with the message, and a stranger can make a key too. Compare it with the key that you got from the signer by another way.${who}${day}${money}`, { computed: sha256(found.text), checksum_matches: p.digest ? sha256(found.text) === p.digest : null });
+    return out('altered', false, kind, `Not genuine: the signature does not fit this text and this public key. ${p.digest ? (hashed ? `The SHA-256 of the text${hashed === ' as it stands' ? '' : hashed} is the one given, so the text is whole, and the signature or the key is wrong.` : `The SHA-256 of the text as it reached us is ${sha256(p.document)}, not ${p.digest}, so the text itself was changed.`) : 'The text was changed, or another key made the signature.'} One different space or line end is enough for that.${who}${day}${money}`, { computed: sha256(p.document), checksum_matches: p.digest ? !!hashed : null });
   }
 
   // The official question gives "the document, or a link to it". A signature for a text that holds a link is a question about the text.

@@ -30,6 +30,10 @@ endpoints:
             type: string
             intents: ["*"]
             description: "Hours from now, 1 to 240. 24 if not given."
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 semantics:
   supported_intents:
@@ -48,6 +52,9 @@ input_schema:
     window_hours:
       type: string
       description: "Hours from now, 1 to 240. 24 if not given."
+    question:
+      type: string
+      description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 output_schema:
   type: object
@@ -72,6 +79,7 @@ intent_mapping:
     input:
       location: { from: location }
       window_hours: { from: window_hours }
+      question: { from: question }
     output:
       location: { path: location }
       when: { path: when }

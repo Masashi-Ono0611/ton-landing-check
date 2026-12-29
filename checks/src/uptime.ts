@@ -96,3 +96,28 @@ export function fromNumbers(q: Numbers, now = Date.now()): Answer | null {
     ].filter(Boolean).join(' '),
   };
 }
+
+const T = String.raw`\d[\d,]*(?:\.\d+)?[\s-]*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|h|days?)(?:(?:\s*,)?\s*(?:and\s+)?\d+(?:\.\d+)?\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b)*`, PCT = String.raw`(\d{1,3}(?:\.\d+)?)\s*(?:%|percent)`, COUNT = String.raw`(\d[\d,]*(?:\.\d+)?(?:\s*(?:thousand|million|billion|k|m|bn)\b)?)`;
+const NINES: Record<string, string> = { two: '99', 2: '99', three: '99.9', 3: '99.9', four: '99.99', 4: '99.99', five: '99.999', 5: '99.999', six: '99.9999', 6: '99.9999' };
+/** The network has only two fields for this, a service and a period, so the numbers of a question stand inside one of them. */
+export function numbersIn(service: string, period: string, now = Date.now()): Answer | null {
+  let t = clean(service === period ? service : `${service}. ${period}`, 600).replace(/\b(two|three|four|five|six|[2-6])[\s-]nines\b/gi, (_, n: string) => `target ${NINES[n.toLowerCase()]}%`);
+  const take = (...all: string[]) => { for (const r of all) { const m = new RegExp(r, 'i').exec(t), v = m?.slice(1).find(Boolean); if (m && v) { t = `${t.slice(0, m.index)} ; ${t.slice(m.index + m[0].length)}`; return v; } } return ''; };
+  // A time that was needed for an answer or a repair, against its own limit.
+  const limit = String.raw`(\d[\d,]*(?:\.\d+)?[\s-]*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|h|days?))[\s-]*(?:(?:first|initial|response|resolution|time|P\d|sev\w*)[\s-]*)*(?:SLA|SLO|target|limit|threshold|commitment)\b`, did = String.raw`(?:respon\w+|resol\w+|restor\w+|repli\w+|answer\w*|acknowledg\w+|fixed|closed)(?:\s+(?:time|was|were|is|in|within|after|took|of|at|a|an|the|ticket|incident|P\d))*[\s:=]+(${T})`;
+  const most = new RegExp(limit, 'i').exec(t), rest = most ? `${t.slice(0, most.index)} ; ${t.slice(most.index + most[0].length)}` : t, real = most ? new RegExp(did, 'i').exec(rest) : null;
+  if (most && real && !/%/.test(t)) {
+    const a = minutes(real[1]!.replace(/-/g, ' '), 'time')!, b = minutes(most[1]!.replace(/-/g, ' '), 'limit')!, met = a <= b;
+    return { service: 'the case in the question', period: 'one case', status: met ? 'met' : 'missed', uptime_pct: null, sla_target_pct: null, compliant: met, basis: 'your numbers', sla_source: 'the question', source: 'arithmetic on the numbers in the question', as_of: new Date(now).toISOString(), answer: `${met ? 'Yes, the limit was kept' : 'No, the limit was missed'}: it took ${time(a)}, and the limit is ${time(b)}. ${met ? `That leaves ${time(b - a)}.` : `That is ${time(a - b)} too long.`} We only compared the two numbers. If the contract counts only business hours, or stops the clock while it waits for the customer, the result can change.` };
+  }
+  const target = take(String.raw`${PCT}\s*(?:(?:monthly|annual|yearly|quarterly|uptime|availability|service|level)\s+)*(?:SLA|SLO|target|commitment|guarantee|promise|threshold|objective|goal)\b`, String.raw`\b(?:SLA|SLO|target|commitment|guarantee\w*|promise\w*|threshold|objective|goal|meet|met|hold|held|keep|kept|against|versus|vs\.?|breach\w*|miss\w*|violat\w*|below|under)\b[^\d%.;]{0,30}${PCT}`);
+  // Outage time that is called unplanned has no maintenance in it.
+  const apart = /\bunplanned\b|\b(?:excluding|without|not counting|on top of|plus)\b[^.;]{0,40}\b(?:planned|maintenance)/i.test(t);
+  const planned = take(String.raw`(${T})\s+(?:of\s+)?(?:planned|scheduled)\s+(?:maintenance|downtime|work)`, String.raw`(?:planned|scheduled)\s+maintenance\s*(?:of|was|:|=)?\s*(${T})`);
+  const bar = String.raw`(?<!\b(?:allows?|allowed|permits?|permitted|maximum|max|limit of|up to|budget of|at most|only)\s{1,3})(?<![\d.,])`;
+  const down = take(String.raw`${bar}(${T})\s+(?:of\s+)?(?:(?:total|unplanned|cumulative|actual|recorded|measured)\s+)*(?:down\s?time|outages?|down\b|unavailab\w+)`, String.raw`\b(?:down\s?time|outages?|down|unavailab\w+)\s*(?:(?:of|was|were|for|is|totall?ed|totall?ing|lasted|lasting|reached|:|=)\s*)*(${T})`);
+  const failed = take(String.raw`${COUNT}\s+(?:(?:requests?|calls?|checks?)\s+)?(?:failed|failures|errors|errored|5xx)\b`), total = failed ? take(String.raw`;\s*(?:(?:requests?|calls?|checks?)\s+)?(?:out\s+of|of|from|in|/)\s*(?:a\s+total\s+of\s+)?${COUNT}(?!\s*-?\s*(?:days?|hours?|months?|minutes?|weeks?))`, String.raw`${COUNT}\s*(?:total\s+)?(?:requests?|calls?|checks?|transactions?)\b`) : '';
+  const told = take(String.raw`(?:uptime|availability)\s*(?:(?:of|was|is|at|:|=|measured|came|in|reached|actual)\s*)*${PCT}`, String.raw`${PCT}\s*(?:(?:actual|measured|observed|recorded|monthly)\s+)*(?:uptime|availability|available)\b`, String.raw`(?:measured|observed|recorded|actual|achieved|delivered|ran at|was at|came in at)\D{0,12}${PCT}`);
+  if (!down && !told && !(failed && total)) return null;
+  try { return fromNumbers({ service: 'the service', period: t.replace(/\d+(?:\.\d+)?\s*%/g, ' '), downtime: down.replace(/-/g, ' '), maintenance: apart ? '' : planned.replace(/-/g, ' '), failed_requests: failed && total ? failed : '', total_requests: total, measured_uptime: told, target }, now); } catch (e) { if (e instanceof InputError) return null; throw e; }
+}

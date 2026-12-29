@@ -81,7 +81,7 @@ export async function contract(q: { contract: string; chain: string }, now = Dat
   const as_of = new Date(now).toISOString(), say = (f: Finding) => `${f.name}${f.swc ? ` (${f.swc})` : ''} in ${f.where}, ${f.level}: ${f.why}. Fix: ${f.fix}.`;
   if (q.contract.length > 30_000) throw new InputError('"contract" is too long. Send at most 30,000 characters.');
   const from = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/.exec(q.contract.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' '))?.[0] ?? null;
-  const text = q.contract.trim(), code = /\b(contract|library|function|modifier|constructor)\b[^;{]*\{/.test(text) || /^\s*(?:u?int\d*|address|bool|bytes\d*|mapping|require|unchecked|assembly|for)\b[^\n]*[;{}]/m.test(text);
+  const text = q.contract.trim(), code = /\b(contract|library|function|modifier|constructor)\b[^;{]*\{/.test(text) || /\becrecover\s*\([^)]*,[^)]*\)/.test(text) || /^\s*(?:u?int\d*|address|bool|bytes\d*|mapping|require|unchecked|assembly|for)\b[^\n]*[;{}]/m.test(text);
   if (!text) throw new InputError('Give "contract": an address (0x and 40 hex characters) or Solidity code.');
   if (code || !from) {
     const all = code ? read(text) : TOLD.filter(([w]) => w.test(text.replace(/\b(no|not|never|without|protected (against|from)|prevents?|avoids?|safe (against|from)|guards? against)\s+(vulnerable to |any |a |an )?(re-?entrancy|(integer )?(over|under)flows?|replay( attacks?)?|flash ?loans?|self-?destruct|delegatecall|tx\.origin)/gi, ' '))).map(([, f]) => ({ ...f, where: 'the described code' }));

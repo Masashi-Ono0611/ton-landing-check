@@ -22,10 +22,13 @@ const bare = (t: string) => t.replace(/[^\S\n]+/g, ' ').replace(/\b[A-Z0-9][A-Z0
   .replace(/\b\d{4}-\d\d(?:-\d\d)?\b|\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:\s+\d{4})?\b/gi, ' ')
   .replace(/\b\d+\s+(?:line )?(?:items?|lines?|products?)\s*:/gi, ' ')
   .replace(/\b(?:account|acct\.?|line|item|page|batch|cost cent(?:er|re))\s+(?:no\.?\s*)?\d+\b:?|\bnet[- ]?\d+\b(?![.,]\d)|\b\d+\s+days?\b/gi, ' ');
+const PRICED = new RegExp(`(?:(${CUR}\\s?(?:${D}))\\s+for\\s+)?(\\d[\\d,]*(?:\\.\\d+)?\\s*(?:x|units?|pcs|pieces|[a-z]{1,12})?\\s*@\\s*${CUR}?\\s?(?:${D}))\\s*(?:\\+|plus)\\s*(\\d{1,2}(?:\\.\\d+)?)\\s?%\\s?(VAT|GST|(?:sales )?tax)\\b(?:\\s*=\\s*(${CUR}?\\s?(?:${D})))?`, 'gi');
 /** Reads one paper: "10 x Widget @ 25.00 = 250.00; subtotal 250; tax 8%; total 270", or a table with | between the cells. */
 export function read(text: string): Paper {
   // "100 + 18% GST (18) = 118" is a net amount, its tax and a total.
   const t = west(text).replace(/[–—−]/g, '-').replace(/[×✕]/g, 'x')
+    // "$6,480.00 for 80 units @ $75.00 + 8% VAT" and "80 units @ $75.00 + 8% VAT = $6,480.00": the tax belongs to the line and not to the price of one.
+    .replace(PRICED, (_, first, line, rate, kind, last) => `${line}; ${kind} ${rate}%${first ?? last ? `; total ${first ?? last}` : ''}`)
     // In "24 x coffee beans, 1 kg at 14.11" the kilogram is the size of a pack, and 24 is the quantity.
     .replace(/(\d\s*x\s+[A-Za-z][^,;|@\n\d]{1,60}),\s*(\d+(?:\.\d+)?\s?(?:kg|g|lbs?|oz|ml|cl|l|lit(?:er|re)s?|m|cm|mm|inch|pack)\b)(?=\s*(?:@|at\b|for\b))/gi, '$1 $2').replace(new RegExp(`(?<![\\d.,(-]|-\\s)(${CUR}?\\s?(?<![\\d.,(-])(?:${D}))\\s?\\+\\s?(\\d{1,2}(?:\\.\\d+)?)\\s?%\\s?(GST|VAT|tax)\\b(?:\\s?\\(?=?\\s?(${CUR}?\\s?(?:${D}))\\)?)?\\s?=\\s?(${CUR}?\\s?(?:${D}))`, 'gi'), (_, n, r, w, x, a) => `; subtotal ${n}; ${w} ${r}%${x ? `; ${w} ${x}` : ''}; total ${a}`);
   const p: Paper = { id: /\b((?:PO|INV|GRN|SO|CN|BILL|LEDGER|GL)[-#\s]?[A-Z]*-?\d[\w-]*)\b/i.exec(t)?.[1] ?? null, vendor: clean(/\b(?:vendor|supplier|seller|from)\s*[:=]?\s+([A-Z][\w&.' -]{1,50}?)(?=[,;\n|]|\s(?:for|with|total|PO|invoice)\b|$)/.exec(t)?.[1] ?? '', 60) || null, currency: null, lines: [], subtotal: null, tax: null, rate: null, shipping: null, discount: null, total: null };
@@ -264,6 +267,10 @@ function chain(id: string, l: { own: string; rest: string }, tolerance: string):
 }
 
 export async function ledger(q: { invoice: string; ledger: string; tolerance: string }, now = Date.now()): Promise<Answer> {
+  // The two fields can hold only the numbers of the papers, and the third one the whole question: "INV-508 ($6,480.00 ...) against GL-442 ($6,000.00)".
+  long(q.tolerance);
+  const full = (id: string) => (/^[A-Za-z]*[-# ]?\d[\w-]*$/.test(id.trim()) && !/^\d+(?:\.\d+)?$/.test(id.trim()) ? new RegExp(`(?<![\\w-])${id.trim().replace(/[^\w ]/g, '\\$&')}\\s*\\(((?:[^()]|\\([^()]*\\))*)\\)`, 'i').exec(q.tolerance)?.[1] ?? null : null), more = { invoice: full(q.invoice), ledger: full(q.ledger) };
+  if (more.invoice || more.ledger) q = { invoice: more.invoice ? `${q.invoice.trim()}: ${more.invoice}` : q.invoice, ledger: more.ledger ? `${q.ledger.trim()}: ${more.ledger}` : q.ledger, tolerance: /\btolerance\b[^.\d;]{0,25}(\d+(?:\.\d+)?\s?%)/i.exec(q.tolerance)?.[1] ?? /(\d+(?:\.\d+)?\s?%)\s+tolerance\b/i.exec(q.tolerance)?.[1] ?? '' };
   long(q.invoice); long(q.ledger);
   const base = { source: 'arithmetic on the figures that you sent', as_of: new Date(now).toISOString() };
   if (!q.invoice.trim()) throw new InputError('Give "invoice": its lines or its total.');
@@ -289,7 +296,7 @@ export async function ledger(q: { invoice: string; ledger: string; tolerance: st
       const n = Number(came[0]![1]), miss = one.qty - n, room = Number(pc ?? /(?:\+\/-|±)\s?(\d+(?:\.\d+)?)\s?%/.exec(q.ledger)?.[1] ?? 0), far = Math.abs(miss / one.qty) * 100, told_ = `the invoice bills ${one.qty} and the receipt shows ${n}, ${far.toFixed(2)}% ${miss > 0 ? 'less' : 'more'}, worth ${show(Math.abs(miss) * one.price, cur)}`;
       if (far > room + 1e-9) what.push(told_); else if (miss) note = ` But ${told_}. That is inside the tolerance of ${room}%.`;
     }
-    const tax = x.tax ?? (x.subtotal !== null && a !== null ? a - x.subtotal : null);
+    const net = x.lines.length && x.lines.every((l) => l.price !== null && l.qty !== null) ? x.lines.reduce((s, l) => s + Math.round(l.qty! * l.price!), 0) : null, tax = x.tax ?? (a === null ? null : x.subtotal !== null ? a - x.subtotal : x.rate !== null && net !== null && ok(a, net * (1 + x.rate / 100)) ? a - net : null);
     if (a !== null && b !== null && tax && ok(a - b, tax)) note = ` The whole difference is the tax of ${show(tax, cur)}: the amounts before tax agree. Look whether the ledger holds the tax in another account.`;
   }
   if (a === null || b === null) return { ...base, status: 'not_enough', reconciled: false, discrepancy: null, invoice_total: a === null ? null : a / U, ledger_total: b === null ? null : b / U, currency: cur, discrepancies: what, explanation: 'an amount is missing', answer: `Not reconciled: ${a === null ? 'no amount could be read in the invoice' : 'no amount could be read in the ledger'}, so there is nothing to compare.${what.length ? ` Already wrong: ${what.join('; ')}.` : ''} Send both sides with their amounts, for example "INV-7 total 1,250.00" and "ledger entry 1,200.00".` };

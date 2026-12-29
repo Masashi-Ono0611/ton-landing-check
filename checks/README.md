@@ -28,6 +28,7 @@ It comes from our [TON miners](../miners/README.md). There, a red light ("aborte
 | `/papers` | `ACADEMIC_SEARCH_GENERAL` | "There is a paper on it" | Was the paper retracted? |
 | `/packages` | `SECURITY_REVIEW_GENERAL` | "0 known flaws" | Does this version exist at all? |
 | `/patch` | `CODE_PATCH_VERIFY_GENERAL` | "No check failed" | Did any check run? |
+| `/facility` | `DATACENTER_TELEMETRY_VERIFY_GENERAL` | "Our PUE is 1.2" | Do the two meters give that number, and is the reading live or a yearly average? |
 | `/sla` | `SLA_COMPLIANCE_GENERAL` | "99.9% uptime" | Who counted, and what does a partial outage weigh? |
 | `/power` | `GRID_POWER_PRICE_GENERAL` | "Power costs this much" | Is it this place, this hour and this market? |
 | `/rates` | `LOAN_INTEREST_RATE_QUOTE_GENERAL` | "The rate is 4.22%" | Which rate, of which day, and can you get it? |
@@ -216,6 +217,9 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 | Public status pages of each company, [Google Cloud](https://status.cloud.google.com/summary) and [AWS Health](https://health.aws.amazon.com/health/status). Targets from the SLA page of each company | Outages and SLA targets |
 | [BIN list of venelinkochev](https://github.com/venelinkochev/bin-list-data) (CC BY 4.0; we use 5 of its 10 columns) | Bank, country and type of a card BIN |
 | [GitHub API](https://docs.github.com/en/rest) | Results of CI for `/patch` and `/regression` |
+| [Operational data from the Luleå demosite in WEDISTRICT](https://zenodo.org/records/14163174), RISE, CC BY 4.0; we make hourly tables of it. Not in git: run `scripts/lulea.py` before a deploy | Hourly power and temperatures of one data centre, January to June 2023 |
+| Pages of [Google](https://datacenters.google/efficiency/), [AWS](https://sustainability.aboutamazon.com/products-services/aws-cloud) and [Microsoft](https://datacenters.microsoft.com/sustainability/efficiency/), read on 2026-12-30 | Published PUE values |
+| Public [Upptime](https://github.com/upptime/upptime) repositories (data under the ODbL) | Uptime of one public site, for `/sla` |
 | Transfer events from public nodes | `/wash` |
 | [Earth Search](https://earth-search.aws.element84.com/v1) and the open [Sentinel-2 archive](https://registry.opendata.aws/sentinel-2-l2a-cogs/) on AWS; contains modified Copernicus Sentinel data | `/satellite` |
 | [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains), CC0 | Throwaway mail domains for `/signup` |
@@ -254,6 +258,7 @@ npm install
 npm run lists      # reads the lists again and writes yaml/lists.json
 node scripts/bins.ts   # card number ranges, needed once in a new copy
 node scripts/games.ts  # results of football teams, needed once in a new copy
+uv run --no-project --with openpyxl python3 scripts/lulea.py <folder>   # the data centre in Luleå, from the two files of its Zenodo record
 npm test
 npx wrangler dev --port 8792
 ```

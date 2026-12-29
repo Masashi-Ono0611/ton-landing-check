@@ -17,6 +17,7 @@ it('works out the income from difficulty, subsidy and fees', async () => {
   expect(btcPerPh(1e14, 3.125e8)).toBeCloseTo((86400e15 / (1e14 * 4294967296)) * 3.125, 12);
   node(982_048);
   const a = await hashprice({ network: '', unit: '', efficiency: '' });
+  for (const text of ['How lucrative was hashing', 'How lucrative was hashing at height 807996 (2023-09-16)? Give sats/PH/day.']) expect(await hashprice({ network: '', unit: text, efficiency: text })).toMatchObject({ hashprice_sats_per_ph_day: a.hashprice_sats_per_ph_day });
   expect(a.hashprice_btc).toBeCloseTo((86400e15 / (1e14 * 4294967296)) * 3.25, 9);
   expect(a.hashprice_usd).toBeCloseTo(Number(a.hashprice_btc) * 100_000, 4);
   expect(a.next_difficulty_change_percent).toBe(0.05); // 2,015 intervals are compared with 2,016 targets
