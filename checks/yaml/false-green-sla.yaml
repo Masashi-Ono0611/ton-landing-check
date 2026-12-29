@@ -1,0 +1,127 @@
+version: "1"
+kind: miner
+slug: false-green-sla
+protocol: generic
+name: "False Green: Was the SLA Kept?"
+description: "Measured uptime of a cloud service against its promise. On many status pages a partial outage counts for only 30%. This adds up the published outages in both ways, and says when the way of counting decides the answer. When the question brings its own numbers, it does the arithmetic without rounding a miss up."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /sla
+    external_path: /sla
+    method: GET
+    description: "Uptime of a service over a period, its SLA target, and whether the target was met. From the published outages of the company, or from the outage time or request counts in the question."
+    intents: [SLA_COMPLIANCE_GENERAL]
+    params:
+      query:
+        required:
+          - name: service
+            type: string
+            intents: ["*"]
+            description: "The service, and a part or region of it if you want, for example GitHub Actions, OpenAI API or AWS EC2 us-east-1."
+        optional:
+          - name: period
+            type: string
+            intents: ["*"]
+            description: "Period to measure, for example last 30 days, November 2026 or 2026-12-01 to 2026-12-15. A target such as 99.95% can stand here too. The default is the last 30 days."
+          - name: downtime
+            type: string
+            intents: ["*"]
+            description: "All outage time that counts, when the question states it. Minutes or a list, for example 43 minutes, or 12 min, 7 min, 1 h 5 min. Give the full time as stated, with planned maintenance if it is a part of it."
+          - name: maintenance
+            type: string
+            intents: ["*"]
+            description: "Planned maintenance that is a part of the outage time above and that the contract does not count, for example 60 minutes. Leave it empty if the outage time is already without it."
+          - name: failed_requests
+            type: string
+            intents: ["*"]
+            description: "Number of failed requests, checks or deliveries, when the question counts them instead of time."
+          - name: total_requests
+            type: string
+            intents: ["*"]
+            description: "Number of all requests, checks or deliveries. Never the length of the period."
+          - name: measured_uptime
+            type: string
+            intents: ["*"]
+            description: "The uptime in percent, when the question states it, for example 99.93."
+          - name: target
+            type: string
+            intents: ["*"]
+            description: "The promised uptime or success rate in percent, for example 99.95. For a promise of no failure at all, 100."
+
+semantics:
+  supported_intents:
+    - SLA_COMPLIANCE_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [service]
+  properties:
+    service:
+      type: string
+      description: "The service, and a part or region of it if you want, for example GitHub Actions, OpenAI API or AWS EC2 us-east-1."
+    period:
+      type: string
+      description: "Period to measure, for example last 30 days or November 2026."
+    downtime:
+      type: string
+      description: "All outage time that counts, when the question states it. Minutes or a list, for example 43 minutes, or 12 min, 7 min, 1 h 5 min. Give the full time as stated, with planned maintenance if it is a part of it."
+    maintenance:
+      type: string
+      description: "Planned maintenance that is a part of the outage time above and that the contract does not count, for example 60 minutes. Leave it empty if the outage time is already without it."
+    failed_requests:
+      type: string
+      description: "Number of failed requests, checks or deliveries, when the question counts them instead of time."
+    total_requests:
+      type: string
+      description: "Number of all requests, checks or deliveries. Never the length of the period."
+    measured_uptime:
+      type: string
+      description: "The uptime in percent, when the question states it, for example 99.93."
+    target:
+      type: string
+      description: "The promised uptime or success rate in percent, for example 99.95. For a promise of no failure at all, 100."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    answer: { type: string }
+    service: { type: string }
+    period: { type: string }
+    uptime_pct: { type: [number, "null"] }
+    uptime_if_partial_counts_fully_pct: { type: [number, "null"] }
+    sla_target_pct: { type: [number, "null"] }
+    compliant: { type: [boolean, "null"] }
+    sla_source: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+
+intent_mapping:
+  SLA_COMPLIANCE_GENERAL:
+    endpoint: /sla
+    input:
+      service: { from: service }
+      period: { from: period }
+      downtime: { from: downtime }
+      maintenance: { from: maintenance }
+      failed_requests: { from: failed_requests }
+      total_requests: { from: total_requests }
+      measured_uptime: { from: measured_uptime }
+      target: { from: target }
+    output:
+      service: { path: service }
+      uptime_pct: { path: uptime_pct }
+      sla_target_pct: { path: sla_target_pct }
+      compliant: { path: compliant }
+      period: { path: period }

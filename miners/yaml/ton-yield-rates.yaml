@@ -1,0 +1,82 @@
+version: "1"
+kind: miner
+slug: ton-yield-rates
+protocol: generic
+name: TON Yield Rates
+description: "Current APY for staking, lending and vaults, worked out from the contracts and not copied from a site. Morpho vault rates come from Morpho's own API. TON staking from the pool's own loan book; Ethereum staking from a week of measured growth."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://ton-direct-miners.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 2
+
+endpoints:
+  - path: /yield
+    external_path: /yield
+    method: GET
+    description: "Current annual yield (APY) of a staking token, a lending market or an ERC-4626 vault, with how it was measured and other places for the same asset. Send a protocol, an asset or both."
+    intents: [CRYPTO_YIELD_RATE_GENERAL]
+    params:
+      query:
+        optional:
+          - name: protocol
+            type: string
+            intents: ["*"]
+            description: "Protocol name: Tonstakers, Lido, ether.fi, Rocket Pool, Coinbase, Binance, Ethena, Sky, Renzo, Kelp, Maple, Frax, Aave V3, Compound V3, SparkLend or Morpho. Leave empty to compare protocols."
+          - name: asset
+            type: string
+            intents: ["*"]
+            description: "Asset, such as GRAM, ETH or USDC, a staking token such as wstETH or ezETH, the name of a Morpho vault, or the contract address of a vault."
+          - name: chain
+            type: string
+            intents: ["*"]
+            description: "Chain name: ton, ethereum, base, arbitrum, optimism, polygon, bsc or avalanche. Leave empty for the usual chain of the asset."
+
+semantics:
+  supported_intents:
+    - CRYPTO_YIELD_RATE_GENERAL
+  signal_mapping:
+    label_field: apy_percent
+    reason_field: answer
+
+input_schema:
+  type: object
+  properties:
+    protocol:
+      type: string
+      description: "Protocol name: Tonstakers, Lido, ether.fi, Rocket Pool, Coinbase, Binance, Ethena, Sky, Renzo, Kelp, Maple, Frax, Aave V3, Compound V3, SparkLend or Morpho. Leave empty to compare protocols."
+    asset:
+      type: string
+      description: "Asset, such as GRAM, ETH or USDC, a staking token such as wstETH or ezETH, the name of a Morpho vault, or the contract address of a vault."
+    chain:
+      type: string
+      description: "Chain name: ton, ethereum, base, arbitrum, optimism, polygon, bsc or avalanche. Leave empty for the usual chain of the asset."
+
+output_schema:
+  type: object
+  required: [apy_percent, answer]
+  properties:
+    apy_percent: { type: number }
+    protocol: { type: string }
+    pool: { type: string }
+    chain: { type: string }
+    method: { type: string }
+    pool_size: { type: [string, "null"] }
+    others: { type: array }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  CRYPTO_YIELD_RATE_GENERAL:
+    endpoint: /yield
+    input:
+      protocol: { from: protocol }
+      asset: { from: asset }
+      chain: { from: chain }
+    output:
+      protocol: { path: protocol }
+      apy_percent: { path: apy_percent }
+      as_of: { path: as_of }

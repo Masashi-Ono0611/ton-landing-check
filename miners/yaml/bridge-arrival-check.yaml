@@ -1,0 +1,76 @@
+version: "1"
+kind: miner
+slug: bridge-arrival-check
+protocol: generic
+name: "Bridge Arrival Check"
+description: "A bridge transfer that succeeded on the first chain can still be on its way. This reads the message in the first transaction and asks the contract on the second chain if it was used."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://ton-direct-miners.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 2
+
+endpoints:
+  - path: /crossing
+    external_path: /crossing
+    method: GET
+    description: "Follow a LayerZero v2 or Circle CCTP transfer to the other chain, compare one contract address on several EVM chains, or compare a block hash or state root with the chain itself."
+    intents: [CROSS_CHAIN_STATE_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: reference
+            type: string
+            intents: ["*"]
+            description: "Transaction hash of the transfer, contract address, or block number with a hash or state root."
+          - name: chains
+            type: string
+            intents: ["*"]
+            description: "Source and destination chains, for example base to arbitrum."
+
+semantics:
+  supported_intents:
+    - CROSS_CHAIN_STATE_VERIFY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [reference, chains]
+  properties:
+    reference:
+      type: string
+      description: "Transaction hash of the transfer, contract address, or block number with a hash or state root."
+    chains:
+      type: string
+      description: "Source and destination chains, for example base to arbitrum."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    answer: { type: string }
+    consistent: { type: [boolean, "null"] }
+    address: { type: string }
+    chains: { type: array }
+    summary: { type: string }
+    messages: { type: array }
+    source: { type: string }
+    as_of: { type: string }
+
+intent_mapping:
+  CROSS_CHAIN_STATE_VERIFY_GENERAL:
+    endpoint: /crossing
+    input:
+      reference: { from: reference }
+      chains: { from: chains }
+    output:
+      address: { path: address }
+      status: { path: status }
+      chains: { path: chains }
+      consistent: { path: consistent }
+      summary: { path: summary }

@@ -1,0 +1,86 @@
+version: "1"
+kind: miner
+slug: ton-direct-balance
+protocol: generic
+name: TON Direct Balance
+description: "Wallet balances read straight from chain nodes: TON coins and jettons, and EVM coins and ERC-20 tokens."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://ton-direct-miners.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 2
+
+endpoints:
+  - path: /balance
+    external_path: /balance
+    method: GET
+    description: "Current balance of a wallet, for the native coin or one token."
+    intents: [WALLET_BALANCE_CHECK_GENERAL]
+    params:
+      query:
+        required:
+          - name: address
+            type: string
+            intents: ["*"]
+            description: "Wallet address, or an ENS name on ethereum."
+          - name: chain
+            type: string
+            intents: ["*"]
+            description: "Chain name: ton, ethereum, base, arbitrum, optimism, polygon, bsc or avalanche."
+        optional:
+          - name: token
+            type: string
+            intents: ["*"]
+            description: "Token symbol or contract address. Leave empty for the native coin."
+
+semantics:
+  supported_intents:
+    - WALLET_BALANCE_CHECK_GENERAL
+  signal_mapping:
+    label_field: balance
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [address, chain]
+  properties:
+    address:
+      type: string
+      description: "Wallet address, or an ENS name on ethereum."
+    chain:
+      type: string
+      description: "Chain name: ton, ethereum, base, arbitrum, optimism, polygon, bsc or avalanche."
+    token:
+      type: string
+      description: "Token symbol or contract address. Leave empty for the native coin."
+
+output_schema:
+  type: object
+  required: [balance, answer]
+  properties:
+    address: { type: string }
+    balance: { type: number }
+    balance_exact: { type: string }
+    token_symbol: { type: [string, "null"] }
+    token_address: { type: string }
+    chain: { type: string }
+    block: { type: number }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  WALLET_BALANCE_CHECK_GENERAL:
+    endpoint: /balance
+    input:
+      address: { from: address }
+      chain: { from: chain }
+      token: { from: token }
+    output:
+      address: { path: address }
+      chain: { path: chain }
+      balance: { path: balance }
+      token_symbol: { path: token_symbol }
+      as_of: { path: as_of }

@@ -1,0 +1,86 @@
+version: "1"
+kind: miner
+slug: false-green-currency
+protocol: generic
+name: "False Green: Currency"
+description: "Converts an amount between 30 currencies at the middle rate, with the time of the rate. Compares the Chainlink feeds with the daily rate of the European Central Bank and says when they differ. Not a rate that a bank gives you."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /fx
+    external_path: /fx
+    method: GET
+    description: "The amount in the other currency at the middle rate, the time of the rate, and the European Central Bank rate of the last working day next to it."
+    intents: [CURRENCY_EXCHANGE_CONVERT]
+    params:
+      query:
+        required:
+          - name: from_currency
+            type: string
+            intents: ["*"]
+            description: "The code of the currency that you have, for example USD."
+          - name: to_currency
+            type: string
+            intents: ["*"]
+            description: "The code of the currency that you want, for example EUR."
+        optional:
+          - name: amount
+            type: number
+            intents: ["*"]
+            description: "The amount to convert. The default is 1."
+
+semantics:
+  supported_intents:
+    - CURRENCY_EXCHANGE_CONVERT
+  signal_mapping:
+    label_field: converted_amount
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [from_currency, to_currency]
+  properties:
+    from_currency:
+      type: string
+      description: "The code of the currency that you have, for example USD."
+    to_currency:
+      type: string
+      description: "The code of the currency that you want, for example EUR."
+    amount:
+      type: number
+      description: "The amount to convert. The default is 1."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    from_currency: { type: [string, "null"] }
+    to_currency: { type: [string, "null"] }
+    amount: { type: [number, "null"] }
+    status: { type: string }
+    converted_amount: { type: [number, "null"] }
+    rate: { type: [number, "null"] }
+    rate_at: { type: [string, "null"] }
+    feed_amount: { type: [number, "null"] }
+    ecb_amount: { type: [number, "null"] }
+    ecb_date: { type: [string, "null"] }
+    difference_percent: { type: [number, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  CURRENCY_EXCHANGE_CONVERT:
+    endpoint: /fx
+    input:
+      from_currency: { from: from_currency }
+      to_currency: { from: to_currency }
+      amount: { from: amount }
+    output:
+      converted_amount: { path: converted_amount }

@@ -1,0 +1,95 @@
+version: "1"
+kind: miner
+slug: ton-swap-route
+protocol: generic
+name: TON Swap Route
+description: "Best route for a stated trade size. On TON it compares STON.fi with DeDust read from its contracts. On five EVM chains it compares Uniswap, PancakeSwap, SushiSwap, Curve and Aerodrome pools on chain, splits the order when that pays more, and counts gas."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://ton-direct-miners.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 2
+
+endpoints:
+  - path: /route
+    external_path: /route
+    method: GET
+    description: "Best route to swap a stated size of one token into another, or how to split it between two, with the expected output, price impact, gas and the next best routes."
+    intents: [OPTIMAL_EXECUTION_ROUTE_GENERAL]
+    params:
+      query:
+        required:
+          - name: from
+            type: string
+            intents: ["*"]
+            description: "Token to sell: a symbol such as GRAM, USDC or ETH, or a contract address."
+          - name: to
+            type: string
+            intents: ["*"]
+            description: "Token to buy: a symbol or a contract address."
+          - name: amount
+            type: string
+            intents: ["*"]
+            description: "Trade size in units of the token to sell, such as 250000 or 800k."
+        optional:
+          - name: chain
+            type: string
+            intents: ["*"]
+            description: "ton, ethereum, base, arbitrum, optimism or polygon."
+
+semantics:
+  supported_intents:
+    - OPTIMAL_EXECUTION_ROUTE_GENERAL
+  signal_mapping:
+    label_field: route
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [from, to, amount]
+  properties:
+    from:
+      type: string
+      description: "Token to sell: a symbol such as GRAM, USDC or ETH, or a contract address."
+    to:
+      type: string
+      description: "Token to buy: a symbol or a contract address."
+    amount:
+      type: string
+      description: "Trade size in units of the token to sell, such as 250000 or 800k."
+    chain:
+      type: string
+      description: "ton, ethereum, base, arbitrum, optimism or polygon."
+
+output_schema:
+  type: object
+  required: [route, answer]
+  properties:
+    route: { type: string }
+    amount_out: { type: string }
+    price_impact_percent: { type: [number, "null"] }
+    pool_fee_percent: { type: number }
+    gas_native: { type: string }
+    split: { type: boolean }
+    chain: { type: string }
+    alternatives: { type: array }
+    routes_checked: { type: number }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  OPTIMAL_EXECUTION_ROUTE_GENERAL:
+    endpoint: /route
+    input:
+      from: { from: from }
+      to: { from: to }
+      amount: { from: amount }
+      chain: { from: chain }
+    output:
+      chain: { path: chain }
+      route: { path: route }
+      amount_out: { path: amount_out }
+      as_of: { path: as_of }

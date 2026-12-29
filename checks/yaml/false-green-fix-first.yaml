@@ -1,0 +1,64 @@
+version: "1"
+kind: miner
+slug: false-green-fix-first
+protocol: generic
+name: "False Green: Fix First"
+description: "Puts a list of CVEs in the order to fix them: known attacks first (CISA KEV), then the chance of attacks (EPSS), then the CVSS score. Says when the highest score is not the first to fix. This product uses the NVD API but is not endorsed or certified by the NVD."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /triage
+    external_path: /triage
+    method: GET
+    description: "Ranks up to 12 CVEs by known exploitation, ransomware use, EPSS and CVSS, with the reason for each place. For one CVE it gives the NVD base score and how urgent it is."
+    intents: [VULNERABILITY_TRIAGE_GENERAL]
+    params:
+      query:
+        required:
+          - name: cves
+            type: string
+            intents: ["*"]
+            description: "All the CVE numbers in the question, separated by commas."
+
+semantics:
+  supported_intents:
+    - VULNERABILITY_TRIAGE_GENERAL
+  signal_mapping:
+    label_field: first
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [cves]
+  properties:
+    cves:
+      type: string
+      description: "All the CVE numbers in the question, separated by commas."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    first: { type: [string, "null"] }
+    cvss_base_score: { type: [number, "null"] }
+    scored_by: { type: [string, "null"] }
+    order: { type: array }
+    ranking: { type: array }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  VULNERABILITY_TRIAGE_GENERAL:
+    endpoint: /triage
+    input:
+      cves: { from: cve_id, how: "Every CVE number in the question, separated by commas." }
+    output:
+      cvss_base_score: { path: cvss_base_score }

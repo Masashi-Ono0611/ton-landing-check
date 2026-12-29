@@ -1,0 +1,12 @@
+{
+  "name": "ton-direct-miners",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // The bundler prefers adnl's "browser" build, which has no TCP client. Liteservers speak TCP only.
+  "alias": { "adnl": "./node_modules/adnl/dist/node.js" },
+  // Serves the registration YAML files as they are. The registry stores their SHA-256, so the bytes must not change.
+  "assets": { "directory": "./yaml" },
+  "durable_objects": { "bindings": [{ "name": "READER", "class_name": "Reader" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Reader"] }]
+}

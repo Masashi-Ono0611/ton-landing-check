@@ -1,0 +1,74 @@
+version: "1"
+kind: miner
+slug: false-green-air
+protocol: generic
+name: "False Green: Air Quality"
+description: "The US air quality index for a place, with what was measured and what was not. In North America it reads the official hourly file of AirNow. In other places it makes a marked estimate from at least 3 public sensors, and it never calls missing data clean air."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /air
+    external_path: /air
+    method: GET
+    description: "Air quality index, category, main pollutant and PM2.5 for a place now, with the source and the number of sensors."
+    intents: [AIR_QUALITY_INDEX_GENERAL]
+    params:
+      query:
+        required:
+          - name: location
+            type: string
+            intents: ["*"]
+            description: "The place, with the country or US state if the name is common, for example Austin, Texas. Or latitude, longitude."
+
+semantics:
+  supported_intents:
+    - AIR_QUALITY_INDEX_GENERAL
+  signal_mapping:
+    label_field: category
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [location]
+  properties:
+    location:
+      type: string
+      description: "The place, with the country or US state if the name is common, for example Austin, Texas. Or latitude, longitude."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    location: { type: string }
+    aqi: { type: [number, "null"] }
+    category: { type: [string, "null"] }
+    main_pollutant: { type: [string, "null"] }
+    pm25_ug_m3: { type: [number, "null"] }
+    pm10_ug_m3: { type: [number, "null"] }
+    stations: { type: [number, "null"] }
+    source: { type: [string, "null"] }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  AIR_QUALITY_INDEX_GENERAL:
+    endpoint: /air
+    input:
+      location: { from: location }
+    output:
+      location: { path: location }
+      aqi: { path: aqi }
+      category: { path: category }
+      main_pollutant: { path: main_pollutant }
+      pm25_ug_m3: { path: pm25_ug_m3 }
+      pm10_ug_m3: { path: pm10_ug_m3 }
+      status: { path: status }
+      source: { path: source }
+      answer: { path: answer }

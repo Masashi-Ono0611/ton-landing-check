@@ -1,0 +1,161 @@
+# False Green
+
+**A green light is a claim. These miners check what is behind it.**
+
+An agent sees "200 OK", "SPF: present", "no match" or "valid IBAN" and goes on. Each of these can be true and still mislead. This service gives the green light only for what was tested, and says what was not.
+
+It comes from our [TON miners](../miners/README.md). There, a red light ("aborted") often stands on a payment that arrived. Here it is the other way round.
+
+| Endpoint | Intent | The green light | What we check |
+|---|---|---|---|
+| `/health` | `API_HEALTH_CHECK_GENERAL` | "It returned 200" | Is there an error, broken JSON, a sign-in page or nothing at all inside the 200? |
+| `/mail` | `EMAIL_SECURITY_GENERAL` | "It has SPF and DMARC" | Does the policy stop forged mail, or only watch? Does SPF break after 10 lookups? |
+| `/sanctions` | `SANCTIONS_SCREENING_MATCH_GENERAL` | "No match" or "match" | How old are the lists? Is it the same name, or the same person? |
+| `/payment` | `PAYMENT_METHOD_VERIFY_GENERAL` | "The number is valid" | A check digit finds typing errors. It does not find an account |
+| `/reserves` | `ASSET_RESERVE_ATTESTATION_GENERAL` | "The reserves are attested" | On which day, by whom, and against the supply on how many chains? |
+| `/cve` | `CVE_LOOKUP_CVSS` | "It is only a 7.5" | Whose score is it, which version, and do attackers already use the hole? |
+| `/triage` | `VULNERABILITY_TRIAGE_GENERAL` | "Fix the highest score first" | Known attacks come first, then the chance of attacks, then the score |
+| `/price` | `CRYPTO_PRICE_USD` | "BTC is at this price" | When was the price written, and is it late? |
+| `/fx` | `CURRENCY_EXCHANGE_CONVERT` | "100 dollars is this many euros" | Of what time is the rate, and does a second source agree? |
+| `/macro` | `MACRO_ECONOMIC_INDICATOR_GENERAL` | "The latest rate is this" | Which year is "latest", and is it a count or an estimate? |
+| `/forecast` | `WEATHER_FORECAST_GENERAL` | "It will be 18 degrees" | Does a second forecast agree, and which place of that name is it? |
+| `/storm` | `STORM_ALERT_GENERAL` | "No storm alert" | Did we read the official alerts at all? |
+| `/recorded` | `WEATHER_FORECAST_VERIFY_GENERAL` | "That day had 13 degrees" | Who measured it, how far away, and on how many reports? |
+| `/air` | `AIR_QUALITY_INDEX_GENERAL` | "The air is good" | Was it measured here and now, or is there only no data? |
+| `/travel` | `TRAVEL_DISRUPTION_GENERAL` | "LAX is closed" | Closed to airlines, or only to some private aircraft? |
+| `/registry` | `CORPORATE_REGISTRY_LOOKUP_GENERAL` | "The company is active" | When did somebody last check that record? |
+| `/vendor` | `VENDOR_VERIFY_GENERAL` | "The VAT number is valid" | Whose number is it? |
+| `/papers` | `ACADEMIC_SEARCH_GENERAL` | "There is a paper on it" | Was the paper retracted? |
+| `/packages` | `SECURITY_REVIEW_GENERAL` | "0 known flaws" | Does this version exist at all? |
+| `/patch` | `CODE_PATCH_VERIFY_GENERAL` | "No check failed" | Did any check run? |
+| `/sla` | `SLA_COMPLIANCE_GENERAL` | "99.9% uptime" | Who counted, and what does a partial outage weigh? |
+| `/power` | `GRID_POWER_PRICE_GENERAL` | "Power costs this much" | Is it this place, this hour and this market? |
+| `/rates` | `LOAN_INTEREST_RATE_QUOTE_GENERAL` | "The rate is 4.22%" | Which rate, of which day, and can you get it? |
+
+## Try it
+
+```bash
+curl "https://false-green.ton-direct-miners.workers.dev/health?url=https://api.github.com"
+curl "https://false-green.ton-direct-miners.workers.dev/mail?domain=gmail.com"
+curl "https://false-green.ton-direct-miners.workers.dev/sanctions?name=Lazarus%20Group"
+curl "https://false-green.ton-direct-miners.workers.dev/payment?number=4242424242424242"
+curl "https://false-green.ton-direct-miners.workers.dev/reserves?asset=cbBTC"
+curl "https://false-green.ton-direct-miners.workers.dev/triage?cves=CVE-2014-0160,CVE-2024-3094"
+curl "https://false-green.ton-direct-miners.workers.dev/price?symbol=BTC"
+curl "https://false-green.ton-direct-miners.workers.dev/fx?from_currency=USD&to_currency=EUR&amount=100"
+curl "https://false-green.ton-direct-miners.workers.dev/macro?indicator=unemployment%20rate&country=Japan"
+curl "https://false-green.ton-direct-miners.workers.dev/forecast?location=Austin,%20Texas&window_hours=48"
+curl "https://false-green.ton-direct-miners.workers.dev/storm?location=Manila"
+curl "https://false-green.ton-direct-miners.workers.dev/recorded?location=London&date=2026-12-26"
+curl "https://false-green.ton-direct-miners.workers.dev/air?location=Los%20Angeles"
+curl "https://false-green.ton-direct-miners.workers.dev/travel?route_or_flight=JFK%20to%20LAX"
+curl "https://false-green.ton-direct-miners.workers.dev/registry?company=Wirecard%20AG&jurisdiction=Germany"
+curl "https://false-green.ton-direct-miners.workers.dev/vendor?vendor=Acme%20Trading&vat_number=IE6388047V"
+curl "https://false-green.ton-direct-miners.workers.dev/papers?query=10.1016/S0140-6736(20)31180-6"
+curl "https://false-green.ton-direct-miners.workers.dev/packages?target=npm%20lodash%2099.9.9"
+curl "https://false-green.ton-direct-miners.workers.dev/patch?patch=cli/cli@trunk"
+curl "https://false-green.ton-direct-miners.workers.dev/sla?service=GitHub%20Pull%20Requests&period=last%2090%20days"
+curl "https://false-green.ton-direct-miners.workers.dev/power?node_or_zone=TH_NP15_GEN-APND&interval_start=2026-12-28T17:00:00Z"
+curl "https://false-green.ton-direct-miners.workers.dev/rates?rate=3-month%20term%20SOFR"
+```
+
+## Details worth knowing
+
+- **DKIM keys cannot be listed.** Most checkers try some common names and then say "no DKIM". The DNS itself gives a better hint: if `_domainkey` does not exist, there are no keys. If it exists but is empty, there are keys that we did not find. We report these two cases differently.
+- **SPF can break while it looks fine.** Every `include` costs lookups, also inside other includes. We follow them and count.
+- **One name, many spellings.** Our first version said that Hezbollah is on no OFAC list. The list writes "HIZBALLAH". Names are now also compared by their consonants. In our own small test, 60 ordinary names gave no false alarm and 30 listed names in their usual spelling were all found. With one vowel changed at random, 238 of 300 listed names were still found.
+- **A short file must not turn into "not listed".** One download of the EU file ended after 6,343 of 8,009 entries, and no error was shown. The list builder now reads the file twice and stops when an entry from the last version is missing.
+- **An old list never says "clear".** If the sanctions files were read more than 7 days ago, a miss becomes "undetermined".
+- **A locked door is not a broken one.** For 401, 403 and 429 the answer is "up, but not judged".
+- **The highest score is not always first.** The xz backdoor (CVE-2024-3094) has a score of 10.0 and is not on the CISA list of exploited holes. Heartbleed has 7.5 and is on it. So `/triage` puts Heartbleed first and says why.
+- **"Reserves are 14 times the supply" is a mistake, not good news.** One feed counts the bitcoin behind a token on many chains. Compared with the supply on Ethereum alone, FBTC looks covered 14 times. For cbBTC we add up four chains and get 99.96%. Where we read only a part of the supply, we do not say "backed".
+- **A price has an age.** Each Chainlink feed must be written again after a set time. When it is more than 5 minutes late, `/price` gives no current price, only the last one with its time.
+- **WBTC is not BTC.** `/price` does not guess from a similar name, and it does not look up a contract address. Toncoin (TON) is now called GRAM, and both names give the same coin.
+- **"Latest" can be a year old.** `/macro` always names the year. When a year has no value, it names the nearest one that has, but does not put it in the answer field.
+- **A question is read in full, or not answered.** `/price`, `/fx` and `/macro` accept a whole sentence. If one word, number or sign in it is not understood, they refuse. "Baby Doge" is then not Dogecoin, and Tokyo is not Japan.
+- **Two sources that differ give no single amount.** When the Chainlink feeds and the European Central Bank are more than 1.5% apart, `/fx` shows both and leaves the answer field empty.
+- **99.9% can be 99.83%.** On 29 December 2026 the status page of GitHub showed 99.9% for pull requests over 90 days, which is its target. The page counts a partial outage for 30% of its time. Counted in full, the same outages give 99.83%, which misses the target. We checked the 30% against the published numbers of all 11 parts. "Degraded performance" counts for nothing at all: OpenAI showed 99.98% for conversations over 30 days with about 44 hours of it.
+- **An airport can be "closed" and full of passengers.** On 29 December 2026 the FAA page listed Los Angeles, Las Vegas and San Diego under "closures". The notices were only for private aircraft that come without a schedule. `/travel` reads the notice and says so.
+- **"Florida" is also a town in Cuba.** Our own `/storm` once gave the weather of that town. A US state or a country now gives its largest city, and the answer says that it is only that.
+- **BMW AG is not in the company register.** Its legal name is Bayerische Motoren Werke. `/registry` follows the well-known name through Wikidata, only when exactly one item has that name, and says that it did.
+- **Wirecard is "active".** The company went bankrupt in 2020. The global register still lists it as active, because nobody renewed the record. `/registry` shows when the check was due.
+- **A package that does not exist has 0 known flaws.** Ask a flaw database about lodash 99.9.9 and it finds nothing. `/packages` first asks if the version was ever released. For a real version with 0 known flaws it still does not say "secure".
+- **A valid VAT number can belong to somebody else.** A false invoice can carry the real number of a real company. `/vendor` compares the names. Germany does not show the name, so there we say "valid, owner not confirmed".
+- **Term SOFR is not SOFR**, and LIBOR has ended. `/rates` does not give a similar rate in place of the one that was asked for.
+- **"DD" is also called Germany.** Our country list first took the old code of East Germany, and every German company was "not found". A test of 16 real companies showed it before release.
+- **We do not repeat a card number**, and we do not write it to our own error log.
+
+## Limits
+
+- `/health` sees one moment from one place. It is not an uptime figure. It does not log in anywhere.
+- `/mail` does not verify the DKIM signature of a message. It reads a pasted "dmarc=pass" as a claim, because the sender can write that line too.
+- `/sanctions` did not pass the network's validation in three tries (2 of 5 right in the last one). The network does not publish why. We keep it running, but we do not count it.
+- `/sanctions` covers OFAC, UN, UK and EU. The EU list holds asset freezes only, not the limits on trade or loans. A name in another script is found only if a list writes it that way too. It is not legal advice.
+- `/payment` cannot confirm the issuer. The bank, country and type of a card come from a public list of 374,788 BINs that volunteers keep. It is from February 2025, and it has mistakes. A BIN that starts with 65 can be Discover, RuPay or Elo, so without a line in the list we do not name the network.
+- `/reserves` compares a count of reserves from some hours ago with the supply of now. It sees no debts, and it does not check who holds the keys. For USDC, USDT, EURC, PYUSD, RLUSD, USD1, USDG, USDP, PAXG and XAUT it gives the figures of the last signed report that we read, copied by hand from the PDF. A newer report is not picked up on its own.
+- `/cve` and `/triage` do not know your systems. NVD allows five questions in 30 seconds without a key. When it does not answer, we say so. This product uses the NVD API but is not endorsed or certified by the NVD.
+- `/price` and `/fx` give a middle price, not one that you can trade at. The feeds for currencies stand still while the markets are closed. Without a feed for both sides, `/fx` uses the daily rate of the European Central Bank. The bank gives it for information only, not for transactions.
+- `/macro` has yearly totals for whole countries. It has no monthly figures and no parts of the total, such as youth unemployment.
+- `/forecast` compares two forecasts in the United States only. Elsewhere it has one, and no chance of rain, because the source gives none there.
+- `/sla` also takes the numbers of a question: outage time, failed and total requests, or a measured uptime, with a target. This is only arithmetic, and the answer says so. A result such as 99.9496% stays below a target of 99.95%, also when a report rounds it up.
+- `/storm` reads official alerts in the United States only. Its grade uses our own fixed limits. It is not a warning service.
+- `/recorded` has an airport within 80 km, not the city centre: of the six nearest ones, the closest with reports for at least 18 hours of that day. The answer names it and its distance. Outside the United States airports give no amount of rain. There, and where no airport is near, it gives an estimate of a NASA model and marks it as one.
+- `/air` has the official index for North America only. Elsewhere it needs 3 public sensors within 25 km. In our test Tokyo, Delhi and Beijing had too few, so it gave no value there.
+- `/travel` reads the US aviation authority only. It cannot see a single flight.
+- `/registry` knows only companies with an LEI. Most small companies have none. `/vendor` knows the EU and Northern Ireland only.
+- `/papers` compares words in titles, in Crossref and in arXiv. It does not read the papers. A retraction can reach Crossref late.
+- `/packages` reads lists of known flaws. It does not read code, contracts or web sites.
+- `/patch` reads public repositories on GitHub. It counts the results of CI and does not run the code.
+- **A cloud region can be down for months, and the average hides it.** The history of AWS lists EC2 in `me-central-1` (UAE) and `me-south-1` (Bahrain) with an event from March 2026 that had no end on 29 December 2026. A question about "AWS" without a region gets the answer for `us-east-1`, and the answer names the other two.
+- `/sla` knows only the outages that a company publishes. A contract counts the failed requests of one customer. AWS and Google list incidents by region and do not give an uptime. Slack, Azure and many smaller services have no record that we can read, and get no number.
+- `/power` has day-ahead prices for California, New York and some European zones, and no real-time prices. We found no licence text for the prices of the two US grids, only that they are public.
+- `/rates` has the newest value only. It has no mortgage rates: the terms of Freddie Mac do not let a program collect them.
+- Cost so far: 0. It runs on the free plan of Cloudflare Workers.
+
+## Sources
+
+| Source | Used for |
+|---|---|
+| [OFAC Sanctions List Service](https://sanctionslist.ofac.treas.gov/), US government | SDN and non-SDN lists |
+| [UN Security Council Consolidated List](https://main.un.org/securitycouncil/en/content/un-sc-consolidated-list) | UN list |
+| [UK Sanctions List](https://www.gov.uk/government/publications/the-uk-sanctions-list), Open Government Licence v3.0 | UK list |
+| [EU consolidated list](https://data.europa.eu/data/datasets/consolidated-list-of-persons-groups-and-entities-subject-to-eu-financial-sanctions), European Commission | EU list |
+| [MET Norway](https://api.met.no/), CC BY 4.0 | Forecasts |
+| [US National Weather Service](https://www.weather.gov/documentation/services-web-api) | Forecasts and alerts in the United States |
+| [Aviation Weather Center](https://aviationweather.gov/), US government, and the [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/) | Weather stations and their past reports |
+| [GeoNames](https://www.geonames.org/), CC BY 4.0. We kept only some columns | Places |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) through Nominatim, © OpenStreetMap contributors, ODbL | Places that are not in GeoNames' list of cities |
+| [NASA POWER](https://power.larc.nasa.gov/) | Estimates of temperature and rain for past days |
+| [AirNow](https://www.airnow.gov/), US EPA and partner agencies. Preliminary data | Air quality in North America |
+| [Sensor.Community](https://sensor.community/), ODbL | Air quality in other places |
+| [FAA National Airspace System status](https://nasstatus.faa.gov/) | Airport delays |
+| [Wikidata](https://www.wikidata.org/), CC0 | Well-known names of companies |
+| [GLEIF](https://www.gleif.org/), CC0 | Company records |
+| [VIES](https://ec.europa.eu/taxation_customs/vies/), European Commission | VAT numbers |
+| [Crossref](https://www.crossref.org/), with the Retraction Watch data | Papers and retractions |
+| [DataCite](https://datacite.org/), CC0 | Preprints of arXiv |
+| [OSV](https://osv.dev/) and [deps.dev](https://deps.dev/), CC BY 4.0 | Known flaws and released versions |
+| [California ISO](https://oasis.caiso.com/), [New York ISO](https://www.nyiso.com/), and SMARD.de of the Bundesnetzagentur, directly or through [Energy-Charts](https://www.energy-charts.info/), CC BY 4.0 | Power prices |
+| [New York Fed](https://www.newyorkfed.org/markets/reference-rates), [ECB](https://data.ecb.europa.eu/), [Bank of England](https://www.bankofengland.co.uk/boeapps/database/) (Open Government Licence v3.0) | Interest rates |
+| Public status pages of each company, [Google Cloud](https://status.cloud.google.com/summary) and [AWS Health](https://health.aws.amazon.com/health/status). Targets from the SLA page of each company | Outages and SLA targets |
+| [BIN list of venelinkochev](https://github.com/venelinkochev/bin-list-data) (CC BY 4.0; we use 5 of its 10 columns) | Bank, country and type of a card BIN |
+| [GitHub API](https://docs.github.com/en/rest) | Results of CI |
+| Cloudflare and Google public DNS | Mail records |
+| Chainlink proof-of-reserve feeds and the token contracts, from public nodes | Reserves and supply |
+| Chainlink price feeds on BNB Chain, Arbitrum, Ethereum and Base, from public nodes. Addresses from the [Chainlink directory](https://data.chain.link/) | Prices of coins and currencies |
+| [ECB euro reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html), European Central Bank, free of charge there | Currencies |
+| [World Bank](https://data.worldbank.org/), World Development Indicators, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Unemployment, inflation and GDP growth |
+| [CVE Program](https://www.cve.org/), © The MITRE Corporation, under the [CVE terms of use](https://www.cve.org/Legal/TermsOfUse) | CVE records |
+| [NVD](https://nvd.nist.gov/), US government | CVSS scores |
+| [CISA list of exploited vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog), CC0 | Known attacks |
+| [EPSS](https://www.first.org/epss/), FIRST | The chance of attacks |
+
+## Run it
+
+```bash
+npm install
+npm run lists      # reads the lists again and writes yaml/lists.json
+node scripts/bins.ts   # card number ranges, needed once in a new copy
+npm test
+npx wrangler dev --port 8792
+```
