@@ -67,9 +67,9 @@ function read(steps: Step[], from: number, to: number) {
 // MET Norway asks its users to keep a forecast for some time and not to read it again at once.
 const global = (p: Place, open: Open = new Map()) => cached(open, `met ${p.lat.toFixed(2)} ${p.lon.toFixed(2)}`, 900, () => fresh(p));
 async function fresh(p: Place) {
-  const r = await grabJson<{ properties: { meta: { updated_at: string }; timeseries: Step[] } }>(`https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=${p.lat.toFixed(2)}&lon=${p.lon.toFixed(2)}`);
+  const r = await grabJson<{ geometry?: { coordinates?: number[] }; properties: { meta: { updated_at: string }; timeseries: Step[] } }>(`https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=${p.lat.toFixed(2)}&lon=${p.lon.toFixed(2)}`);
   if (!r?.properties?.timeseries?.length) throw new UpstreamError('MET Norway: no forecast');
-  return r.properties;
+  return { ...r.properties, height: r.geometry?.coordinates?.[2] ?? null };
 }
 /** The local forecast grid of the US service, or null where it has none. */
 async function american(p: Place): Promise<Grid | null> {
@@ -224,7 +224,7 @@ type Station = { id: string; icaoId: string | null; faaId: string | null; site: 
 type Daily = { data: { max_tmpf: number | null; min_tmpf: number | null; precip: number | null; precip_est?: boolean; max_gust: number | null; tmpf_est: boolean; name: string }[] };
 type Reports = { data: { utc_valid: string; wxcodes: string | null }[] };
 const PROVINCES = new Set(['AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT']);
-const away = (p: Place, s: Station) => { const r = Math.PI / 180, x = (s.lon - p.lon) * r * Math.cos((s.lat + p.lat) / 2 * r), y = (s.lat - p.lat) * r; return Math.hypot(x, y) * 6371; };
+const away = (p: Place, s: { lat: number; lon: number }) => { const r = Math.PI / 180, x = (s.lon - p.lon) * r * Math.cos((s.lat + p.lat) / 2 * r), y = (s.lat - p.lat) * r; return Math.hypot(x, y) * 6371; };
 const celsius = (f: number) => round((f - 32) / 1.8);
 
 type Power = { properties?: { parameter?: Record<string, Record<string, number>> } };
@@ -290,4 +290,36 @@ export async function recorded(q: { location: string; date: string }, cities: Ci
   };
   if (failed) throw new UpstreamError('the archive of weather reports did not answer');
   return { ...base, status: 'no_station', temp_max_c: null, temp_min_c: null, precipitation_mm: null, condition: null, answer: `We asked ${near.length} airport${near.length === 1 ? '' : 's'} within 80 km of ${p.name}, and none has a full day of weather reports for ${date}.${m === undefined ? ' The estimates of NASA could not be read at the moment, so ask again later.' : ' NASA has no estimate for this day either, so there is no record to give.'}` };
+}
+
+type Metar = { icaoId: string; obsTime: number; temp: number | null; lat: number; lon: number; elev: number | null; name: string };
+const MINUTE = 60_000;
+/** The air temperature now: a thermometer near the place when there is a fresh one that stands at about the same height, else the forecast model for this hour. */
+export async function temperature(q: { location: string }, cities: Cities, now = Date.now(), open: Open = new Map()): Promise<Answer> {
+  const p = await locate(q.location, cities, open);
+  const wide = 0.5 / Math.max(0.2, Math.cos(p.lat * Math.PI / 180));
+  const [found, met] = await Promise.all([
+    cached(open, `metar ${p.lat.toFixed(1)} ${p.lon.toFixed(1)}`, 300, async () => (await grabJson<Metar[]>(`https://aviationweather.gov/api/data/metar?bbox=${round(p.lat - 0.5, 2)},${round(p.lon - wide, 2)},${round(p.lat + 0.5, 2)},${round(p.lon + wide, 2)}&format=json`, {}, 12, 2, 400, true)) ?? []).catch(() => null),
+    global(p, open).catch(() => null),
+  ]);
+  if (!found && !met) throw new UpstreamError('no source for the temperature answered');
+  // The model gives full hours. Between two of them the value is on the line from one to the other.
+  const i = met ? met.timeseries.findIndex((s) => Date.parse(s.time) > now) : -1, b = met?.timeseries[i], a = met?.timeseries[i - 1] ?? b;
+  const part = a && b && a !== b ? (now - Date.parse(a.time)) / (Date.parse(b.time) - Date.parse(a.time)) : 0;
+  const model = a && b && Date.parse(b.time) - Date.parse(a.time) <= HOUR && Date.parse(b.time) - now <= HOUR ? round(a.data.instant.details.air_temperature * (1 - part) + b.data.instant.details.air_temperature * part) : null;
+  const near = (found ?? []).filter((s) => typeof s.temp === 'number' && Math.abs(s.temp) < 65).map((s) => ({ s, km: away(p, s), age: Math.round((now - s.obsTime * 1000) / MINUTE) }))
+    .filter((x) => x.km <= 45 && x.age >= -10 && x.age <= 95).sort((x, y) => x.km - y.km);
+  // On a mountain or in a valley, a thermometer far above or below measures other air.
+  const level = near.filter((x) => met?.height == null || x.s.elev === null || Math.abs(x.s.elev - met.height) <= 200), best = level[0];
+  const base = { location: p.name, as_of: new Date(now).toISOString() }, f = (c: number) => round(c * 9 / 5 + 32);
+  const source = `Airport weather reports (METAR) from the US Aviation Weather Center, and ${MET} (CC BY 4.0)`;
+  if (!best) {
+    if (model === null) return { ...base, status: 'not_known', temperature_c: null, temperature_f: null, answer: `The temperature in ${p.name} is not known at the moment: no fresh report of a thermometer nearby, and no value of a weather model for this hour.` };
+    return { ...base, status: 'model_only', temperature_c: model, temperature_f: f(model), measured: false, model_c: model, source: `${MET} (CC BY 4.0)`, answer: `It is about ${model}°C (${f(model)}°F) in ${p.name} now. This is the value of the weather model of ${MET} for this hour, not a measurement: ${!found ? 'the airport reports did not answer' : near.length ? `the nearest thermometer (${clean(near[0].s.name)}) stands ${Math.round(Math.abs(near[0].s.elev! - met!.height!))} m ${near[0].s.elev! > met!.height! ? 'higher' : 'lower'}` : 'no airport within 45 km has a fresh report'}.${which(p)}` };
+  }
+  const c = round(best.s.temp!), age = Math.max(0, best.age), gap = model === null ? null : round(Math.abs(c - model)), apart = gap !== null && gap > 3;
+  return {
+    ...base, status: apart ? 'sources_differ' : 'measured', temperature_c: c, temperature_f: f(c), measured: true, observed_at: new Date(best.s.obsTime * 1000).toISOString(), age_minutes: age, station: `${best.s.icaoId} ${clean(best.s.name)}`, station_distance_km: round(best.km), model_c: model, difference_c: gap, source: model === null ? source.split(', and')[0] : source,
+    answer: `It is ${c}°C (${f(c)}°F) in ${p.name}, measured ${age} minutes ago at ${clean(best.s.name)}, ${round(best.km)} km from the centre.${model === null ? '' : apart ? ` The weather model of ${MET} says ${model}°C for the centre now, which is ${gap}°C away, so the city itself can differ from the airport.` : ` The weather model of ${MET} says ${model}°C for the centre now${gap! <= 1.5 ? ', so the two agree' : `, which is ${gap}°C away`}.`}${which(p)}`,
+  };
 }

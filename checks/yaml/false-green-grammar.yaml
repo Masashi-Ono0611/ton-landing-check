@@ -1,0 +1,69 @@
+version: "1"
+kind: miner
+slug: false-green-grammar
+protocol: generic
+name: "False Green: Grammar and Spelling"
+description: "Finds errors of spelling, grammar and punctuation with their exact position. The corrected text has only the listed changes and nothing else."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /grammar
+    external_path: /grammar
+    method: GET
+    description: "Spelling and grammar check of a text: each error with its position, the correction and the reason, and the corrected text."
+    intents: [GRAMMAR_SPELL_CHECK_GENERAL]
+    params:
+      query:
+        required:
+          - name: text
+            type: string
+            intents: ["*"]
+            description: "The complete text to check, word for word, with its errors. Do not correct it."
+
+semantics:
+  supported_intents:
+    - GRAMMAR_SPELL_CHECK_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [text]
+  properties:
+    text:
+      type: string
+      description: "The complete text to check, word for word, with its errors. Do not correct it."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    error_count: { type: [number, "null"] }
+    errors: { type: [array, "null"] }
+    corrected_text: { type: [string, "null"] }
+    language: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  GRAMMAR_SPELL_CHECK_GENERAL:
+    endpoint: /grammar
+    input:
+      text: { from: text }
+    output:
+      status: { path: status }
+      error_count: { path: error_count }
+      errors: { path: errors }
+      corrected_text: { path: corrected_text }
+      language: { path: language }
+      source: { path: source }
+      answer: { path: answer }

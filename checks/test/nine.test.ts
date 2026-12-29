@@ -547,14 +547,16 @@ describe('power', () => {
     web([['oasis', zip('INTERVALSTARTTIME_GMT,LMP_TYPE,MW\n2026-12-28T17:00:00-00:00,LMP,\n')]]);
     await expect(power({ node_or_zone: 'SP15', interval_start: '2026-12-28T17:00:00Z' }, new Map(), NOW)).rejects.toThrow(/empty/);
   });
-  it('takes the German price from SMARD when Energy-Charts does not answer, and only the German one', async () => {
+  it('takes the price from SMARD when Energy-Charts does not answer, each country from its own series', async () => {
     const day = Date.parse('2026-12-27T23:00:00Z'), week = day;
     web([['energy-charts', 500], ['index_quarterhour', { timestamps: [week + 7 * 86400_000, week, week - 7 * 86400_000] }], [`quarterhour_${week}`, { series: Array.from({ length: 192 }, (_, i) => [day + i * 900_000, i < 100 ? i : null]) }]]);
     expect(await power({ node_or_zone: 'DE-LU', interval_start: '2026-12-28T17:00:00Z' }, new Map(), NOW)).toMatchObject({ status: 'published', price_per_mwh: 72, hour_average_per_mwh: 73.5, interval_minutes: 15, currency: 'EUR' });
     web([['energy-charts', 404], ['index_quarterhour', { timestamps: [week] }], [`quarterhour_${week}`, { series: [[Date.parse('2026-12-28T17:00:00Z'), 5]] }]]);
     expect((await power({ node_or_zone: 'DE-LU', interval_start: '2026-12-28T17:00:00Z' }, new Map(), NOW)).price_per_mwh).toBe(5);
+    web([['energy-charts', 500], ['256/DE/index_quarterhour', { timestamps: [week] }], [`256_DE_quarterhour_${week}`, { series: [[Date.parse('2026-12-28T17:00:00Z'), 61]] }]]);
+    expect(await power({ node_or_zone: 'NL', interval_start: '2026-12-28T17:00:00Z' }, new Map(), NOW)).toMatchObject({ price_per_mwh: 61, source: expect.stringContaining('SMARD') });
     web([['energy-charts', 500]]);
-    await expect(power({ node_or_zone: 'NL', interval_start: '2026-12-28T17:00:00Z' }, new Map(), NOW)).rejects.toThrow(/energy-charts/);
+    await expect(power({ node_or_zone: 'SE4', interval_start: '2026-12-28T17:00:00Z' }, new Map(), NOW)).rejects.toThrow(/energy-charts/);
   });
   it('gives Great Britain its own index, and no price when nothing was traded', async () => {
     const row = (startTime: string, price: number, volume: number, dataProvider = 'APXMIDP') => ({ startTime, dataProvider, price, volume });

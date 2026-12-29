@@ -38,6 +38,10 @@ It comes from our [TON miners](../miners/README.md). There, a red light ("aborte
 | `/tx-risk` | `TRANSACTION_RISK_GENERAL` | "Low risk" | Does this transaction exist, and what does it allow? |
 | `/order` | `PURCHASE_ORDER_VERIFY_GENERAL` | "The order is approved" | Do its own lines add up, and did the goods arrive? |
 | `/ledger` | `INVOICE_LEDGER_RECONCILE_GENERAL` | "The totals agree" | Do the lines agree too, or do two errors cancel out? |
+| `/temperature` | `WEATHER_CHECK_TEMPERATURE` | "It is 11°C" | Is it a thermometer or a model? How old is the reading, how far away, and at which height? |
+| `/grammar` | `GRAMMAR_SPELL_CHECK_GENERAL` | "Here is the corrected text" | Did the model change only the errors? Code makes the changes, so nothing else can move. |
+| `/extract` | `CONTENT_EXTRACTION_GENERAL` | "Total: $18" | Does this value stand in the text, and next to this label? Or is it the subtotal, or invented? |
+| `/review` | `CODE_REVIEW_GENERAL` | "Looks good to me" | Which line is meant? A finding without a real line is left out, and then the verdict is not "no problem". |
 
 ## Try it
 
@@ -136,7 +140,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 | [EU consolidated list](https://data.europa.eu/data/datasets/consolidated-list-of-persons-groups-and-entities-subject-to-eu-financial-sanctions), European Commission | EU list |
 | [MET Norway](https://api.met.no/), CC BY 4.0 | Forecasts |
 | [US National Weather Service](https://www.weather.gov/documentation/services-web-api) | Forecasts and alerts in the United States |
-| [Aviation Weather Center](https://aviationweather.gov/), US government, and the [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/) | Weather stations and their past reports |
+| [Aviation Weather Center](https://aviationweather.gov/), US government, and the [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/) | Weather stations, their reports now and in the past |
 | [GeoNames](https://www.geonames.org/), CC BY 4.0. We kept only some columns | Places |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) through Nominatim, © OpenStreetMap contributors, ODbL | Places that are not in GeoNames' list of cities |
 | [NASA POWER](https://power.larc.nasa.gov/) | Estimates of temperature and rain for past days |
@@ -152,6 +156,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 | [California ISO](https://oasis.caiso.com/), [New York ISO](https://www.nyiso.com/), and SMARD.de of the Bundesnetzagentur, directly or through [Energy-Charts](https://www.energy-charts.info/), CC BY 4.0 | Power prices |
 | [Elexon](https://www.elexon.co.uk/bsc/data/balancing-mechanism-reporting-agent/copyright-licence-bmrs-data/): contains BMRS data © Elexon Limited copyright and database right 2026 | Power prices of Great Britain |
 | [New York Fed](https://www.newyorkfed.org/markets/reference-rates), [ECB](https://data.ecb.europa.eu/), [Bank of England](https://www.bankofengland.co.uk/boeapps/database/) (Open Government Licence v3.0), [Federal Reserve H.15](https://www.federalreserve.gov/releases/h15/) | Interest rates |
+| [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/) (`gpt-oss-20b`, else `llama-4-scout`) | Reads the text for `/grammar`, `/extract` and `/review`. Code then looks up each quote. On the free allowance of the day; when it is used up, the answer is "not checked" |
 | Public status pages of each company, [Google Cloud](https://status.cloud.google.com/summary) and [AWS Health](https://health.aws.amazon.com/health/status). Targets from the SLA page of each company | Outages and SLA targets |
 | [BIN list of venelinkochev](https://github.com/venelinkochev/bin-list-data) (CC BY 4.0; we use 5 of its 10 columns) | Bank, country and type of a card BIN |
 | [GitHub API](https://docs.github.com/en/rest) | Results of CI |

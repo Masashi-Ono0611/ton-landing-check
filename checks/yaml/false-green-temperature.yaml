@@ -1,0 +1,76 @@
+version: "1"
+kind: miner
+slug: false-green-temperature
+protocol: generic
+name: "False Green: Temperature Now"
+description: "The air temperature in a city now, from a thermometer nearby. It says how old the reading is and how far away it was taken, and compares it with a weather model."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /temperature
+    external_path: /temperature
+    method: GET
+    description: "Current temperature in a named city, measured at the nearest airport, with the age and the distance of the reading."
+    intents: [WEATHER_CHECK_TEMPERATURE]
+    params:
+      query:
+        required:
+          - name: location
+            type: string
+            intents: ["*"]
+            description: "The city, with the country or US state if the name is common, for example Portland, Maine. Or latitude, longitude."
+
+semantics:
+  supported_intents:
+    - WEATHER_CHECK_TEMPERATURE
+  signal_mapping:
+    label_field: temperature_c
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [location]
+  properties:
+    location:
+      type: string
+      description: "The city, with the country or US state if the name is common, for example Portland, Maine. Or latitude, longitude."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    location: { type: string }
+    temperature_c: { type: [number, "null"] }
+    temperature_f: { type: [number, "null"] }
+    measured: { type: boolean }
+    observed_at: { type: [string, "null"] }
+    age_minutes: { type: [number, "null"] }
+    station: { type: [string, "null"] }
+    station_distance_km: { type: [number, "null"] }
+    model_c: { type: [number, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  WEATHER_CHECK_TEMPERATURE:
+    endpoint: /temperature
+    input:
+      location: { from: location }
+    output:
+      temperature_c: { path: temperature_c }
+      temperature_f: { path: temperature_f }
+      location: { path: location }
+      status: { path: status }
+      observed_at: { path: observed_at }
+      station: { path: station }
+      model_c: { path: model_c }
+      source: { path: source }
+      answer: { path: answer }
