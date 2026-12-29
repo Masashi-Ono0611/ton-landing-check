@@ -57,7 +57,7 @@ Three more miners went live later that day: crypto price, currency and yearly in
 
 Seven more went live in the afternoon: balance, storm, company, papers, power price, air quality and US airports. Each has at least three answered calls with different inputs, and five calls failed for the reasons above.
 
-Five more went live in the evening: links, contracts, transaction risk, purchase orders and ledgers. 15 of 26 calls were answered, three for each miner. For contracts the network takes only a typed question, and for purchase orders only a number and a vendor, so it refused seven of our first calls. Two calls failed on our own connection, and two typed questions found no route. The log also showed a fault of ours: we sent the risk score as 0 to 100, but the network takes a fraction and dropped the number. It is a fraction now.
+Five more went live in the evening: links, contracts, transaction risk, purchase orders and ledgers. 16 of 27 calls were answered, at least three for each miner. For contracts the network takes only a typed question, and for purchase orders only a number and a vendor, so it refused six of our first calls. It refused one more, because it takes no chain for transaction risk. Two calls failed on our own connection, and two typed questions found no route. The log also showed a fault of ours: we sent the risk score as 0 to 100, but the network takes a fraction and dropped the number. After the fix, a new call through the network came back with the score.
 
 ## Gaps that are still open
 
