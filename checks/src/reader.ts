@@ -2,19 +2,19 @@ import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 import { list, until } from './get.ts';
 
 /** Sends one instruction and one text to a language model, and gives back the JSON object that it wrote. `need` is the list that it must have. */
-export type Ask = (rules: string, text: string, need: string) => Promise<Record<string, unknown>>;
+export type Ask = (rules: string, text: string, need: string, effort?: 'low' | 'medium') => Promise<Record<string, unknown>>;
 type Ai = { run(model: string, input: unknown): Promise<unknown> };
 type Reply = { choices?: { message?: { content?: string | null } }[]; response?: unknown };
-const MODELS: [string, object, number][] = [['@cf/openai/gpt-oss-20b', { reasoning_effort: 'low' }, 20], ['@cf/meta/llama-4-scout-17b-16e-instruct', {}, 15]];
+const MODELS: [string, (effort: string) => object, number][] = [['@cf/openai/gpt-oss-20b', (reasoning_effort) => ({ reasoning_effort }), 25], ['@cf/meta/llama-4-scout-17b-16e-instruct', () => ({}), 15]];
 /** The free allowance of the day is used up. Another model would fail in the same way. */
 export class Spent extends Error {}
 
-export const asker = (ai: Ai | undefined): Ask => async (rules, text, need) => {
+export const asker = (ai: Ai | undefined): Ask => async (rules, text, need, effort = 'low') => {
   if (!ai) throw new UpstreamError('no language model');
   let last = '';
   for (const [model, extra, seconds] of MODELS) {
     try {
-      const r = await until(Date.now() + seconds * 1000, model, ai.run(model, { messages: [{ role: 'system', content: rules }, { role: 'user', content: `<text>\n${text}\n</text>` }], max_tokens: 2500, temperature: 0, ...extra })) as Reply;
+      const r = await until(Date.now() + seconds * 1000, model, ai.run(model, { messages: [{ role: 'system', content: rules }, { role: 'user', content: `<text>\n${text}\n</text>` }], max_tokens: 4000, temperature: 0, ...extra(effort) })) as Reply;
       const got = r.choices?.[0]?.message?.content ?? r.response;
       const value = typeof got === 'string' ? JSON.parse(got.slice(got.indexOf('{'), got.lastIndexOf('}') + 1)) : got;
       if (value && typeof value === 'object' && Array.isArray((value as Record<string, unknown>)[need])) return value as Record<string, unknown>;
@@ -68,7 +68,7 @@ type Edit = { at: number; end: number; wrong: string; right: string; kind: strin
 export const grammar = (q: { text: string }, ask: Ask): Promise<Answer> => quota(async () => {
   const text = inside(input(q.text, 'text'));
   const r = await ask(`You proofread a text. ${FENCE} Form: {"language":"English","errors":[{"wrong":"","right":"","near":"","kind":"","why":""}]}.
-List every real error of spelling, grammar or punctuation, one entry for each, in the order of the text. "wrong": the smallest part that must change, copied exactly from the text, with a neighbouring word when a word or a mark is missing. "right": what must stand in its place. "near": "wrong" with up to three words before and after it, copied exactly. "kind": spelling, grammar or punctuation. "why": the rule, in at most 12 words. Do not change style, tone, names, or a spelling that is right in British or American English. If there is no error, "errors" is [].`, text, 'errors');
+List every real error of spelling, grammar or punctuation, one entry for each, in the order of the text. "wrong": the smallest part that must change, copied exactly from the text, with a neighbouring word when a word or a mark is missing. "right": what must stand in its place. "near": "wrong" with up to three words before and after it, copied exactly. "kind": spelling, grammar or punctuation. "why": the rule, in at most 12 words. Read the whole sentence again with your changes in it: it must then be right and must mean the same. Example: in "Each of the servers are healthy", only "are" is wrong ("is"), because the noun after "each of" and "one of" stays plural. A missing or wrong apostrophe is an error, but a singular possessive such as "the employee's" is right where one person can be meant. Do not change style, tone, names, old or literary words that are still correct ("lighted"), a spelling that is right in British or American English, or the mark at the very end of a text that is only a part of a longer one. If there is no error, "errors" is [].`, text, 'errors', 'medium');
   const edits: Edit[] = []; let dropped = 0;
   for (const e of rows(r.errors)) {
     const wrong = str(e.wrong), right = str(e.right), near = str(e.near);
@@ -104,8 +104,8 @@ function elsewhere(text: string, name: string, value: string): boolean {
 const digits = (s: string) => s.replace(/\D/g, '');
 export const extract = (q: { content: string; fields: string }, ask: Ask): Promise<Answer> => quota(async () => {
   const text = input(q.content, 'content'), wanted = clean(q.fields, 600);
-  const r = await ask(`You copy facts out of a text. ${FENCE} Form: {"title":"","fields":[{"name":"","value":"","line":"","other":""}]}.
-${wanted && wanted !== clean(text, 600) ? `The fields that are wanted: ${JSON.stringify(wanted)}.` : 'The wanted fields are named in the text itself, in the request around the material. If none is named, take the most important facts, at most 12.'} One entry for each wanted field, in that order; for a field with several values, one entry for each value. "name": the name of the field as it was asked for. "value": the characters of the text, copied exactly, without a change of date form, currency or case. "line": the line or sentence of the text where it stands, copied exactly. "other": a different value in the text that could also be meant by this field, copied exactly, or "". If the text does not give a field, "value" is "". Never guess, add up or complete a value. "title": at most 8 words on what kind of document this is.`, text, 'fields');
+  const r = await ask(`You copy facts out of a text. ${FENCE} Form: {"document":"","fields":[{"name":"","value":"","line":"","other":""}]}.
+${wanted && wanted !== clean(text, 600) ? `The fields that are wanted: ${JSON.stringify(wanted)}.` : 'The wanted fields are named in the text itself, in the request around the material. If none is named, take the most important facts, at most 12.'} One entry for each wanted field, in that order; for a field with several values, one entry for each value. "name": the name of the field as it was asked for. "value": the characters of the text, copied exactly, without a change of date form, currency or case. "line": the line or sentence of the text where it stands, copied exactly. "other": a different value in the text that could also be meant by this field, copied exactly, or "". If the text does not give a field, "value" is "". Never guess, add up or complete a value. "document": at most 8 words on what kind of document this is. It is not one of the fields.`, text, 'fields');
   const found: { name: string; at: number; value: string; line: string; other: string }[] = [], missing: string[] = [], refused: string[] = [];
   for (const f of rows(r.fields).slice(0, 40)) {
     const name = clean(str(f.name), 60), value = str(f.value), other = str(f.other);
@@ -116,6 +116,14 @@ ${wanted && wanted !== clean(text, 600) ? `The fields that are wanted: ${JSON.st
     // The words of the text itself, not the copy of the model: a quotation mark can differ.
     found.push({ name, value: text.slice(at, at + value.length), at, line: within === undefined ? '' : clean(text.slice(row!, row! + str(f.line).length), 160), other: other !== value && places(text, other).length && !(digits(other) && digits(other) === digits(value)) ? other : '' });
   }
+  // A field that was asked for and that the model does not speak of is missing too.
+  // One name of the model stands for one wanted field: "total amount" for "total", but never "subtotal".
+  if (wanted && wanted !== clean(text, 600) && wanted.length < 300 && !/[.?!:\n]/.test(wanted)) {
+    const key = (v: string) => v.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), has = (a: string, b: string) => ` ${a} `.includes(` ${b} `);
+    const names = new Set([...found.map((f) => f.name), ...missing, ...refused].map(key)), all = [...new Set(wanted.split(/[,;]|\band\b/i).map((w) => w.trim()).filter((w) => key(w) && w.split(/\s+/).length <= 4))];
+    const left = names.has(key(wanted)) ? [] : all.filter((w) => !names.delete(key(w)));
+    for (const w of left) { const hit = [...names].find((n) => has(n, key(w)) || has(key(w), n)); if (hit) names.delete(hit); else missing.push(w); }
+  }
   const gone = [...new Set(missing.filter((m) => !found.some((f) => f.name === m)))], bad = [...new Set(refused)], twice = found.filter((f) => f.other && !found.some((g) => g.name === f.name && g.value === f.other));
   // A Map, because a field can have a name such as "constructor".
   const got = new Map<string, string | string[] | null>();
@@ -125,9 +133,9 @@ ${wanted && wanted !== clean(text, 600) ? `The fields that are wanted: ${JSON.st
   if (!found.length && !gone.length && !bad.length) return { status: 'nothing_found', title: null, fields: {}, entities: [], content: '{}', missing: [], as_of: new Date().toISOString(), answer: 'Nothing was extracted: the request names no fields and we found no clear facts in the text. Send the text in "content" and the names of the wanted fields in "fields".' };
   const brief = [...new Set(found.map((f) => f.name))].map((n) => `${n}: ${found.filter((f) => f.name === n).map((f) => clean(f.value, 200)).join(', ')}`).join('; ');
   return {
-    status: !found.length ? 'nothing_found' : gone.length || bad.length ? 'partly_found' : 'found', title: clean(str(r.title), 80) || null, fields: values, entities: found.map((f) => `${f.name}: ${f.value}`), content: JSON.stringify(values), evidence: found.map((f) => ({ field: f.name, value: f.value, line: f.line || null, start: f.at })), missing: gone, not_confirmed: bad,
+    status: !found.length ? 'nothing_found' : gone.length || bad.length ? 'partly_found' : 'found', title: clean(str(r.document), 80) || null, fields: values, entities: found.map((f) => `${f.name}: ${f.value}`), content: JSON.stringify(values), evidence: found.map((f) => ({ field: f.name, value: f.value, line: f.line || null, start: f.at })), missing: gone, not_confirmed: bad,
     url: /https?:\/\/[^\s"'<>)]+/.exec(text)?.[0] ?? null, brief, source: 'Language model (Cloudflare Workers AI); each value is then looked up in the text by code', as_of: new Date().toISOString(),
-    answer: [found.length ? `${brief}.` : 'None of the wanted fields was found in the text.', gone.length ? `Not found in the text: ${list(gone)}. We leave ${gone.length === 1 ? 'it' : 'them'} empty and do not guess.` : '',
+    answer: [found.length ? `${brief.replace(/\.$/, '')}.` : 'None of the wanted fields was found in the text.', gone.length ? `Not found in the text: ${list(gone)}. We leave ${gone.length === 1 ? 'it' : 'them'} empty and do not guess.` : '',
       bad.length ? `For ${list(bad)}, the model gave a value that does not stand in the text, or that stands next to another label, so we do not pass it on.` : '', twice.length ? `Please check: ${list(twice.map((f) => `${f.name} could also mean ${quoted(f.other, 60)}`))}.` : '', found.length ? 'Each value is copied from the text letter by letter.' : ''].filter(Boolean).join(' '),
   };
 }, { title: null, fields: null, entities: null });

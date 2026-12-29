@@ -50,9 +50,18 @@ describe('/grammar', () => {
 describe('/extract', () => {
   const content = 'Blue Bottle Coffee\n12/03/2026\nSubtotal 18.50\nTax 1.63\nTotal $20.13';
   it('passes on only what stands in the text', async () => {
-    const a = await extract({ content, fields: 'merchant, date, total, card' }, says({ title: 'Receipt', fields: [{ name: 'merchant', value: 'Blue Bottle Coffee', line: 'Blue Bottle Coffee' }, { name: 'date', value: '2026-03-12', line: '12/03/2026' }, { name: 'total', value: '$20.13', line: 'Total $20.13', other: '18.50' }, { name: 'card', value: '' }] }));
+    const a = await extract({ content, fields: 'merchant, date, total, card' }, says({ document: 'Receipt', fields: [{ name: 'merchant', value: 'Blue Bottle Coffee', line: 'Blue Bottle Coffee' }, { name: 'date', value: '2026-03-12', line: '12/03/2026' }, { name: 'total', value: '$20.13', line: 'Total $20.13', other: '18.50' }, { name: 'card', value: '' }] }));
     expect(a).toMatchObject({ status: 'partly_found', fields: { merchant: 'Blue Bottle Coffee', date: null, total: '$20.13', card: null }, missing: ['card'], not_confirmed: ['date'] });
     expect(a.answer).toContain('could also mean "18.50"');
+  });
+  it('says that a field is missing when the model does not speak of it', async () => {
+    const a = await extract({ content, fields: 'title, total amount and tip' }, says({ fields: [{ name: 'total', value: '$20.13' }] }));
+    expect(a).toMatchObject({ status: 'partly_found', missing: ['title', 'tip'], fields: { total: '$20.13', title: null, tip: null } });
+    const gone = async (fields: string, name: string, value: string, text = content) => (await extract({ content: text, fields }, says({ fields: [{ name, value }] }))).missing;
+    expect(await gone('subtotal, total', 'subtotal', '18.50')).toEqual(['total']);
+    expect(await gone('Merchant AND Tip', 'Merchant', 'Blue Bottle Coffee')).toEqual(['Tip']);
+    expect(await gone('due date, date', 'due date', '12/03/2026')).toEqual(['date']);
+    expect(await gone('Invoice 123', 'Invoice number', '123', 'Invoice 123')).toEqual([]);
   });
   it('does not take the value of another label', async () => {
     const one = (text: string, name: string, value: string) => extract({ content: text, fields: name }, says({ fields: [{ name, value }] }));
@@ -114,5 +123,9 @@ describe('/temperature', () => {
   it('takes a fresh thermometer', async () => { expect(await run([at(10, 11)])).toMatchObject({ status: 'measured', temperature_c: 11, model_c: 10.5, age_minutes: 10 }); });
   it('does not call an old report the temperature of now', async () => { expect(await run([at(200, 3)])).toMatchObject({ status: 'model_only', temperature_c: 10.5, measured: false }); });
   it('says when the two do not agree', async () => { expect(await run([at(10, 4)])).toMatchObject({ status: 'sources_differ', temperature_c: 4, difference_c: 6.5 }); });
+  it('takes the middle when a far thermometer and the model do not agree', async () => {
+    const far = { ...at(10, 4), lat: 51.7 };
+    expect(await run([far])).toMatchObject({ status: 'estimate', temperature_c: 7.3, measured: false, station_c: 4, model_c: 10.5 });
+  });
   it('does not use a thermometer on a mountain for a town below', async () => { expect(await run([at(10, 2, 900)])).toMatchObject({ status: 'model_only', temperature_c: 10.5 }); });
 });
