@@ -5,12 +5,15 @@ import { grabJson, plain } from './get.ts';
 const U = 10_000;
 export type Line = { item: string; qty: number | null; price: number | null; total: number | null };
 export type Paper = { id: string | null; vendor: string | null; currency: string | null; lines: Line[]; subtotal: number | null; tax: number | null; rate: number | null; shipping: number | null; discount: number | null; total: number | null };
-const NUM = String.raw`-?\(?\d{1,3}(?:,\d{3})+(?:\.\d+)?\)?|-?\(?\d+(?:\.\d+)?\)?`, CUR = String.raw`(?:US\$|USD|EUR|GBP|JPY|CAD|AUD|CHF|INR|SGD|[$€£¥₹])`;
+// "(50.00)" is a negative amount in a ledger. The open bracket of "(20 tons at 5)" is not.
+const D = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`, NUM = String.raw`-?\((?:${D})\)|-?(?:${D})`, CUR = String.raw`(?:US\$|USD|EUR|GBP|JPY|CAD|AUD|CHF|INR|SGD|[$€£¥₹])`;
 const val = (s: string) => { const n = Number(s.replace(/[^\d.]/g, '')); return /^-|^\(/.test(s.trim()) ? -n : n; };
+/** 1,00,30,000 is how India writes 10,030,000. */
+const west = (t: string) => t.replace(/(?<![\d.,])\d{1,2}(?:,\d\d)+,\d{3}(?![\d]|,\d)/g, (m) => m.replace(/,/g, ''));
 const cash = (s: string) => Math.round(val(s) * U);
 const SIGNS: Record<string, string> = { '$': 'USD', 'US$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₹': 'INR' };
 const M = `${CUR}?\\s*(${NUM})\\s*${CUR}?`;
-const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\b(units?|pcs|pieces?|of|each|the|a|at|line|item|qty|quantity)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/(\w{3,})s\b/g, '$1');
+const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\b(units?|pcs|pieces?|of|each|the|a|at|line|item|qty|quantity|metric|tons?|tonnes?|mt|kgs?)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/(\w{3,})s\b/g, '$1');
 
 /** "36C77622P0157" is a number of a contract, not 36 of something. */
 const coded = (m: string) => /[A-Z]/.test(m) && (m.match(/\d/g) ?? []).length >= 4 && !/^(?:US|USD|EUR|GBP|JPY|CAD|AUD|CHF|INR|SGD)\d|\d(?:USD|EUR|GBP|JPY|CAD|AUD|CHF|INR|SGD)$/.test(m);
@@ -21,7 +24,8 @@ const bare = (t: string) => t.replace(/[^\S\n]+/g, ' ').replace(/\b[A-Z0-9][A-Z0
   .replace(/\b(?:account|acct\.?|line|item|page|batch|cost cent(?:er|re))\s+(?:no\.?\s*)?\d+\b:?|\bnet[- ]?\d+\b(?![.,]\d)|\b\d+\s+days?\b/gi, ' ');
 /** Reads one paper: "10 x Widget @ 25.00 = 250.00; subtotal 250; tax 8%; total 270", or a table with | between the cells. */
 export function read(text: string): Paper {
-  const t = text.replace(/[–—−]/g, '-').replace(/[×✕]/g, 'x');
+  // "100 + 18% GST (18) = 118" is a net amount, its tax and a total.
+  const t = west(text).replace(/[–—−]/g, '-').replace(/[×✕]/g, 'x').replace(new RegExp(`(?<![\\d.,(-]|-\\s)(${CUR}?\\s?(?<![\\d.,(-])(?:${D}))\\s?\\+\\s?(\\d{1,2}(?:\\.\\d+)?)\\s?%\\s?(GST|VAT|tax)\\b(?:\\s?\\(?=?\\s?(${CUR}?\\s?(?:${D}))\\)?)?\\s?=\\s?(${CUR}?\\s?(?:${D}))`, 'gi'), (_, n, r, w, x, a) => `; subtotal ${n}; ${w} ${r}%${x ? `; ${w} ${x}` : ''}; total ${a}`);
   const p: Paper = { id: /\b((?:PO|INV|GRN|SO|CN|BILL|LEDGER|GL)[-#\s]?[A-Z]*-?\d[\w-]*)\b/i.exec(t)?.[1] ?? null, vendor: clean(/\b(?:vendor|supplier|seller|from)\s*[:=]?\s+([A-Z][\w&.' -]{1,50}?)(?=[,;\n|]|\s(?:for|with|total|PO|invoice)\b|$)/.exec(t)?.[1] ?? '', 60) || null, currency: null, lines: [], subtotal: null, tax: null, rate: null, shipping: null, discount: null, total: null };
   const c = new RegExp(CUR).exec(t)?.[0]; p.currency = c ? SIGNS[c] ?? c : null;
   const loose: Line[] = [];
@@ -40,7 +44,7 @@ export function read(text: string): Paper {
     const cells = s.split('|').map((x) => x.trim()).filter(Boolean);
     if (cells.length >= 3 && cells.slice(1).every((x) => new RegExp(`^${M}$`).test(x))) { const n = cells.slice(1).map((x) => new RegExp(`^${M}$`).exec(x)![1]!); p.lines.push({ item: clean(cells[0]!, 60), qty: val(n[0]!), price: cash(n[1]!), total: n[2] ? cash(n[2]) : null }); continue; }
     const m = new RegExp(`(${NUM})\\s*(?:x|units?|pcs|pieces)?\\s*(?:of\\s+)?([A-Za-z][^@|]*?)?\\s*(?:@|\\bat\\b|\\bx\\b|\\*|\\bof\\b(?=\\s*${CUR}\\s*\\d)|\\bfor\\b(?=.*each))\\s*${M}(?:\\s*(?:each|per \\w+|/\\w+|a piece))?(?:[^\\d=]*(?:=|:|total(?:ing|ling)?|->)\\s*${M})?`, 'i').exec(s);
-    if (m) { const lead = clean(s.slice(0, m.index).replace(/^.*?:\s*(?=\S)|\bline\s*\d*\b/gi, '').replace(/[|:-]+\s*$/, ''), 60); p.lines.push({ item: clean(m[2]?.replace(/^x\s+/i, '') || lead || `line ${p.lines.length + 1}`, 60), qty: val(m[1]!), price: cash(m[3]!), total: m[4] ? cash(m[4]) : null }); if (!/total/i.test(s.slice(m.index + m[0].length))) continue; }
+    if (m) { const lead = clean(s.slice(0, m.index).replace(/^.*?:\s*(?=\S)|\bline\s*\d*\b/gi, '').replace(/[|:-]+\s*$/, ''), 60); p.lines.push({ item: clean(m[2]?.replace(/^x\s+/i, '') || lead || `line ${p.lines.length + 1}`, 60), qty: /^\(/.test(m[1]!) ? Math.abs(val(m[1]!)) : val(m[1]!), price: cash(m[3]!), total: m[4] ? cash(m[4]) : null }); if (!/total/i.test(s.slice(m.index + m[0].length))) continue; }
     const all = label('(?:grand |invoice |order |po |amount )?(?:total|due|amount|balance|payable|paid|posted|booked|recorded)(?: (?:of|amount|due|is))?'); if (all) { p.total = cash(all); continue; }
     const only = new RegExp(`^(?:[^\\d]*?[\\s:])?${M}[^\\d]*$`).exec(s); if (only && !m) { if (/received|delivered|\bunits?\b|\bpcs\b/i.test(s) && !new RegExp(CUR).test(s)) p.lines.push({ item: clean(s.replace(new RegExp(NUM, 'g'), '').replace(/received|delivered/gi, ''), 60), qty: val(only[1]!), price: null, total: null }); else if (/\b(ledger|gl|erp|entry|record|register|invoiced?|billed|order|value|worth)\b/i.test(s) || new RegExp(CUR).test(s) || /\.\d\d$/.test(only[1]!) || /^\s*[\d,.]+\s*$/.test(s)) loose.push({ item: clean(s.slice(0, s.search(new RegExp(M))).replace(/^.*:|^.*\b(?:shows?|has|lists?|records?|contains?)\b/i, '').replace(new RegExp(`${CUR}\\s*$`), ''), 60) || `line ${loose.length + 1}`, qty: null, price: null, total: cash(only[1]!) }); }
     else { const got = new RegExp(`(${NUM})\\s*(?:units?|pcs|pieces)?\\s*(?:of\\s+)?([A-Za-z][\\w -]*?)?\\s*(?:received|delivered|ordered)?$`, 'i').exec(s); if (got && !m && !/PO|INV|date|terms|days/i.test(s)) p.lines.push({ item: clean(got[2] || `line ${p.lines.length + 1}`, 60), qty: val(got[1]!), price: null, total: null }); }
@@ -155,6 +159,18 @@ export function entries(text: string): Entry[] | null {
   for (const s of parts) { if (!/\d/.test(s) || /\btotal\b/i.test(s) || new RegExp(`\\b([A-Z]{1,6}[-#]?\\d[\\w-]*|#\\d+)\\b[^\\d]*?${M}\\s*$`, 'i').test(s)) continue; const m = new RegExp(`^([^\\d]*?)${M}\\s*$`).exec(s); if (!m) return null; out.push({ id: clean(m[1]!, 40).toUpperCase() || 'AN ENTRY WITHOUT A NUMBER', amount: cash(m[2]!) }); }
   return out;
 }
+/** A builder bills all work to date, less a part kept back until the end, less what was paid before. */
+function retained(invoice: string, book: string) {
+  const all = west(book), rate = /(?<![\d.,])(\d{1,2}(?:\.\d+)?)\s?%\s?retention|retention (?:of|at|is|rate)?\s?(\d{1,2}(?:\.\d+)?)\s?%/i.exec(all), pick = (r: string) => [...all.matchAll(new RegExp(`${r}[^\\d.;%\\n]{0,40}?${M}(?!\\s?%|\\d|[.,]\\d)`, 'gi'))].map((m) => cash(m[1]!));
+  const done = pick('\\b(?:certified|work done|valuation|value of (?:the )?work)\\b(?: work)?(?: (?:to date|done|so far))?'), paid = pick('\\b(?:earlier|previous(?:ly)?|prior|already|last)\\b(?: \\w+){0,3}? (?:paid|payments?|certified)\\b');
+  const inv = read(invoice), led = read(book), a = worth(inv), r = Number(rate?.[1] ?? rate?.[2]), currency = inv.currency ?? led.currency;
+  // More than one figure for the same thing is no clear case, and a payment told before retention needs another sum.
+  if (inv.currency && led.currency && inv.currency !== led.currency) return null;
+  if (!rate || a === null || done.length !== 1 || paid.length !== 1 || /before retention|gross of retention/i.test(all)) return null;
+  const net = Math.round(done[0]! * (1 - r / 100)), due = net - paid[0]!, says = /\btotal\b/i.test(book) ? led.total : null; if (says !== null && !ok(says, due)) return null;
+  const good = ok(a, due), how = `${show(done[0]!, currency)} certified less ${r}% retention is ${show(net, currency)}, and less ${show(paid[0]!, currency)} paid before, ${show(due, currency)} is due now`, gap = `the invoice asks for ${show(a, currency)}, and that is ${show(Math.abs(a - due), currency)} ${a > due ? 'too much' : 'too little'}`;
+  return { status: good ? 'reconciled' : 'discrepancy', reconciled: good, discrepancy: Math.abs(a - due) / U, invoice_total: a / U, ledger_total: due / U, currency, discrepancies: good ? [] : [gap], explanation: how, answer: `${good ? 'Reconciled' : 'Not reconciled'}: ${how}. ${good ? `The invoice asks for the same ${show(a, currency)}` : gap[0]!.toUpperCase() + gap.slice(1)}. We read the earlier payment as the amount after retention. This compares only the figures that were sent.` };
+}
 export async function ledger(q: { invoice: string; ledger: string; tolerance: string }, now = Date.now()): Promise<Answer> {
   long(q.invoice); long(q.ledger);
   const base = { source: 'arithmetic on the figures that you sent', as_of: new Date(now).toISOString() };
@@ -162,8 +178,9 @@ export async function ledger(q: { invoice: string; ledger: string; tolerance: st
   if (!q.ledger.trim()) { const p = papersIn(q.invoice), other = [p.ledger, p.order, p.received].find((x) => /\d/.test(x)); if (/\d/.test(p.invoice) && other) q = { ...q, invoice: p.invoice, ledger: other }; }
   // "..., ledger posted $90" inside the invoice text is the other side.
   else { const i = q.invoice.search(/\b(?:ledger|gl|erp)\s{1,3}(?:(?:entry|balance|record)\s{1,3})?(?:(?:posted|posts|shows?|showed|has|records?|recorded|booked|is|reads|says)\b|[=:])[^;\n]*$|\b(?:ledger|gl|erp)[=:][^;\n]*$/i), own = i < 0 ? '' : q.invoice.slice(0, i); if (own && /\d/.test(bare(own))) q = { ...q, invoice: own }; }
+  const kept = retained(q.invoice, q.ledger); if (kept) return { ...base, ...kept };
   const [ea, eb] = [entries(q.invoice), entries(q.ledger)], pc = /(\d+(?:\.\d+)?)\s*%/.exec(q.tolerance)?.[1], fix = pc ? null : new RegExp(M).exec(q.tolerance)?.[1];
-  const what: string[] = []; let a: number | null, b: number | null, cur: string | null;
+  const what: string[] = []; let a: number | null, b: number | null, cur: string | null, note = '';
   if (ea && eb) {
     const [x, y] = [q.invoice, q.ledger].map((t) => { const c = new RegExp(CUR).exec(t)?.[0]; return c ? SIGNS[c] ?? c : null; }); cur = x ?? y ?? null; if (x && y && x !== y) what.push(`the currencies differ (${x} and ${y}), so the amounts cannot be compared`);
     a = ea.reduce((n, e) => n + e.amount, 0); b = eb.reduce((n, e) => n + e.amount, 0);
@@ -173,12 +190,20 @@ export async function ledger(q: { invoice: string; ledger: string; tolerance: st
   } else {
     const x = read(q.invoice), y = read(q.ledger); cur = x.currency ?? y.currency; a = worth(x); b = worth(y);
     what.push(...sums(x).gaps.map((g) => `on the invoice, ${told(g, cur)}`), ...sums(y).gaps.map((g) => `in the ledger, ${told(g, cur)}`), ...(x.lines.length && y.lines.length ? match(x, y, 'invoice', 'ledger').map((m) => m.text) : x.currency && y.currency && x.currency !== y.currency ? [`the currencies differ (${x.currency} and ${y.currency}), so the amounts cannot be compared`] : []));
+    // The receipt can be told inside the ledger text: "GRN-510 (certified scale weight: 19.72 MT)".
+    const came = [...q.ledger.matchAll(/\b(?:GRN|goods receipt|scale weight|weighed|received)\b[^.;\n]{0,60}?(?<![\w.,-])(\d{1,7}(?:\.\d+)?)\s?(?:MT|metric tons?|tons?|tonnes?|kgs?|units?|pcs)\b/gi)], one = x.lines.length === 1 ? x.lines[0]! : null;
+    if (came.length === 1 && one?.qty && one.price !== null) {
+      const n = Number(came[0]![1]), miss = one.qty - n, room = Number(pc ?? /(?:\+\/-|±)\s?(\d+(?:\.\d+)?)\s?%/.exec(q.ledger)?.[1] ?? 0), far = Math.abs(miss / one.qty) * 100, told_ = `the invoice bills ${one.qty} and the receipt shows ${n}, ${far.toFixed(2)}% ${miss > 0 ? 'less' : 'more'}, worth ${show(Math.abs(miss) * one.price, cur)}`;
+      if (far > room + 1e-9) what.push(told_); else if (miss) note = ` But ${told_}. That is inside the tolerance of ${room}%.`;
+    }
+    const tax = x.tax ?? (x.subtotal !== null && a !== null ? a - x.subtotal : null);
+    if (a !== null && b !== null && tax && ok(a - b, tax)) note = ` The whole difference is the tax of ${show(tax, cur)}: the amounts before tax agree. Look whether the ledger holds the tax in another account.`;
   }
   if (a === null || b === null) return { ...base, status: 'not_enough', reconciled: false, discrepancy: null, invoice_total: a === null ? null : a / U, ledger_total: b === null ? null : b / U, currency: cur, discrepancies: what, explanation: 'an amount is missing', answer: `Not reconciled: ${a === null ? 'no amount could be read in the invoice' : 'no amount could be read in the ledger'}, so there is nothing to compare.${what.length ? ` Already wrong: ${what.join('; ')}.` : ''} Send both sides with their amounts, for example "INV-7 total 1,250.00" and "ledger entry 1,200.00".` };
   const gap = a - b, allow = pc ? Math.abs(b) * Number(pc) / 100 : fix ? cash(fix) : 0;
   if (!ok(a, b) && !what.some((w) => w.startsWith('the currencies differ'))) what.push(`the invoice total is ${show(a, cur)} and the ledger total is ${show(b, cur)}: the ledger is ${show(Math.abs(gap), cur)} ${gap > 0 ? 'short' : 'over'}`);
   const mixed = what.some((w) => w.startsWith('the currencies differ'));
   const near = !mixed && !ok(a, b) && allow > 0 && Math.abs(gap) <= allow && what.length === 1, good = !what.length || near;
-  return { ...base, status: good ? near ? 'within_tolerance' : 'reconciled' : 'discrepancy', reconciled: good, discrepancy: mixed ? null : Math.abs(gap) / U, invoice_total: a / U, ledger_total: b / U, currency: cur, discrepancies: what, explanation: what[0] ?? 'both sides agree',
-    answer: good ? `Reconciled: ${near ? `the difference of ${show(Math.abs(gap), cur)} is inside the tolerance that you gave (${clean(q.tolerance, 30)})` : `the invoice and the ledger both come to ${show(a, cur)}, and no line differs`}. This compares only the figures that were sent.` : `Not reconciled. ${what.length} difference${what.length === 1 ? '' : 's'}: ${what.join('; ')}. ${mixed ? '' : `Net difference: ${show(Math.abs(gap), cur)}.`}${gap === 0 && !mixed ? ' The totals agree, but the lines do not: a check of the totals alone would miss this.' : ''}` };
+  return { ...base, status: good ? near || note ? 'within_tolerance' : 'reconciled' : 'discrepancy', reconciled: good, discrepancy: mixed ? null : Math.abs(gap) / U, invoice_total: a / U, ledger_total: b / U, currency: cur, discrepancies: what, explanation: what[0] ?? 'both sides agree',
+    answer: good ? `Reconciled: ${near ? `the difference of ${show(Math.abs(gap), cur)} is inside the tolerance that you gave (${clean(q.tolerance, 30)})` : `the invoice and the ledger both come to ${show(a, cur)}, and no line differs`}.${note} This compares only the figures that were sent.` : `Not reconciled. ${what.length} difference${what.length === 1 ? '' : 's'}: ${what.join('; ')}. ${mixed ? '' : `Net difference: ${show(Math.abs(gap), cur)}.`}${gap === 0 && !mixed ? ' The totals agree, but the lines do not: a check of the totals alone would miss this.' : ''}${note}` };
 }

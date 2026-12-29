@@ -4,7 +4,7 @@ import { cached, type Open } from './price.ts';
 
 export type Point = { pct: number; date: string; low?: number };
 export type Table = Record<string, Point>;
-type Rate = { source: 'nyfed' | 'ecbkey' | 'estr' | 'boe' | 'boc' | 'ust'; key: string; name: string; by: string; note: string; fresh?: number };
+type Rate = { source: 'nyfed' | 'ecbkey' | 'estr' | 'boe' | 'boc' | 'ust' | 'h15'; key: string; name: string; by: string; note: string; fresh?: number };
 const LOAN = 'It is a benchmark, not a loan offer: your contract says what you pay on top of it.';
 const MARGIN = 'It is a policy rate, not a loan offer: your contract says what you pay.';
 const RATES: [RegExp, Rate][] = [
@@ -34,31 +34,73 @@ const FIRST: [RegExp, Rate][] = [
 /** Only a question made of these words is about exactly these rates. "French", "real", "new" or "13-week" makes it another one. */
 const PLAIN = new Set('a an and are as at average avg bank banks bill bills bond bonds canada canada\'s canadian central current currently date day for from government how in interest is it its key latest lending marketable me most newest note notes now of on or outstanding overnight policy prime published rate rates recent s set standard states target tell the to today treasuries treasury u.s u.s. united us usual what what\'s which jan january feb february mar march apr april may jun june jul july aug august sep sept september oct october nov november dec december'.split(' '));
 const plain = (t: string) => !/\d[- ]*days?\b/i.test(t) && t.toLowerCase().replace(/’/g, "'").split(/[\s,;:?!()"]+/).every((w) => { const x = w.replace(/\.$/, ''); return !x || PLAIN.has(x) || PLAIN.has(w) || /^(20\d\d|\d{1,2}(st|nd|rd|th)?|20\d\d-\d\d-\d\d)$/.test(x); });
+const MONTH = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*';
+const FED = 'the Federal Reserve (H.15)';
+const WORDS: [RegExp, string][] = [[/\bone\b/gi, '1'], [/\btwo\b/gi, '2'], [/\bthree\b/gi, '3'], [/\bfour\b/gi, '4'], [/\bfive\b/gi, '5'], [/\bsix\b/gi, '6'], [/\bseven\b/gi, '7'], [/\bten\b/gi, '10'], [/\btwenty\b/gi, '20'], [/\bthirty\b/gi, '30']];
+/** A word outside this list ("Portugal", "spread", "auction", "mortgage", "average") makes it another question. */
+const KNOWN = new Set(`a an and as at be bank banks benchmark bill bills board bond bonds cash check close cmt constant credit current currently daily date day does equal fed federal figure find for from get give government h.15 how i in indexed inflation inflation-indexed interest is it journal key know latest lending level loan look major market marketable maturity maturities me much my need newest nominal note notes now of on our percent percentage please primary prime protected published rate rates real recent reference release reported reserve reserve's right secondary securities security show standing street t t-bill t-bills t-bond t-bonds t-note t-notes tbill tbills tell that the their these this tips to today today's treasury treasury's treasuries u.s u.s. united us states usa value wall was what what's which window wsj yield yielding yields you your
+ discount jan january feb february mar march apr april may jun june jul july aug august sep sept september oct october nov november dec december`.split(/\s+/));
+/** US rates of the H.15 release. */
+function release(q: string): Rate | undefined {
+  // The terms go first, then the dates. A number that is left over ("2- and 10-year") is a second term.
+  const terms: string[] = [], rest = WORDS.reduce((s, [r, n]) => s.replace(r, n), q.replace(/[’`]/g, "'"))
+    .replace(/(?<![\d.-])(\d{1,3})[- ]?(years?|yrs?|y|months?|mo|m|weeks?|wks?)\b(?![- ]old)/gi, (_, d: string, u: string) => { const n = +d, k = u[0]!.toLowerCase(); terms.push(k === 'y' ? `${n}Y` : k === 'w' ? ({ 4: '1M', 13: '3M', 26: '6M', 52: '1Y' } as Record<number, string>)[n] ?? '?' : n === 12 ? '1Y' : `${n}M`); return ' '; })
+    .replace(new RegExp(`\\b\\d{4}-\\d\\d(?:-\\d\\d)?\\b|\\b${MONTH}\\.? \\d{1,2}(?:st|nd|rd|th)?\\b|\\b\\d{1,2}(?:st|nd|rd|th)? ${MONTH}\\b|\\b20\\d\\d\\b`, 'gi'), ' ');
+  const words = rest.toLowerCase().split(/[\s,;:?!()"%/]+/).map((w) => w.replace(/^[-.']+|[-.']+$/g, '')).filter(Boolean), has = (...w: string[]) => w.some((x) => words.includes(x));
+  if (words.some((w) => !KNOWN.has(w))) return undefined;
+  const bill = has('t-bill', 't-bills', 'tbill', 'tbills', 'bill', 'bills'), paper = bill || has('treasury', "treasury's", 'treasuries', 't-note', 't-notes', 't-bond', 't-bonds', 'cmt', 'tips') || (has('constant') && has('maturity', 'maturities')) || (has('us', 'u.s', 'usa', 'united') && has('bond', 'bonds', 'note', 'notes'));
+  if (has('prime')) return paper || terms.length || has('discount', 'window') ? undefined : { source: 'h15', key: 'PRIME', name: 'the US bank prime loan rate', by: FED, note: 'It is the rate that most of the 25 largest US banks post. Each bank sets its own, and a loan adds its own margin to it.', fresh: 8 };
+  if (has('discount') || (has('primary') && has('credit'))) {
+    if (!bill || has('credit', 'window')) return paper || terms.length || (has('secondary') && has('credit')) || !(has('window') || has('primary') || has('fed', 'federal')) ? undefined : { source: 'h15', key: 'DISCOUNT', name: 'the US discount window rate for primary credit', by: FED, note: 'It is what a sound bank pays at the Federal Reserve, not a loan offer for a person or a company.', fresh: 8 };
+  }
+  if (!paper || terms.length !== 1) return undefined;
+  const term = terms[0]!, said = term.replace(/(\d+)(.)/, (_, n, u) => `${n}-${u === 'Y' ? 'year' : 'month'}`);
+  if (has('tips', 'inflation', 'inflation-indexed', 'real')) return !bill && /^(5|7|10|20|30)Y$/.test(term) ? { source: 'h15', key: `REAL${term}`, name: `the ${said} real yield of US Treasury TIPS`, by: FED, note: 'It is the yield above inflation, at constant maturity.', fresh: 8 } : undefined;
+  // The yield of a bill is told by the yield curve, and its rate by the discount rate.
+  if (bill && !has('yield', 'yields', 'yielding')) return /^(3M|6M|1Y)$/.test(term) ? { source: 'h15', key: `BILL${term}`, name: `the ${said} US Treasury bill rate (secondary market)`, by: FED, note: 'It is on a discount basis, so the investment yield of the same bill is a little higher.', fresh: 8 } : undefined;
+  return /^((1|3|6)M|(1|2|3|5|7|10|20|30)Y)$/.test(term) ? { source: 'h15', key: `CMT${term}`, name: `the ${said} US Treasury yield (constant maturity)`, by: FED, note: `${bill ? 'It is a point on the yield curve, close to the yield of one bill but not the same. ' : ''}It is the yield at the end of that day, not a live price, and not a loan offer.`, fresh: 8 } : undefined;
+}
 /** The question can name more than one kind of debt. */
 const DEBTS: [RegExp, Rate][] = [[/\bbills?\b/i, debt('Treasury Bills', 'US Treasury bills')], [/(?<!floating rate )\bnotes?\b/i, debt('Treasury Notes', 'US Treasury notes')], [/\bbonds?\b/i, debt('Treasury Bonds', 'US Treasury bonds')]];
+const MORTGAGE = 'We do not read mortgage rates. Freddie Mac publishes the usual US average, but its terms do not let a program collect it, so we leave it out. An average is also not an offer: only a lender can give you one.';
 /** Rates that people ask for by name and that we cannot or must not give. */
 const APART: [RegExp, string, string][] = [
   [/sofr.*index|index.*sofr|percentile|volume/i, 'not_covered', 'We read the rate in percent, not an index value, a percentile or a volume.'],
   [/term sofr|sofr.*\b\d+[- ]?month|\d+[- ]?month.*sofr/i, 'not_covered', 'Term SOFR for 1, 3, 6 or 12 months belongs to CME and is not open data, so we do not repeat it. It is not the same as overnight SOFR or its averages: check which one your contract names.'],
-  [/discount (rate|window)|primary credit|iorb|interest on reserve|treasury|t-?bill|bund|gilt|yield/i, 'not_covered', 'We do not read discount window rates, interest on reserves or bond yields. They are not the same as the federal funds rate.'],
+  [/\b(mortgage\w*|heloc)\b/i, 'not_covered', MORTGAGE],
+  [/discount (rate|window)|primary credit|iorb|interest on reserve|treasur|t-?bill|bund|gilt|yield/i, 'not_covered', 'We read the US Treasury yields for one term at a time (1, 3 or 6 months, 1 to 30 years), the real yields of TIPS, and the US discount window rate. We do not read this one. Name one term, for example "10-year Treasury yield".'],
   [/\blibor\b/i, 'ended', 'LIBOR is not published any more: the last US dollar settings ended in 2024. A number that looks like a current LIBOR is not one. US contracts mostly moved to SOFR, and sterling contracts to SONIA.'],
   [/euribor/i, 'not_covered', 'Euribor belongs to its administrator (EMMI) and is not open data, so we do not repeat it. The euro short-term rate (€STR) of the ECB is open, but it is not the same rate.'],
-  [/\bprime\b/i, 'not_covered', 'For prime rates we read only the usual one of Canadian banks. US banks usually set theirs 3 points above the top of the federal funds target range, but that is a habit of banks, not a number that we can confirm.'],
+  [/\bprime\b/i, 'not_covered', 'We read the prime rate of US banks and the usual one of Canadian banks. This question seems to be about another rate.'],
   [/\b(boj|japan\w*|tona|canad\w*|corra|australia\w*|rba|swiss|switzerland|saron|india|brazil\w*|selic|chin\w+|lpr|mexic\w*|norw\w+|swed\w+|korea\w*)\b/i, 'not_covered', 'We do not read this rate of this country or central bank.'],
-  [/\b(mortgage\w*|home loan|refinanc\w* (a |my )?(home|house|loan)|fha|jumbo|heloc|home equity|pmms|freddie)\b/i, 'not_covered', 'We do not read mortgage rates. Freddie Mac publishes the usual US average, but its terms do not let a program collect it, so we leave it out. An average is also not an offer: only a lender can give you one.'],
+  [/\b(mortgage\w*|home loan|refinanc\w* (a |my )?(home|house|loan)|fha|jumbo|heloc|home equity|pmms|freddie)\b/i, 'not_covered', MORTGAGE],
 ];
 
 /** The notices that the publishers ask for. */
 const TERMS: Record<Rate['source'], string> = {
   nyfed: 'The New York Fed reference rates are subject to the Terms of Use posted at newyorkfed.org. The New York Fed is not responsible for this copy and does not endorse this service.',
   boe: 'Contains Bank of England data licensed under the Open Government Licence v3.0.',
-  boc: 'Source: Bank of Canada.', ust: 'Source: US Treasury Fiscal Data.',
+  boc: 'Source: Bank of Canada.', ust: 'Source: US Treasury Fiscal Data.', h15: 'Source: Board of Governors of the Federal Reserve System, H.15 Selected Interest Rates.',
   ecbkey: 'Source: ECB statistics.', estr: 'Source: ECB statistics.',
 };
 const csv = (text: string) => { const [h, ...rows] = text.trim().split(/\r?\n/).map((l) => l.split(',').map((x) => x.trim())); return rows.map((r) => Object.fromEntries(h.map((k, i) => [k, r[i] ?? '']))); };
 const number = (s: unknown) => { const n = (typeof s === 'string' && s.trim()) || typeof s === 'number' ? Number(s) : NaN; return Number.isFinite(n) ? n : null; };
 const text = async (url: string, seconds: number) => { const r = await grab(url, {}, seconds); if (!r) throw new UpstreamError(`${new URL(url).host}: HTTP 404`); return r.text(); };
 
+/** The H.15 page: five days in columns, and sections that repeat the names of the terms. */
+export function h15(page: string): Table {
+  const out: Table = {}, cells = (row: string) => [...row.matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/g)].map((m) => m[1]!.replace(/<a\b[\s\S]*?<\/a>/g, '').replace(/<[^>]+>|&nbsp;/g, ' ').replace(/\s+/g, ' ').trim());
+  const MON = 'JanFebMarAprMayJunJulAugSepOctNovDec'; let days: (string | null)[] = [], part = '';
+  for (const [, row] of page.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)) {
+    const [name = '', ...v] = cells(row!);
+    if (name === 'Instruments') { days = v.map((x) => { const m = /^(\d{4}) ([A-Z][a-z]{2}) (\d{1,2})\b/.exec(x), i = m ? MON.indexOf(m[2]!) : -1; return i < 0 ? null : `${m![1]}-${String(i / 3 + 1).padStart(2, '0')}-${m![3]!.padStart(2, '0')}`; }); continue; }
+    if (v.every((x) => !x)) { if (name) part = name; continue; }
+    const term = /^(\d+)-(month|year)$/.exec(name), t = term ? `${term[1]}${term[2] === 'year' ? 'Y' : 'M'}` : '';
+    const key = name === 'Bank prime loan' ? 'PRIME' : name === 'Discount window primary credit' ? 'DISCOUNT' : !t ? '' : part === 'Nominal' ? `CMT${t}` : part === 'Inflation indexed' ? `REAL${t}` : part.startsWith('Treasury bills') ? `BILL${t}` : '';
+    if (key) for (let i = Math.min(v.length, days.length) - 1; i >= 0; i--) { const n = number(v[i]); if (n !== null && days[i]) { out[key] = { pct: n, date: days[i]! }; break; } }
+  }
+  return out;
+}
 const READ: Record<Rate['source'], (now: number) => Promise<Table>> = {
   async nyfed() {
     type Ref = { effectiveDate: string; type: string; percentRate?: number; targetRateFrom?: number; targetRateTo?: number; average30day?: number; average90day?: number; average180day?: number };
@@ -89,6 +131,7 @@ const READ: Record<Rate['source'], (now: number) => Promise<Table>> = {
     for (const x of r?.data ?? []) { const n = number(x.avg_interest_rate_amt); if (n !== null && x.record_date === day && x.security_type_desc === 'Marketable') out[x.security_desc] = { pct: n, date: x.record_date }; }
     return out;
   },
+  async h15() { return h15(await text('https://www.federalreserve.gov/releases/h15/', 25)); },
   async boe(now) {
     const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const d = new Date(now - 30 * 864e5);
@@ -101,7 +144,6 @@ const READ: Record<Rate['source'], (now: number) => Promise<Table>> = {
 export type ReadRates = (s: Rate['source'], now: number) => Promise<Table>;
 export const reader = (open: Open = new Map()): ReadRates => (s, now) => cached(open, `rates ${s}`, 1800, () => READ[s](now));
 
-const MONTH = '(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*';
 /** The day, month and year that a question names. "May" alone can be the verb. */
 function dated(t: string): { y: number | null; m: number | null; d: number | null } {
   const iso = /\b(\d{4})-(\d{2})(?:-(\d{2}))?\b/.exec(t);
@@ -120,12 +162,12 @@ export async function rates(q: { rate: string }, read: ReadRates = reader(), now
   const as_of = new Date(now).toISOString();
   const none = { rate_pct: null, rate_low_pct: null, date: null, source: null, as_of };
   const kinds = plain(t) && /\b(average|avg)\b/i.test(t) && /\btreasury\b/i.test(t) && !/canad/i.test(t) ? DEBTS.filter(([r]) => r.test(t)).map(([, x]) => x) : [];
-  const first = kinds[0] ?? (plain(t) && !/treasury|\b(notes?|bills?|bonds?|average|us|u\.s\.?|united states)(?!\w)/i.test(t) ? FIRST.find(([r]) => r.test(t))?.[1] : undefined);
+  const first = kinds[0] ?? (plain(t) && !/treasury|\b(notes?|bills?|bonds?|average|us|u\.s\.?|united states)(?!\w)/i.test(t) ? FIRST.find(([r]) => r.test(t))?.[1] : undefined) ?? release(t);
   const apart = first ? undefined : APART.find(([r]) => r.test(t));
   if (apart) return { status: apart[1], rate: t.slice(0, 80), ...none, answer: apart[2] };
   if (/\b(will|forecast|predict\w*|expect\w*|next (week|month|quarter|year|meeting))\b/i.test(t)) return { status: 'not_covered', rate: t.slice(0, 80), ...none, answer: 'We read published rates only. Nobody has published a rate for a day that has not come, and we make no forecast.' };
   const hit = first ?? RATES.find(([r]) => r.test(t))?.[1] ?? null;
-  if (!hit) return { status: 'not_covered', rate: t.slice(0, 80), ...none, answer: `"${t.slice(0, 80)}" is not a published rate that we read. We read SOFR and its averages, federal funds, OBFR, TGCR, BGCR, the ECB rates, €STR, the Bank Rate, SONIA, the policy and prime rates of Canada and the average rates on US Treasury debt. We cannot give a personal loan offer: only a lender can.` };
+  if (!hit) return { status: 'not_covered', rate: t.slice(0, 80), ...none, answer: `"${t.slice(0, 80)}" is not a published rate that we read. We read SOFR and its averages, federal funds, OBFR, TGCR, BGCR, the ECB rates, €STR, the Bank Rate, SONIA, the US prime rate, US Treasury yields, the policy and prime rates of Canada and the average rates on US Treasury debt. We cannot give a personal loan offer: only a lender can.` };
   const all = await read(hit.source, now), p = all[hit.key];
   if (!p || !(p.pct > -5 && p.pct < 100)) throw new UpstreamError(`${hit.source}: no value for ${hit.key}`);
   const day = dated(t), [py, pm, pd] = p.date.split('-').map(Number);
