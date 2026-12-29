@@ -3,7 +3,7 @@ import { deflateRawSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forget } from '../src/price.ts';
 import { merge, packages, target } from '../src/packages.ts';
-import { papers, standing } from '../src/papers.ts';
+import { papers, standing, words } from '../src/papers.ts';
 import { countryOf, localDay, moment, resolve, type Cities, locate } from '../src/place.ts';
 import { power, start, unzip, zone } from '../src/power.ts';
 import { rates, type Table } from '../src/rates.ts';
@@ -326,6 +326,29 @@ describe('papers', () => {
   const found = (items: object[]) => ({ message: { 'total-results': 999, items } });
   it('takes a DOI out of a sentence', async () => {
     for (const [q, d] of [['See (10.1038/nature14539).', '10.1038/nature14539'], ['10.1016/S0140-6736(20)31180-6', '10.1016/S0140-6736(20)31180-6']]) { const asked = web([['crossref', { message: work('T') }]]); await papers({ query: q }); expect(asked[0]).toBe(`https://api.crossref.org/works/${encodeURIComponent(d)}`); }
+  });
+  it('answers in time when a source is slow, and says what is missing', async () => {
+    let slowEmpty = false;
+    const slow = (late: string[]) => vi.stubGlobal('fetch', async (url: string) => {
+      if (late.some((k) => url.includes(k))) await new Promise((r) => setTimeout(r, 1500));
+      return Response.json(url.includes('datacite') ? { data: slowEmpty ? [] : [arx('Graph networks')] } : found(slowEmpty ? [] : [work('Graph networks for birds')]));
+    });
+    const timed = async (late: string[], query = 'graph networks') => { slow(late); const t = Date.now(); const a = await papers({ query }, 200, 400).catch((e) => String(e)); expect(Date.now() - t).toBeLessThan(1200); return a as Awaited<ReturnType<typeof papers>>; };
+    expect((await timed(['query.title'])).answer).toContain('by title alone, did not finish');
+    slowEmpty = true; expect(await timed(['query.title'])).toMatchObject({ status: 'search_incomplete', answer: expect.stringContaining('by title alone did not finish') }); slowEmpty = false;
+    expect((await timed(['datacite'])).answer).toContain('arXiv could not be read');
+    expect((await timed(['query.bibliographic'])).answer).toContain('only preprints of arXiv');
+    expect(await timed(['crossref', 'datacite'])).toContain('no reply in time');
+    expect(await timed(['crossref'], '10.1234/x')).toContain('no reply in time');
+  });
+  it('leaves out pages that are no paper', async () => {
+    web([['crossref', found([work('Contents'), work('Guide for Authors'), work('Front Matter'), work('Contents of heavy metals in rice')])], ['datacite', { data: [] }]]);
+    expect((await papers({ query: 'contents of heavy metals in rice' })).paper_titles).toEqual(['Contents of heavy metals in rice']);
+  });
+  it('does not search for the words that say what to print', () => {
+    expect(words('Electrochemistry bibliography check, full title, lead authors, year, and journal.')).toEqual(['electrochemistry']);
+    expect(words('full name matching')).toEqual(['full', 'name', 'matching']);
+    expect(words('lead poisoning in children, ten year follow up')).toEqual(['lead', 'poisoning', 'children', 'ten', 'year', 'follow', 'up']);
   });
   it('marks weak matches and leaves out notices', async () => {
     web([['crossref', found([work('Cooking with garlic')])]]);
