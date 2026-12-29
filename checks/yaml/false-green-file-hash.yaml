@@ -1,0 +1,70 @@
+version: "1"
+kind: miner
+slug: false-green-file-hash
+protocol: generic
+name: "False Green: File Hash"
+description: "Looks up an MD5, SHA-1 or SHA-256 in lists of known malware and of known software files. A hash that no list knows is called unknown, never clean."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /hash
+    external_path: /hash
+    method: GET
+    description: "Malicious, known file or unknown, for one file hash, from the open data of CIRCL hashlookup."
+    intents: [MALWARE_DETECTION_HASH]
+    params:
+      query:
+        required:
+          - name: indicator
+            type: string
+            intents: ["*"]
+            description: "One file hash: MD5, SHA-1 or SHA-256."
+
+semantics:
+  supported_intents:
+    - MALWARE_DETECTION_HASH
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [indicator]
+  properties:
+    indicator:
+      type: string
+      description: "One file hash: MD5, SHA-1 or SHA-256."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    malicious: { type: [boolean, "null"] }
+    hash: { type: string }
+    kind: { type: string }
+    known_as: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  MALWARE_DETECTION_HASH:
+    endpoint: /hash
+    input:
+      indicator: { from: indicator }
+    output:
+      status: { path: status }
+      malicious: { path: malicious }
+      hash: { path: hash }
+      kind: { path: kind }
+      known_as: { path: known_as }
+      source: { path: source }
+      as_of: { path: as_of }
+      answer: { path: answer }

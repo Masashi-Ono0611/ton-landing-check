@@ -1,0 +1,82 @@
+version: "1"
+kind: miner
+slug: false-green-parcel
+protocol: generic
+name: "False Green: Tracking Number"
+description: "Checks if a tracking number can be real: the form and the check digit of UPS, USPS, FedEx, DHL Express and the national posts. It has no access to scans of carriers and says so."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /parcel
+    external_path: /parcel
+    method: GET
+    description: "Carrier, form and check digit of a tracking number, with a warning for example numbers and wrong carriers."
+    intents: [PACKAGE_STATUS_GENERAL]
+    params:
+      query:
+        required:
+          - name: tracking_number
+            type: string
+            intents: ["*"]
+            description: "The tracking number, with each letter and digit as the question gives it."
+          - name: carrier
+            type: string
+            intents: ["*"]
+            description: "The carrier that the question names, or unknown."
+
+semantics:
+  supported_intents:
+    - PACKAGE_STATUS_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [tracking_number, carrier]
+  properties:
+    tracking_number:
+      type: string
+      description: "The tracking number, with each letter and digit as the question gives it."
+    carrier:
+      type: string
+      description: "The carrier that the question names, or unknown."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    tracking_number: { type: string }
+    carrier: { type: [string, "null"] }
+    number_valid: { type: [boolean, "null"] }
+    delivered: { type: [boolean, "null"] }
+    last_location: { type: [string, "null"] }
+    last_update: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  PACKAGE_STATUS_GENERAL:
+    endpoint: /parcel
+    input:
+      tracking_number: { from: tracking_number }
+      carrier: { from: carrier }
+    output:
+      status: { path: status }
+      tracking_number: { path: tracking_number }
+      carrier: { path: carrier }
+      number_valid: { path: number_valid }
+      delivered: { path: delivered }
+      last_location: { path: last_location }
+      last_update: { path: last_update }
+      source: { path: source }
+      as_of: { path: as_of }
+      answer: { path: answer }

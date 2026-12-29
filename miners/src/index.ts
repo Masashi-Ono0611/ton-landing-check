@@ -1,6 +1,6 @@
 import { atBlock } from './atblock';
 import { authentic, codeIn, unproven } from './authentic';
-import { InputError } from './errors';
+import { InputError, UpstreamError } from './errors';
 import { hashprice } from './hashprice';
 import { invoice } from './invoice';
 import { dns } from './names';
@@ -90,9 +90,12 @@ export class Reader {
       if (e instanceof InputError) {
         // Only the shape of each value: a for letters, 0 for digits, and the length. The message can repeat a value, so it stays out.
         console.log(JSON.stringify({ refused: new URL(req.url).pathname, shape: Object.fromEntries([...new URL(req.url).searchParams].map(([k, v]) => [KNOWN.has(k) ? k : 'other', `${v.replace(/\p{L}+/gu, 'a').replace(/\d+/g, '0').replace(/[^a0 .,:;/?#=_-]/g, '~').slice(0, 60)} (${v.length})`])) }));
+        // A caller that sent a value gets a result that says what is missing. Only an empty call is a wrong call.
+        if ([...new URL(req.url).searchParams].some(([k, v]) => v.trim() && KNOWN.has(k))) return json({ status: 'not_checked', checked: false, as_of: new Date().toISOString(), source: 'none', needs: e.message, answer: `Not checked, so this is neither a yes nor a no: we cannot work with this value. ${e.message}` });
         return json({ error: e.message }, 400);
       }
       console.error(url.pathname, e);
+      if (e instanceof UpstreamError) return json({ status: 'source_not_available', checked: false, as_of: new Date().toISOString(), source: 'none', answer: 'Not checked: a source that this check needs did not give a usable answer in time. This is no result, neither good nor bad. Ask again in a minute.' });
       return json({ error: 'The chain node did not give a usable answer. Try again.' }, 502);
     }
   }

@@ -24,7 +24,7 @@ endpoints:
           - name: retailer
             type: string
             intents: ["*"]
-            description: "The shop, and what you know about the purchase, for example: Best Buy, a TV bought 20 days ago."
+            description: "The shop first. Then the whole question, word for word, with every rule, date, number of days, price and state of the goods that it gives."
 
 semantics:
   supported_intents:
@@ -39,7 +39,7 @@ input_schema:
   properties:
     retailer:
       type: string
-      description: "The shop, and what you know about the purchase, for example: Best Buy, a TV bought 20 days ago."
+      description: "The shop first. Then the whole question, word for word, with every rule, date, number of days, price and state of the goods that it gives."
 
 output_schema:
   type: object

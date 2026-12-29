@@ -24,7 +24,7 @@ endpoints:
           - name: shipment
             type: string
             intents: ["*"]
-            description: "The kind of transport and the lane, for example: container from Shanghai to Rotterdam, arriving next week."
+            description: "The kind of transport and the lane first. Then the whole question, word for word, with every date, buffer, event and number that it gives."
 
 semantics:
   supported_intents:
@@ -39,7 +39,7 @@ input_schema:
   properties:
     shipment:
       type: string
-      description: "The kind of transport and the lane, for example: container from Shanghai to Rotterdam, arriving next week."
+      description: "The kind of transport and the lane first. Then the whole question, word for word, with every date, buffer, event and number that it gives."
 
 output_schema:
   type: object

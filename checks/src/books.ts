@@ -106,6 +106,16 @@ export function papersIn(text: string): { order: string; invoice: string; receiv
   return out;
 }
 
+/** "PO check. Claimed: X, USD 5. On file: X, USD 5." has two sides, and their amounts must never be added. */
+export function claimedIn(text: string): { claimed: string; file: string } | null {
+  const m = /\b(?:claimed|claim|submitted|presented|invoice says)\s*[:=]\s*(.+?)[.;,|/\s]*\b(?:on file|on record|in our (?:records|system)|recorded|registered|actual)\s*[:=]\s*(.+)$/is.exec(text); return m && /\d/.test(m[1]!) && /\d/.test(m[2]!) ? { claimed: m[1]!.trim(), file: m[2]!.trim() } : null;
+}
+/** "INV-107A" alone, and its amount inside "PO-107 ($1,200) / GRN-107 / INV-107A ($1,200)". */
+export function paperOf(id: string, text: string): { own: string; rest: string } | null {
+  const name = id.trim(); if (!/^[A-Z]{2,5}[-#\s]?\d[\w-]{0,20}$/i.test(name)) return null;
+  const parts = text.split(/\s+[/|]\s+|[;\n]\s*/), own = parts.filter((x) => x.trim().toUpperCase().startsWith(name.toUpperCase()) && !/^[\w-]/.test(x.trim().slice(name.length))), rest = parts.filter((x) => !own.includes(x)); return own.length === 1 && rest.length ? { own: own[0]!.trim(), rest: rest.join('\n') } : null;
+}
+
 type Award = { 'Award ID': string; 'Recipient Name': string; 'Award Amount': number; 'Awarding Agency': string; 'Start Date': string | null; 'End Date': string | null; Description: string | null };
 const firm = (s: string) => plain(s).replace(/\b(inc|incorporated|llc|ltd|limited|corp|corporation|co|company|lp|llp|the|and)\b/g, ' ').replace(/\s+/g, ' ').trim();
 /** US federal purchase orders are public. Undefined when the service did not answer. */
@@ -173,6 +183,7 @@ function fromSnapshot(x: NonNullable<ReturnType<typeof snapshot>>, base: Record<
 
 export async function order(q: { po_number: string; vendor: string; order: string; invoice: string; received: string; limit: string }, now = Date.now()): Promise<Answer> {
   [q.order, q.invoice, q.received].forEach(long);
+  const texts = [q.order, q.invoice, q.received].map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean), two = new Set(texts).size === 1 ? claimedIn(texts[0]!) : null; if (two) q = { ...q, order: two.file, invoice: two.claimed, received: '', limit: q.limit.length > 60 ? '' : q.limit };
   const base = { po_number: clean(q.po_number, 60) || null, vendor: clean(q.vendor, 80) || null, source: 'arithmetic on the figures that you sent', as_of: new Date(now).toISOString() };
   if (!q.invoice.trim() && !q.received.trim()) { const p = papersIn(q.order); if (/\d/.test(p.order) && /\d/.test(p.invoice + p.received)) q = { ...q, order: p.order, invoice: p.invoice, received: p.received }; }
   const po = read(q.order), inv = read(q.invoice), got = read(q.received), cap = new RegExp(M).exec(q.limit)?.[1] ?? new RegExp(`\\b(?:budget|limit|cap|ceiling)\\s{0,3}(?:(?:is|was|set|of|at|to|:|=)\\s{0,3}){0,3}${M}`, 'i').exec(q.order)?.[1] ?? null;
@@ -234,10 +245,29 @@ function retained(invoice: string, book: string) {
   const good = ok(a, due), how = `${show(done[0]!, currency)} certified less ${r}% retention is ${show(net, currency)}, and less ${show(paid[0]!, currency)} paid before, ${show(due, currency)} is due now`, gap = `the invoice asks for ${show(a, currency)}, and that is ${show(Math.abs(a - due), currency)} ${a > due ? 'too much' : 'too little'}`;
   return { status: good ? 'reconciled' : 'discrepancy', reconciled: good, discrepancy: Math.abs(a - due) / U, invoice_total: a / U, ledger_total: due / U, currency, discrepancies: good ? [] : [gap], explanation: how, answer: `${good ? 'Reconciled' : 'Not reconciled'}: ${how}. ${good ? `The invoice asks for the same ${show(a, currency)}` : gap[0]!.toUpperCase() + gap.slice(1)}. We read the earlier payment as the amount after retention. This compares only the figures that were sent.` };
 }
+/** The total of one short paper: the amount after "=", the last amount, or quantity times price when only a price is there. */
+function totalOf(t: string): { cents: number; cur: string | null } | null {
+  const all = [...t.matchAll(/(-|\()?\s?(?:([$€£]|\b(?:USD|EUR|GBP)\b)\s?(-?\d[\d,]*(?:\.\d{1,2})?)|(?<![\w.,-])(\d[\d,]*(?:\.\d{1,2})?)\s?(€|£|(?:USD|EUR|GBP)\b)|(?<![\d.,])(\d[\d,]*\.\d{2})(?![\d%]))/g)], last = all.at(-1); if (!last) return null;
+  // A credit or a minus is no simple invoice. The other rules handle it.
+  if (all.some((m) => (m[1] === '-' || (m[1] === '(' && /^\s*\)/.test(t.slice(m.index! + m[0].length)) && /\bcredit\b/i.test(t)) || (m[3] ?? '').startsWith('-')))) return null;
+  const sign = all.map((m) => m[2] ?? m[5]).find(Boolean), cur = sign ? SIGNS[sign] ?? sign : null, n = /(?<![\d.,])(\d[\d,]*(?:\.\d+)?)\s?(?:u|units?|pcs?|pieces?|x)?\s*[@×x]\s*$/i.exec(t.slice(0, last.index));
+  return { cents: Math.round(cash(last[3] ?? last[4] ?? last[6]!) * (all.length === 1 && n ? Number(n[1]!.replace(/,/g, '')) : 1)), cur };
+}
+/** The invoice against the order of the same chain. Null when the order or an amount is missing. */
+function chain(id: string, l: { own: string; rest: string }, tolerance: string): Answer | null {
+  const order = l.rest.split('\n').filter((x) => /^\s*(?:PO|purchase order)\b/i.test(x)), x = totalOf(l.own), y = order.length === 1 ? totalOf(order[0]!) : null; if (!x || !y) return null;
+  const receipts = l.rest.split('\n').filter((x) => /^\s*(?:GRN|GR|receipt|goods receipt|delivery note)\b/i.test(x)), name = clean(id, 40), mixed = !!x.cur && !!y.cur && x.cur !== y.cur, c = x.cur ?? y.cur, d = Math.abs(x.cents - y.cents), pc = /(\d+(?:\.\d+)?)\s*%/.exec(tolerance)?.[1], fix = pc ? null : new RegExp(M).exec(tolerance)?.[1], allow = pc ? (y.cents * Number(pc)) / 100 : fix ? cash(fix) : 0;
+  const n = [...new Set([...[l.own, order[0]!, ...(receipts.length === 1 ? receipts : [])].join(' ; ').matchAll(/(?<![\d.,$])(\d{1,6})\s?(?:u|units?|pcs?|pieces?)\b/gi)].map((m) => Number(m[1])))], near = !mixed && !ok(x.cents, y.cents) && d <= allow;
+  const gap = [...(mixed ? [`${name} is in ${x.cur} and the order is in ${y.cur}, so the amounts cannot be compared`] : ok(x.cents, y.cents) || near ? [] : [`${name} is ${show(x.cents, c)} and the order is ${show(y.cents, c)}, a difference of ${show(d, c)}`]), ...(n.length > 1 ? [`the quantities differ: ${n.join(' and ')}`] : [])];
+  return { status: gap.length ? 'discrepancy' : near ? 'within_tolerance' : 'reconciled', reconciled: !gap.length, discrepancy: mixed ? null : d / U, invoice_total: x.cents / U, ledger_total: y.cents / U, currency: mixed ? null : c, discrepancies: gap, explanation: gap.length ? gap.join('; ') : 'the papers agree',
+    answer: `${gap.length ? `Not reconciled: ${gap.join('; ')}` : near ? `Reconciled: ${name} is ${show(x.cents, c)} and the order is ${show(y.cents, c)}. The difference of ${show(d, c)} is inside the tolerance that you gave (${clean(tolerance, 30)})` : `Reconciled: ${name} is ${show(x.cents, c)}, and so is the order${n.length ? `. The quantity is ${n[0]} on each paper that names one` : ''}`}. This checks only the figures that were sent.` };
+}
+
 export async function ledger(q: { invoice: string; ledger: string; tolerance: string }, now = Date.now()): Promise<Answer> {
   long(q.invoice); long(q.ledger);
   const base = { source: 'arithmetic on the figures that you sent', as_of: new Date(now).toISOString() };
   if (!q.invoice.trim()) throw new InputError('Give "invoice": its lines or its total.');
+  const lone = paperOf(q.invoice, q.ledger), one = lone && chain(q.invoice.trim(), lone, q.tolerance); if (one) return { ...base, ...one };
   if (!q.ledger.trim()) { const p = papersIn(q.invoice), other = [p.ledger, p.order, p.received].find((x) => /\d/.test(x)); if (/\d/.test(p.invoice) && other) q = { ...q, invoice: p.invoice, ledger: other }; }
   // "..., ledger posted $90" inside the invoice text is the other side.
   else { const i = q.invoice.search(/\b(?:ledger|gl|erp)\s{1,3}(?:(?:entry|balance|record)\s{1,3})?(?:(?:posted|posts|shows?|showed|has|records?|recorded|booked|is|reads|says)\b|[=:])[^;\n]*$|\b(?:ledger|gl|erp)[=:][^;\n]*$/i), own = i < 0 ? '' : q.invoice.slice(0, i); if (own && /\d/.test(bare(own))) q = { ...q, invoice: own }; }

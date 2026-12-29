@@ -1,5 +1,6 @@
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 import { game, teamsIn } from './game.ts';
+import { nationsIn, type Files } from './matches.ts';
 import { grabWiki, list, plain } from './get.ts';
 import { news, span } from './news.ts';
 import { COINS, minute, type Feed } from './price.ts';
@@ -30,11 +31,12 @@ export async function valueAt(feed: Feed, at: number, call = rpc): Promise<{ val
 }
 const NUM = '\\$?\\s*(\\d[\\d,]*(?:\\.\\d+)?)\\s*(k|m|thousand|million)?\\b';
 export type Bet = { coin: string; up: boolean; equal: boolean; level: number; at: number | null; touch: boolean; from: number | null; past: boolean; not: boolean };
+const coinIn = (t: string) => Object.entries(COINS).find(([s, c]) => new RegExp(`(?<![\\w-])${s}(?![\\w-])`).test(t) || c.names.some((n) => n !== 'gram' && new RegExp(`(?<![\\w-])${n}(?![\\w-])`, 'i').test(t)))?.[0];
 /** "Did BTC close above $100k on 2026-12-25?" */
 export function bet(text: string, now: number): Bet | null {
-  const t = ` ${text} `, coin = Object.entries(COINS).find(([s, c]) => new RegExp(`(?<![\\w-])${s}(?![\\w-])`).test(t) || c.names.some((n) => n !== 'gram' && new RegExp(`(?<![\\w-])${n}(?![\\w-])`, 'i').test(t)))?.[0], m = new RegExp(`\\b(above|over|exceed(?:ed)?|higher than|greater than|more than|at least|at or above|below|under|lower than|less than|at most|at or below|hit|hits|reach(?:ed)?|touch(?:ed)?|cross(?:ed)?|pass(?:ed)?|top(?:ped)?)\\s+${NUM}`, 'i').exec(t); if (!coin || !m) return null;
+  const t = ` ${text} `, coin = coinIn(t), m = new RegExp(`\\b(above|over|exceed(?:ed)?|higher than|greater than|more than|at least|at or above|below|under|lower than|less than|at most|at or below|hit|hits|reach(?:ed)?|touch(?:ed)?|cross(?:ed)?|pass(?:ed)?|top(?:ped)?)\\s+${NUM}`, 'i').exec(t); if (!coin || !m) return null;
   const w = m[1]!.toLowerCase(), unit = m[3]?.toLowerCase() ?? '', level = Number(m[2]!.replace(/,/g, '')) * (/^(?:k|t)/.test(unit) ? 1000 : unit ? 1e6 : 1), s = span(t, now, 1), clock = /\b([01]?\d|2[0-3])(?::([0-5]\d))(?::([0-5]\d))?\s*([ap])?\.?(?:m\b)?/i.exec(t) ?? /\b(1[0-2]|[1-9])()()\s*([ap])\.?m\b/i.exec(t), hour = clock ? (clock[4] ? (+clock[1]! % 12) + (/p/i.test(clock[4]) ? 12 : 0) : +clock[1]!) : 0, isToday = /\b(?:today|tonight|this morning)\b/i.test(t), noon = /\bnoon\b/i.test(t), one = (s.named && s.from >= s.to) || (isToday && !s.named), ahead = /\b(20\d\d)-(\d\d)-(\d\d)\b/.exec(t), day = ahead ? Date.UTC(+ahead[1]!, +ahead[2]! - 1, +ahead[3]!) : isToday && !s.named ? Math.floor(now / DAY) * DAY : s.from;
-  const touch = /^(?:hit|reach|touch|cross|pass|top)/.test(w) || /\b(?:ever|at any (?:time|point)|during|by the end|before|between|this (?:week|month|year))\b/i.test(t) || (s.named && !one); return { coin, up: !/^(?:below|under|lower|less|at most|at or below)/.test(w), equal: /^at /.test(w), level, at: one ? (day + (clock ? (hour * 3600 + +(clock[2] || 0) * 60 + +(clock[3] || 0)) * 1000 : noon ? DAY / 2 : DAY - 1000)) / 1000 : null, touch, from: s.named && !one ? s.from / 1000 : null, past: s.to < Math.floor(now / DAY) * DAY, not: /\b(?:not|never|fail(?:ed)? to)\b|n't\b/i.test(t) };
+  const touch = /^(?:hit|reach|touch|cross|pass|top)/.test(w) || /\b(?:ever|at any (?:time|point)|during|by the end|before|between|this (?:week|month|year))\b/i.test(t) || (s.named && !one); return { coin, up: !/^(?:below|under|lower|less|at most|at or below)/.test(w), equal: /^at /.test(w), level, at: one ? (EAST.test(t) ? eastern(day, clock ? hour * 60 + +(clock[2] || 0) : noon ? 720 : 1440) - (clock || noon ? 0 : 1000) : day + (clock ? (hour * 3600 + +(clock[2] || 0) * 60 + +(clock[3] || 0)) * 1000 : noon ? DAY / 2 : DAY - 1000)) / 1000 : null, touch, from: s.named && !one ? s.from / 1000 : null, past: s.to < Math.floor(now / DAY) * DAY, not: /\b(?:not|never|fail(?:ed)? to)\b|n't\b/i.test(t) };
 }
 const usd = (n: number) => `$${n.toLocaleString('en-US', { maximumFractionDigits: n >= 100 ? 2 : 6 })}`;
 async function settlePrice(b: Bet, now: number): Promise<Out> {
@@ -45,6 +47,28 @@ async function settlePrice(b: Bet, now: number): Promise<Out> {
   // A question about a past month cannot use a price of today, and one price can prove "hit", but never "did not hit".
   const yes = fits !== b.not; if (b.touch && (!fits || b.from === null || at < b.from || b.past || b.not)) return { ...base, outcome: 'unresolved', resolved_yes: null, resolved_at: null, answer: `Not settled: ${how}. The question asks about a whole period, and we read one moment only. Give one day or one minute. ${again}` };
   return { ...base, outcome: yes ? 'yes' : 'no', resolved_yes: yes, resolved_at: `${new Date(at * 1000).toISOString().slice(0, 19)}Z`, answer: `${yes ? 'YES' : 'NO'}: ${how}. The question is if it was ${b.not ? 'not ' : ''}${b.equal ? (b.up ? 'at least' : 'at most') : b.up ? 'above' : 'below'} ${usd(b.level)}.${b.at ? '' : ' The question names no day, so we used the value of now.'} The price of one exchange can differ by a little, so check which source your market names. ${again}` };
+}
+
+/** Minutes that New York is behind UTC at a moment: 240 in summer, 300 in winter. */
+const newYork = (at: number) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(at).map((x) => [x.type, Number(x.value)])); return Math.round((at - Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!)) / 60_000); };
+const EAST = /\b(?:ET|EST|EDT|Eastern(?: Time)?|New York time)\b/;
+/** A clock time of New York as UTC. */
+export const eastern = (day: number, minutes: number) => { const t = day + minutes * 60_000; return t + newYork(t + 5 * 3_600_000) * 60_000; };
+/** "Ethereum Up or Down - March 1, 1:45AM-1:50AM ET": the coin and both moments, in seconds. */
+export function upDown(text: string, now: number): { coin: string; from: number; to: number } | null {
+  if (!/\bup or down\b/i.test(text)) return null; const coin = coinIn(text), s = span(text, now, 1); if (!coin || !s.named || s.from !== s.to) return null;
+  const C = '(\\d{1,2})(?::([0-5]\\d))?\\s*([ap])?\\.?m?\\.?', two = new RegExp(`${C}\\s*(?:-|–|—|to)\\s*(\\d{1,2})(?::([0-5]\\d))?\\s*([ap])\\.?m`, 'i').exec(text), one = /(?<![\d:])(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\b/i.exec(text), min = (h: string, m: string | undefined, ap: string) => (Number(h) % 12 + (/p/i.test(ap) ? 12 : 0)) * 60 + Number(m ?? 0);
+  if (!two && !one) return null; const b = two ? min(two[4]!, two[5], two[6]!) : 0; let a = two ? min(two[1]!, two[2], two[3] ?? two[6]!) : min(one![1]!, one![2], one![3]!), end = two ? b : a + 60; if (two && !two[3]) a = [a % 720, (a % 720) + 720].sort((x, y) => ((end - x + 1440) % 1440 || 1440) - ((end - y + 1440) % 1440 || 1440))[0]!;
+  if (two && end <= a) end += 1440;
+  const at = (m: number) => (EAST.test(text) ? eastern(s.from, m) : s.from + m * 60_000) / 1000; return { coin, from: at(a), to: at(end) };
+}
+async function settleMove(u: { coin: string; from: number; to: number }, now: number): Promise<Out> {
+  const c = COINS[u.coin]!, url = `${{ 'BNB Chain': 'https://bscscan.com', Arbitrum: 'https://arbiscan.io' }[c.chain as string] ?? 'https://etherscan.io'}/address/${c.address}`, base = { winner: null, sources: [url], source: `Chainlink ${u.coin}/USD on ${c.chain}, read from the chain`, resolved_yes: null, resolved_at: null };
+  if (u.to > now / 1000) return { ...base, outcome: 'not_yet', answer: `Not settled yet: ${minute(u.to)} has not come. Ask again after it.` };
+  const [a, b] = await Promise.all([valueAt(c, u.from), valueAt(c, u.to)]); if (!a || !b) return { ...base, outcome: 'unresolved', answer: `This feed does not hold a value for ${minute(u.from)}. We do not guess one.` };
+  const how = `${u.coin} was ${usd(a.value)} at ${minute(u.from)} (round written at ${minute(a.at)}) and ${usd(b.value)} at ${minute(u.to)} (round written at ${minute(b.at)}), by the Chainlink ${u.coin}/USD feed on ${c.chain}`;
+  if (a.round === b.round) return { ...base, outcome: 'unresolved', answer: `Not settled: ${how}. Both moments have the same round, so this feed wrote no new price in between and cannot show a move this small. A market of a few minutes uses a faster feed: read the prices of the source that its rules name. Feed: ${url} .` };
+  const win = b.value >= a.value ? 'Up' : 'Down'; return { ...base, outcome: 'settled', winner: win, resolved_at: `${new Date(u.to * 1000).toISOString().slice(0, 19)}Z`, answer: `${win.toUpperCase()}: ${how}. That is ${b.value >= a.value ? '+' : ''}${(((b.value - a.value) / a.value) * 100).toFixed(3)}%. The source that a market names can differ by a little, and a market can have its own rule for an equal price. Feed: ${url} .` };
 }
 
 export type Side = { name: string; party: string; score: number };
@@ -82,15 +106,17 @@ async function vote(q: string, now: number): Promise<Out | null> {
   return { ...base, outcome: yes === null ? 'settled' : yes ? 'yes' : 'no', resolved_yes: yes, winner: w.name && w.party ? `${w.name} (${w.party})` : person, resolved_at: e.day ?? (/\b(?:19|20)\d\d\b/.exec(p.title)?.[0] ?? null), answer: `${yes === null ? '' : yes ? 'YES: ' : 'NO: '}${person}${w.name && w.party ? ` (${w.party})` : ''} ${e.by === 'seats' ? 'leads the list of seats' : 'came first'} in the ${p.title}${e.day ? `, ${e.day}` : ''}${table ? `. By ${e.by}: ${table}` : ''}.${e.after && !/^tb[ad]$/i.test(e.after) && plain(e.after) !== plain(w.name) ? ` In office after it: ${e.after}.` : ''} The page is written by volunteers, so check the election authority before money moves. Source: ${url} .` };
 }
 
-export async function event(q: { event: string }, ask: Ask, now = Date.now()): Promise<Answer> {
-  const text = clean(q.event, 700); if (!text) throw new InputError('Give "event": the event and its day, for example "Did BTC close above $90,000 on 2026-12-25?".');
-  const give = (o: Out): Answer => ({ status: o.outcome === 'unresolved' || o.outcome === 'not_yet' ? o.outcome : 'resolved', event: clean(text, 300), as_of: new Date(now).toISOString(), ...o }), b = bet(text, now); if (b) return give(await settlePrice(b, now));
+export async function event(q: { event: string }, ask: Ask, now = Date.now(), files: Files = async () => null): Promise<Answer> {
+  const text = clean(q.event, 2000); if (!text) throw new InputError('Give "event": the event and its day, for example "Did BTC close above $90,000 on 2026-12-25?".');
+  const give = (o: Out): Answer => ({ status: o.outcome === 'unresolved' || o.outcome === 'not_yet' ? o.outcome : 'resolved', event: clean(text, 300), as_of: new Date(now).toISOString(), ...o }), u = upDown(text, now), b = u ? null : bet(text, now); if (u) return give(await settleMove(u, now)); if (b) return give(await settlePrice(b, now));
   const politics = /\b(?:election|elected|president|presidential|governor|mayor|mayoral|senate|parliament(?:ary)?|prime minister|chancellor|vote|referendum|congress|democrats|republicans|house of representatives)\b/i.test(text), t = politics ? [] : teamsIn(text), none = { resolved_yes: null, winner: null, resolved_at: null };
   if (politics) { const v = await vote(text, now); if (v) return give(v); }
-  if (t.length || /\b(?:final|super bowl|world cup|championship|playoffs?)\b/i.test(text)) {
-    const g = await game({ game: text }, now), sources = Array.isArray(g.sources) ? (g.sources as string[]) : [];
-    if (g.status === 'final') { const w = g.winner as string | null, yes = !w ? (claim(text, [...t.map((x) => x.name), ...t.map((x) => x.nick), String(g.home_team), String(g.away_team)], '') === null ? null : /\b(?:not|never)\b|n't\b/i.test(text)) : claim(text, [...t.map((x) => x.name), ...t.map((x) => x.nick), String(g.home_team), String(g.away_team)], [w, ...t.filter((x) => x.name === w).map((x) => x.nick)].find((n) => claim(text, [n], n) !== null) ?? w), asked = claim(text, t.map((x) => x.nick), t[0]?.nick ?? '') !== null; return give({ outcome: yes === null ? (w ? 'settled' : 'tie') : yes ? 'yes' : 'no', resolved_yes: yes, winner: w, resolved_at: String(g.date), sources, source: String(g.source), answer: `${yes === null ? '' : yes ? 'YES: ' : 'NO: '}${g.answer}${yes === null && !asked && /^\W*(?:did|will)\b/i.test(text) ? ' The question asks for more than the winner, so use this score to settle it.' : ''}` }); }
-    if (g.status !== 'not_known') return give({ ...none, outcome: 'unresolved', sources, source: String(g.source), answer: `Not settled. ${g.answer}` });
+  const lands = !politics && !t.length && /\b(?:vs?\.?|versus|beat|beats|defeat(?:s|ed)?|draw|drew|football|soccer|FIFA|UEFA|friendly|qualif\w+|copa|world cup)\b/i.test(text) && nationsIn(text).length === 2;
+  if (t.length || lands || /\b(?:final|super bowl|world cup|championship|playoffs?)\b/i.test(text)) {
+    const g = await game({ game: text }, now, files), sources = Array.isArray(g.sources) ? (g.sources as string[]) : [];
+    if (g.status === 'final') { const w = g.winner as string | null, yes = !w ? (claim(text, [...t.map((x) => x.name), ...t.map((x) => x.nick), String(g.home_team), String(g.away_team)], '') === null ? null : /\b(?:not|never)\b|n't\b/i.test(text)) : claim(text, [...t.map((x) => x.name), ...t.map((x) => x.nick), String(g.home_team), String(g.away_team)], [w, ...t.filter((x) => x.name === w).map((x) => x.nick)].find((n) => claim(text, [n], n) !== null) ?? w), level = /\b(?:finish(?:ed)? level|end(?:ed)? level|draw|drew|drawn|tie|tied|end(?:ed)? in a (?:draw|tie))\b/i.test(text) && /\b(?:did|will|was|is|whether|if|end(?:ed)?|finish(?:ed)?)\b/i.test(text) && !/\b(?:win|won|beat|lose|lost)\b/i.test(text), asked = claim(text, t.map((x) => x.nick), t[0]?.nick ?? '') !== null; if (level) { const y = !w !== /\b(?:not|never)\b|n't\b/i.test(text), pens = /penalt/i.test(String(g.overtime ?? '')); if (!pens) return give({ outcome: y ? 'yes' : 'no', resolved_yes: y, winner: w, resolved_at: String(g.date), sources, source: String(g.source), answer: `${y ? 'YES' : 'NO'}: ${g.answer}` }); }
+      return give({ outcome: yes === null ? (w ? 'settled' : 'tie') : yes ? 'yes' : 'no', resolved_yes: yes, winner: w, resolved_at: String(g.date), sources, source: String(g.source), answer: `${yes === null ? '' : yes ? 'YES: ' : 'NO: '}${g.answer}${yes === null && !asked && /^\W*(?:did|will)\b/i.test(text) ? ' The question asks for more than the winner, so use this score to settle it.' : ''}` }); }
+    if (g.status !== 'not_known' && !lands) return give({ ...none, outcome: 'unresolved', sources, source: String(g.source), answer: `Not settled. ${g.answer}` });
   }
   const seen = await news({ query: text }, now).catch((e) => { if (e instanceof InputError || e instanceof UpstreamError) return null; throw e; }), reports = seen?.status === 'found' ? (seen.sources as string[]) : [];
   // The model may only compare the question with pages and reports, and each quote must stand in them.

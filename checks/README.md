@@ -80,6 +80,10 @@ It comes from our [TON miners](../miners/README.md). There, a red light ("aborte
 | `/shipment` | `SHIPMENT_DELAY_RISK_GENERAL` | "92% on time" | Where does the number start, and what does each factor add? |
 | `/vessel` | `VESSEL_TELEMETRY_VERIFY_GENERAL` | A dot on a map | How old is the report, and does it fit the status that the crew typed? |
 | `/sensor` | `SENSOR_TELEMETRY_VERIFY_GENERAL` | A sensor that answers | When was the value measured, is it in range, and is the message signed? |
+| `/ports` | `PORT_SCAN_AUDIT_GENERAL` | A scan that only lists numbers | Which open port is a danger, and why? |
+| `/original` | `CONTENT_VERIFICATION_GENERAL` | A quote that looks right | Which word is not in the original? |
+| `/hash` | `MALWARE_DETECTION_HASH` | A hash that no list knows | Is the file known malware, a known file, or unknown? |
+| `/parcel` | `PACKAGE_STATUS_GENERAL` | A tracking number as proof of shipment | Can this number be real, and is it of that carrier? |
 | `/satellite` | `SATELLITE_IMAGERY_ANALYSIS_GENERAL` | A place | What do the newest clear pixels show, and what changed? |
 | `/speech` | `SPEECH_TO_TEXT_GENERAL` | A sound file | What is said, when, and what is hard to hear? |
 | `/caption` | `IMAGE_CAPTIONING_GENERAL` | A picture | What does it show to a person who cannot see it? |
@@ -172,6 +176,10 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 - `/sla` knows only the outages that a company publishes. A contract counts the failed requests of one customer. AWS and Google list incidents by region and do not give an uptime. Slack, Azure and many smaller services have no record that we can read, and get no number.
 - `/power` has day-ahead prices for California, New York and some European zones, and no real-time prices. For Great Britain it has the index of short-term trades for each half hour, not the day-ahead auction. We found no licence text for the prices of the two US grids, only that they are public.
 - `/rates` has the newest value only. From Canada it reads the policy rate and the usual prime rate, and from the US Treasury the average rates on bills, notes and bonds. From the Federal Reserve (H.15) it reads the US prime rate, the discount window rate and the Treasury yields, one term at a time. It has no mortgage rates: the terms of Freddie Mac do not let a program collect them.
+- `/carrier` and `/delivery` know UPS, Royal Mail, PostNL and Purolator only for parcels at home. For a place abroad they say that they do not know. The pages of FedEx, Parcelforce and OnTrac refuse a program, so there is no answer about them.
+- `/ports` reads the scan that you paste. It connects to a public host only on the ports that you name, three at most, and it never scans a range.
+- `/original` finds a text only if one of its sources holds it. "Not verified" does not mean that a text is false.
+- `/hash` knows files, and it does not see the file itself. `/parcel` checks the number and sees no scans of a carrier.
 - Cost so far: 0. It runs on the free plan of Cloudflare Workers.
 
 ## Sources
@@ -190,6 +198,10 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 | [NASA POWER](https://power.larc.nasa.gov/) | Estimates of temperature and rain for past days |
 | [AirNow](https://www.airnow.gov/), US EPA and partner agencies. Preliminary data | Air quality in North America |
 | [Sensor.Community](https://sensor.community/), ODbL | Air quality in other places |
+| [CIRCL hashlookup](https://www.circl.lu/services/hashlookup/), CC BY | Known malware and known software files |
+| [Wikisource](https://en.wikisource.org/), [Wikiquote](https://en.wikiquote.org/), CC BY-SA 4.0 | The original of a text |
+| [Federal Register](https://www.federalregister.gov/), through its public API, US government | The original of a public notice |
+| [State Department, 14 FAM 760](https://fam.state.gov/FAM/14FAM/14FAM0760.html) | Mail to US embassies in `/carrier` |
 | [FAA National Airspace System status](https://nasstatus.faa.gov/) | Airport delays |
 | [Wikidata](https://www.wikidata.org/), CC0 | Well-known names of companies, and the record for `/profile` |
 | [GLEIF](https://www.gleif.org/), CC0 | Company records |
@@ -212,11 +224,12 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 | [Telegraph documentation](https://anjoman.ai/docs) | Pages for `/telegraph`, quoted with their link |
 | Cloudflare and Google public DNS | Mail records |
 | [IP Geolocation by DB-IP](https://db-ip.com), CC BY 4.0. Not in git: run `node scripts/geo.ts` with the two free files before a deploy | Places and networks of IP addresses |
+| [International football results](https://github.com/martj42/international_results) and [openfootball](https://github.com/openfootball/football.json), both CC0. Not in git: run `node scripts/games.ts` before a deploy | Results of men's national teams since 1872 and of clubs in league games since 2010 |
 | [Current events on Wikipedia](https://en.wikipedia.org/wiki/Portal:Current_events) (CC BY-SA 4.0), and the [GDELT Project](https://www.gdeltproject.org/) | News |
 | Published on-time figures: [Sea-Intelligence](https://www.sea-intelligence.com/press-room/432-global-schedule-reliability-improves-marginally-in-nov-2026) (container ships, November 2026), [ShipMatrix, in FreightWaves](https://www.freightwaves.com/?p=569371) (US parcels, December 2025), [AirportPace](https://airportpace.com/reports/october-2026-flights/) (US flights, October 2026) | The start of the delay risk. Only the figures, each with its link |
 | Season pages of teams, and pages of finals, on Wikipedia (CC BY-SA 4.0) | Results of games |
 | Public API of [Bluesky](https://docs.bsky.app/), and of [Hacker News](https://github.com/HackerNews/API) with its [search](https://hn.algolia.com/api) | Posts of one account |
-| Official pages of 14 airlines, 15 parcel services and 20 shops, read on 2026-12-30 (`src/policies.json`, each row with its link) | Fares, coverage, transit days and returns |
+| Official pages and guides of 14 airlines, 19 parcel services and 20 shops, read on 2026-12-30 (`src/policies.json`, each row with its link) | Fares, coverage, transit days and returns |
 | [Fintraffic / digitraffic.fi](https://www.digitraffic.fi/en/marine-traffic/), license CC 4.0 BY | Reports of ships near Finland |
 | [USGS water services](https://waterservices.usgs.gov/), [NOAA tide stations](https://tidesandcurrents.noaa.gov/) and [NOAA buoys](https://www.ndbc.noaa.gov/), public domain | Gauges and buoys |
 | Chainlink proof-of-reserve feeds and the token contracts, from public nodes | Reserves and supply |
@@ -240,6 +253,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 npm install
 npm run lists      # reads the lists again and writes yaml/lists.json
 node scripts/bins.ts   # card number ranges, needed once in a new copy
+node scripts/games.ts  # results of football teams, needed once in a new copy
 npm test
 npx wrangler dev --port 8792
 ```

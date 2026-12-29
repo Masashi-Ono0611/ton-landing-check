@@ -3,7 +3,7 @@ kind: miner
 slug: false-green-headlines
 protocol: generic
 name: "False Green: Headlines"
-description: "Headlines of the last days for a topic or a region, each with its date, its newspaper and its link. They come from the list of current events that people keep on Wikipedia, and not from the new posts of one website."
+description: "Headlines of the last days for a topic or a region, each with its date, its newspaper and its link. They come from the list of current events that people keep on Wikipedia, and older or thin topics add titles that readers voted for on Hacker News."
 # The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
 base_url: https://false-green.ton-direct-miners.workers.dev
 
@@ -24,7 +24,7 @@ endpoints:
           - name: topic
             type: string
             intents: ["*"]
-            description: "A topic or a region, for example tech, Japan or world."
+            description: "The topic, person or region, and the date or the period if the question gives one, for example: European Central Bank, October 2026."
 
 semantics:
   supported_intents:
@@ -39,7 +39,7 @@ input_schema:
   properties:
     topic:
       type: string
-      description: "A topic or a region, for example tech, Japan or world."
+      description: "The topic, person or region, and the date or the period if the question gives one, for example: European Central Bank, October 2026."
 
 output_schema:
   type: object

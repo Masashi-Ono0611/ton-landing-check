@@ -2,7 +2,7 @@
 export type Mode = 'ocean' | 'parcel' | 'air' | 'road' | 'rail' | 'unknown';
 export type Base = { late: number; what: string; say: string; url: string | null; advice: string; measured: boolean };
 export const MODES: [Mode, RegExp][] = [
-  ['ocean', /\b(?:containers?|ocean|sea ?freight|vessels?|(?:by|the|a|this|cargo|container|feeder) ship|sail(?:s|ed|ing)?|FCL|LCL|TEUs?|port of|bill of lading|maersk|MSC|CMA CGM|hapag|cosco|evergreen|ONE line|wan hai|ZIM|HMM|yang ming)\b/i],
+  ['ocean', /\b(?:containers?|[A-Z]{3}[UJZ]\d{7}|reefers?|overseas|short[ -]sea|ferr(?:y|ies)|bulk (?:carrier|grain|vessel)|ocean|sea ?freight|vessels?|(?:by|the|a|this|cargo|container|feeder) ship|sail(?:s|ed|ing)?|FCL|LCL|TEUs?|port of|bill of lading|maersk|MSC|CMA CGM|hapag|cosco|evergreen|ONE line|wan hai|ZIM|HMM|yang ming)\b/i],
   ['air', /\b(?:air ?(?:freight|cargo|waybill)|AWB|by air|flights?|flown)\b/i],
   ['rail', /\b(?:rail|train|intermodal)\b/i],
   ['parcel', /\b(?:parcels?|packages?|UPS|FedEx|USPS|DHL|postal|courier|mail(?:er|ed)?|1Z[0-9A-Z]{16})\b/i],

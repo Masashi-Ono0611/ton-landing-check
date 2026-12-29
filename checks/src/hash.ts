@@ -1,0 +1,28 @@
+import { InputError, clean, type Answer } from './errors.ts';
+import { grabJson } from './get.ts';
+
+type Row = Record<string, unknown> & { message?: string };
+export type Look = (kind: string, value: string) => Promise<Row | null>;
+const live: Look = (kind, value) => grabJson<Row>(`https://hashlookup.circl.lu/lookup/${kind}/${value}`, {}, 9);
+const KIND: Record<number, [string, string]> = { 32: ['md5', 'MD5'], 40: ['sha1', 'SHA-1'], 64: ['sha256', 'SHA-256'] };
+/** The hash of a file without content. It says nothing about any program. */
+const EMPTY = new Set(['d41d8cd98f00b204e9800998ecf8427e', 'da39a3ee5e6b4b0d3255bfef95601890afd80709', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855']);
+/** The test file that every antivirus program reports, by agreement. It does no harm. */
+const EICAR = new Set(['44d88612fea8a8f36de82e1278abb02f', '3395856ce81f2b7382dee72602f798b642f14140', '275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f']);
+const text = (v: unknown, max = 100) => (typeof v === 'string' && v && v !== 'NULL' ? clean(v, max) : null);
+
+export async function hash(q: { indicator: string }, look: Look = live): Promise<Answer> {
+  const found = [...new Set((q.indicator.slice(0, 4000).match(/(?<![0-9a-z])(?:[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})(?![0-9a-z])/gi) ?? []).map((x) => x.toLowerCase()))];
+  if (!found.length) throw new InputError('No file hash was found. Give an MD5 (32 characters), SHA-1 (40) or SHA-256 (64), only 0-9 and a-f. We do not check addresses or domains here.');
+  if (found.length > 1) throw new InputError('More than one hash was given. Ask for one at a time.');
+  const h = found[0]!, [kind, name] = KIND[h.length]!, as_of = new Date().toISOString(), url = `https://hashlookup.circl.lu/lookup/${kind}/${h}`, base = { hash: h, kind: name, as_of, source: 'CIRCL hashlookup (CC BY), https://www.circl.lu/services/hashlookup/' };
+  if (EMPTY.has(h)) return { ...base, status: 'empty_file', malicious: false, known_as: null, answer: `Not malicious: this is the ${name} of an empty file, with no content at all. It often means that the hash was made from a file that was not read. Make the hash again.` };
+  if (EICAR.has(h)) return { ...base, status: 'test_file', malicious: true, known_as: 'EICAR test file', source: 'the published hashes of the EICAR test file', answer: `Yes, it is flagged: this ${name} is the EICAR test file, which antivirus programs report as malware by agreement, to test that they work. It does no harm itself.` };
+  const r = await look(kind, h);
+  if (!r || (r.message && !r['SHA-1'] && !r.MD5)) return { ...base, status: 'unknown', malicious: null, known_as: null, answer: `Unknown: this ${name} is neither in the list of known malware nor among the known software files of CIRCL hashlookup. That is not a sign that the file is clean: new and changed malware is unknown to every list at first. Do not run it on the strength of this answer; scan the file itself.` };
+  const back = text(r[name === 'MD5' ? 'MD5' : name], 64)?.toLowerCase(); if (back !== h) return { ...base, status: 'unknown', malicious: null, known_as: null, answer: 'Not checked: the source did not repeat the hash that we asked for, so we give no result.' };
+  const bad = text(r.KnownMalicious), file = text(r.FileName, 160)?.split('/').at(-1) || null, pack = r.ProductCode && typeof r.ProductCode === 'object' ? text((r.ProductCode as Row).ProductName) : null, others = (['MD5', 'SHA-1', 'SHA-256'] as const).flatMap((k) => { const v = text(r[k], 64); return v && k !== name ? [`${k} ${v.toLowerCase()}`] : []; });
+  const same = others.length ? ` The same file: ${others.join(', ')}.` : '';
+  if (bad) return { ...base, status: 'malicious', malicious: true, known_as: file, answer: `Yes, malicious: this ${name} is listed as known malware (list: ${bad})${file ? `, seen under the name ${file}` : ''}. Do not run the file; keep the machine apart if it ran already.${same} This source does not name the family of the malware. Source: ${url} .` };
+  return { ...base, status: 'known_file', malicious: false, known_as: file ?? pack, answer: `Not listed as malware: this ${name} belongs to a known file${file ? `, ${file}` : ''}${pack ? `, part of ${pack}` : ''}. The list holds files of published software, so the file is the same as the published one, bit by bit. A published file can still be old or misused.${same} Source: ${url} .` };
+}

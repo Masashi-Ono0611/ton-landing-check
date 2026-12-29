@@ -1,0 +1,61 @@
+import { clean, type Answer } from './errors.ts';
+import { list } from './get.ts';
+import { FENCE, Silent, Spent, places, str, type Ask } from './reader.ts';
+
+/*
+ * A question about a shop, a ticket or a ship that is in no table often brings its own rules: "PeakGear takes returns for 20 days.
+ * I bought it 25 days ago." Then the answer follows from the question alone. A model draws it, and each fact must stand in the question.
+ */
+type Kind = 'yes_no' | 'number' | 'words';
+export type Want = { about: string; fields: Record<string, { kind: Kind; what: string }> };
+const FACT = /\d|\b(?:policy|rules?|terms?|states?|says?|must|only|unless|within|before|after|not (?:allowed|refundable|returnable)|final sale|non-refundable|refundable|exclud\w+|includ\w+|requires?)\b/gi;
+/** Does the text bring facts of its own, or is it only a name? */
+export const story = (t: string) => t.length >= 60 && t.split(/\s+/).length >= 10 && (t.match(FACT) ?? []).length >= 2;
+
+const tidy = (t: string) => t.replace(/(\d),(?=\d{3}(?!\d))/g, '$1');
+export const numbers = (t: string) => new Set((tidy(t).match(/\d+(?:\.\d+)?/g) ?? []).map(Number));
+/** "52 + 2 x (22 + 20) = 136" gives 136, when it is right and starts from known numbers. */
+export function worked(step: string, known: Set<number>): number | null {
+  const m = /^(.*?)=\s*[^\d-]{0,3}(-?\d+(?:\.\d+)?)/.exec(tidy(step).replace(/[−–]/g, '-').replace(/[×]|(?<=[\d)\s])x(?=[\s(\d])/g, '*').replace(/÷/g, '/')); if (!m) return null;
+  const left = m[1]!.replace(/%/g, '/100').match(/\d+(?:\.\d+)?|[-+*/()]/g) ?? [], nums = left.filter((x) => /\d/.test(x) && x !== '100').map(Number); if (!nums.length || nums.some((n) => !known.has(n))) return null;
+  let i = 0; const atom = (): number => { const t = left[i++]; if (t === '(') { const v = sum(); return left[i++] === ')' ? v : NaN; } return t && /\d/.test(t) ? Number(t) : NaN; }, part = (): number => { let v = atom(); while (left[i] === '*' || left[i] === '/') v = left[i++] === '*' ? v * atom() : v / atom(); return v; }, sum = (): number => { let v = part(); while (left[i] === '+' || left[i] === '-') v = left[i++] === '+' ? v + part() : v - part(); return v; };
+  const v = sum(), said = Number(m[2]); return i === left.length && Math.abs(v - said) <= Math.max(0.01, Math.abs(v) * 0.005) ? Math.abs(said) : null;
+}
+const MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
+/** The number of days between each two dates of the text. */
+export function between(t: string): number[] {
+  const day = (y: string | undefined, m: string, d: string) => Date.UTC(+(y ?? 2026), MONTHS.indexOf(m.slice(0, 3).toLowerCase()), +d) / 86_400_000, N = '(jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\\.?';
+  const all = [...[...t.matchAll(/\b(20\d\d)-(\d\d)-(\d\d)\b/g)].map((m) => Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!) / 86_400_000), ...[...t.matchAll(new RegExp(`\\b${N}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(20\\d\\d))?`, 'gi'))].map((m) => day(m[3], m[1]!, m[2]!)), ...[...t.matchAll(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+${N}(?:,?\\s+(20\\d\\d))?`, 'gi'))].map((m) => day(m[3], m[2]!, m[1]!))];
+  return [...new Set(all.flatMap((a) => all.map((b) => Math.abs(a - b))).filter((n) => n > 0))];
+}
+
+/** Adds the answer that follows from the question itself. When the model is silent, or finds no support, the first answer stays as it is. */
+export async function given(a: Answer, text: string, want: Want, ask: Ask): Promise<Answer> {
+  if (!story(text)) return a;
+  const form = Object.entries(want.fields).map(([k, f]) => `"${k}":${f.kind === 'number' ? 'null or a number' : f.kind === 'yes_no' ? 'null, true or false' : '""'}`).join(',');
+  let r: Record<string, unknown>;
+  try {
+    r = await ask(`You answer a question about ${want.about}. ${FENCE} Form: {"facts":[""],"steps":[""],"answer":"","decided":false${form ? `,${form}` : ''}}.
+"facts": the parts of the text that decide the answer, each copied exactly, word for word, at most 5, each at most 25 words. "steps": the calculation or the comparison, at most 4 short steps with all numbers, for example "25 days - 20 days = 5 days too late". "answer": the direct answer to the question, first the result, then the reason, at most 60 words. Say what is still missing if the text does not decide it. "decided": true only if the facts of the text, or a law named below, decide the question. ${Object.entries(want.fields).map(([k, f]) => `"${k}": ${f.what}, only if the text says it or it follows from the facts, else ${f.kind === 'words' ? '""' : 'null'}.`).join(' ')}
+Rules: use no knowledge about the company, the ship or the device that is not in the text. Never invent a number, a fee, a date or a rule. A claim of a seller or a user is only a claim: say so. If two parts of the text disagree, say which. What a program found in its own sources: ${clean(String(a.answer), 900)}`, text, 'facts', 'medium');
+  } catch (e) { if (e instanceof Spent || e instanceof Silent) return a; throw e; }
+  const facts = [...new Set((r.facts as unknown[]).map(str))].filter((f) => f.length > 2 && places(text, f).length).slice(0, 5), answer = clean(str(r.answer), 600), steps = (Array.isArray(r.steps) ? r.steps : []).map(str).filter(Boolean).slice(0, 4).map((s) => clean(s, 160));
+  if (!facts.length || !answer) return a;
+  // A number must stand in the question or in our own finding, or come out of a calculation that we repeated.
+  const known = numbers(`${text} ${a.answer}`); for (const n of between(text)) known.add(n); for (const s of steps) { const v = worked(s, known); if (v !== null) known.add(v); }
+  const said = `${answer} ${steps.join(' ')}`; if ([...numbers(said)].some((n) => !known.has(n)) || [...said.matchAll(/["“]([^"”]{8,})["”]/g)].some((m) => !places(text, m[1]!).length)) return a;
+  const decided = r.decided === true, out: Record<string, unknown> = {};
+  for (const [k, f] of Object.entries(want.fields)) { const v = r[k]; if (f.kind === 'number' ? typeof v === 'number' && known.has(v) : f.kind === 'yes_no' ? typeof v === 'boolean' && decided : str(v)) out[k] = f.kind === 'words' ? clean(str(v), 200) : v; }
+  return { ...a, ...out, status: decided ? 'from_your_facts' : 'facts_not_enough', basis: 'the facts in the question, not checked at the source', facts, steps, first_finding: a.status, source: `A language model (Cloudflare Workers AI) on the facts of the question; each quoted fact stands in it${a.source && a.source !== 'none' ? `. Also: ${a.source}` : ''}`,
+    answer: `${answer}${/[.!?]$/.test(answer) ? '' : '.'}${steps.length ? ` Steps: ${steps.map((s) => s.replace(/[.;]+$/, '')).join('; ')}.` : ''} This rests on what your question says (${list(facts.map((f) => `"${clean(f, 120)}"`))}). We did not check these facts at the source.` };
+}
+
+export const WANTS = {
+  fare: { about: 'the rules of an airline ticket: refund, change, baggage, seat and compensation', fields: { refundable: { kind: 'yes_no', what: 'can the passenger get money back' }, change_allowed: { kind: 'yes_no', what: 'are changes allowed' }, change_fee: { kind: 'number', what: 'the fee for a change' }, checked_bags: { kind: 'number', what: 'the number of checked bags in the price' } } },
+  returns: { about: 'the return policy of a shop and one purchase', fields: { return_window_days: { kind: 'number', what: 'the length of the return window in days' }, returnable: { kind: 'yes_no', what: 'can this purchase still be returned' } } },
+  carrier: { about: 'whether a parcel service can take or deliver one parcel', fields: { serviceable: { kind: 'yes_no', what: 'does the service take this parcel to this place' } } },
+  delivery: { about: 'the delivery time that a carrier or a shop promises', fields: { transit_days_min: { kind: 'number', what: 'the lowest number of days' }, transit_days_max: { kind: 'number', what: 'the highest number of days' } } },
+  shipment: { about: 'the chance that a shipment comes late, and what to do about it', fields: {} },
+  vessel: { about: 'the reported position, speed, course, draught or destination of a ship, and if the report can be right', fields: { speed_knots: { kind: 'number', what: 'the speed in knots' }, destination: { kind: 'words', what: 'the reported destination' }, observed_at: { kind: 'words', what: 'the time of the report' } } },
+  sensor: { about: 'the reading of a sensor, and if it is live, in range and signed', fields: { value: { kind: 'number', what: 'the reading' }, unit: { kind: 'words', what: 'its unit' }, observed_at: { kind: 'words', what: 'the time of the reading' }, in_range: { kind: 'yes_no', what: 'is the reading inside the allowed range' } } },
+} satisfies Record<string, Want>;

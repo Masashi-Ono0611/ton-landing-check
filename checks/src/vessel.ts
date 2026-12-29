@@ -40,7 +40,7 @@ async function known(w: { mmsi: string | null; imo: string | null; name: string 
 }
 
 export async function vessel(q: { vessel: string }, open: Open = new Map(), now = Date.now()): Promise<Answer> {
-  const text = clean(q.vessel, 300), w = wanted(text); if (!text || (!w.mmsi && !w.imo && !w.name)) throw new InputError('Give "vessel": a name, a 9-digit MMSI or a 7-digit IMO number.');
+  const text = clean(q.vessel, 2000), w = wanted(text); if (!text || (!w.mmsi && !w.imo && !w.name)) throw new InputError('Give "vessel": a name, a 9-digit MMSI or a 7-digit IMO number.');
   const base = { as_of: new Date(now).toISOString(), source: 'Fintraffic / digitraffic.fi, license CC BY 4.0; Wikidata (CC0) for the names of ships' }, none = { vessel: w.name ?? (w.imo ? `IMO ${w.imo}` : `MMSI ${w.mmsi}`), speed_knots: null, latitude: null, longitude: null, course_deg: null, observed_at: null };
   if (w.imo && !w.mmsi && !imoOk(w.imo)) return { ...base, status: 'wrong_number', ...none, answer: `${w.imo} is not an IMO number: its last digit does not fit the other six. No ship can have it, so any position for it would be made up. Check the number.` };
   const ships = await cached(open, 'ships', 300, async () => { const l = await grabJson<Ship[]>(`${API}/vessels`, HEAD, 12, 2, 400, true); if (!l || l.length < 20) throw new Error('no ships'); return l; }).catch(() => null);
