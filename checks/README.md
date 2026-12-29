@@ -27,6 +27,7 @@ It comes from our [TON miners](../miners/README.md). There, a red light ("aborte
 | `/vendor` | `VENDOR_VERIFY_GENERAL` | "The VAT number is valid" | Whose number is it? |
 | `/papers` | `ACADEMIC_SEARCH_GENERAL` | "There is a paper on it" | Was the paper retracted? |
 | `/packages` | `SECURITY_REVIEW_GENERAL` | "0 known flaws" | Does this version exist at all? |
+| `/patch` | `CODE_PATCH_VERIFY_GENERAL` | "No check failed" | Did any check run? |
 | `/power` | `GRID_POWER_PRICE_GENERAL` | "Power costs this much" | Is it this place, this hour and this market? |
 | `/rates` | `LOAN_INTEREST_RATE_QUOTE_GENERAL` | "The rate is 4.22%" | Which rate, of which day, and can you get it? |
 
@@ -51,6 +52,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/registry?company=Wirecar
 curl "https://false-green.ton-direct-miners.workers.dev/vendor?vendor=Acme%20Trading&vat_number=IE6388047V"
 curl "https://false-green.ton-direct-miners.workers.dev/papers?query=10.1016/S0140-6736(20)31180-6"
 curl "https://false-green.ton-direct-miners.workers.dev/packages?target=npm%20lodash%2099.9.9"
+curl "https://false-green.ton-direct-miners.workers.dev/patch?patch=cli/cli@trunk"
 curl "https://false-green.ton-direct-miners.workers.dev/power?node_or_zone=TH_NP15_GEN-APND&interval_start=2026-12-28T17:00:00Z"
 curl "https://false-green.ton-direct-miners.workers.dev/rates?rate=3-month%20term%20SOFR"
 ```
@@ -93,12 +95,13 @@ curl "https://false-green.ton-direct-miners.workers.dev/rates?rate=3-month%20ter
 - `/macro` has yearly totals for whole countries. It has no monthly figures and no parts of the total, such as youth unemployment.
 - `/forecast` compares two forecasts in the United States only. Elsewhere it has one, and no chance of rain, because the source gives none there.
 - `/storm` reads official alerts in the United States only. Its grade uses our own fixed limits. It is not a warning service.
-- `/recorded` has the nearest airport, not the city centre. Outside the United States airports give no amount of rain. There, and where no airport is near, it gives an estimate of a NASA model and marks it as one.
+- `/recorded` has an airport within 80 km, not the city centre: of the six nearest ones, the closest with reports for at least 18 hours of that day. The answer names it and its distance. Outside the United States airports give no amount of rain. There, and where no airport is near, it gives an estimate of a NASA model and marks it as one.
 - `/air` has the official index for North America only. Elsewhere it needs 3 public sensors within 25 km. In our test Tokyo, Delhi and Beijing had too few, so it gave no value there.
 - `/travel` reads the US aviation authority only. It cannot see a single flight.
 - `/registry` knows only companies with an LEI. Most small companies have none. `/vendor` knows the EU and Northern Ireland only.
 - `/papers` compares words in titles, in Crossref and in arXiv. It does not read the papers. A retraction can reach Crossref late.
 - `/packages` reads lists of known flaws. It does not read code, contracts or web sites.
+- `/patch` reads public repositories on GitHub. It counts the results of CI and does not run the code.
 - `/power` has day-ahead prices for California, New York and some European zones, and no real-time prices. We found no licence text for the prices of the two US grids, only that they are public.
 - `/rates` has the newest value only. It has no mortgage rates: the terms of Freddie Mac do not let a program collect them.
 - Cost so far: 0. It runs on the free plan of Cloudflare Workers.
@@ -126,8 +129,9 @@ curl "https://false-green.ton-direct-miners.workers.dev/rates?rate=3-month%20ter
 | [Crossref](https://www.crossref.org/), with the Retraction Watch data | Papers and retractions |
 | [DataCite](https://datacite.org/), CC0 | Preprints of arXiv |
 | [OSV](https://osv.dev/) and [deps.dev](https://deps.dev/), CC BY 4.0 | Known flaws and released versions |
-| [California ISO](https://oasis.caiso.com/), [New York ISO](https://www.nyiso.com/), and SMARD.de of the Bundesnetzagentur through [Energy-Charts](https://www.energy-charts.info/), CC BY 4.0 | Power prices |
+| [California ISO](https://oasis.caiso.com/), [New York ISO](https://www.nyiso.com/), and SMARD.de of the Bundesnetzagentur, directly or through [Energy-Charts](https://www.energy-charts.info/), CC BY 4.0 | Power prices |
 | [New York Fed](https://www.newyorkfed.org/markets/reference-rates), [ECB](https://data.ecb.europa.eu/), [Bank of England](https://www.bankofengland.co.uk/boeapps/database/) (Open Government Licence v3.0) | Interest rates |
+| [GitHub API](https://docs.github.com/en/rest) | Results of CI |
 | Cloudflare and Google public DNS | Mail records |
 | Chainlink proof-of-reserve feeds and the token contracts, from public nodes | Reserves and supply |
 | Chainlink price feeds on BNB Chain, Arbitrum, Ethereum and Base, from public nodes. Addresses from the [Chainlink directory](https://data.chain.link/) | Prices of coins and currencies |

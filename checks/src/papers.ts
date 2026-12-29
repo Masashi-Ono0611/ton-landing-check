@@ -2,7 +2,7 @@ import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 import { grabJson, plain } from './get.ts';
 
 type Update = { DOI: string; type: string; source?: string; updated?: { 'date-parts': (number | null)[][] } };
-export type Work = { DOI: string; title?: string[]; type: string; author?: { family?: string; name?: string }[]; issued?: { 'date-parts': (number | null)[][] }; 'container-title'?: string[]; 'is-referenced-by-count'?: number; 'updated-by'?: Update[]; 'update-to'?: Update[] };
+export type Work = { DOI: string; title?: string[]; type: string; author?: { family?: string; given?: string; name?: string }[]; issued?: { 'date-parts': (number | null)[][] }; 'container-title'?: string[]; 'is-referenced-by-count'?: number; 'updated-by'?: Update[]; 'update-to'?: Update[] };
 const FIELDS = 'DOI,title,type,author,issued,container-title,is-referenced-by-count,updated-by,update-to';
 const HOST = 'https://api.crossref.org/works';
 const FILL = new Set('a an and any about academic abstract are article articles best by can cited did do doc does doi evidence find findings for from get give has have how i in into is it journal key latest list literature locate look me most of on or paper papers peer please published publication publications recent relevant research results review reviewed scholarly search show some studies study such that the there their these this title titles to top was were what when where which who with would you your'.split(' '));
@@ -25,20 +25,26 @@ export function standing(w: Work): { label: string | null; since: string | null;
 /** A notice about another paper is not a finding of its own. */
 const isNotice = (w: Work) => /^(faculty opinions recommendation|f1000prime recommendation|peer review) of\b/i.test(w.title?.[0] ?? '') || /^\W*(retraction|expression of concern|correction|corrigendum|erratum|withdrawal|notice of retraction|retraction note)\b/i.test(w.title?.[0] ?? '') && (w['update-to']?.length ?? 0) > 0;
 
+type Paper = ReturnType<typeof tidy>;
+const clear = (p: { standing: string }) => ['no retraction notice', 'preprint, not checked'].includes(p.standing);
 const tidy = (w: Work) => {
   const s = standing(w), first = w.author?.[0];
   return { title: clean((w.title?.[0] ?? '').replace(/<[^>]+>/g, ''), 220), doi: w.DOI, year: w.issued?.['date-parts']?.[0]?.[0] ?? null, first_author: first ? clean(first.family ?? first.name ?? '', 60) || null : null, journal: w['container-title']?.[0] ? clean(w['container-title'][0], 100) : null, type: w.type, cited_by: w['is-referenced-by-count'] ?? null, standing: s.label ?? (/^10\.48550\//i.test(w.DOI) ? 'preprint, not checked' : 'no retraction notice'), notice_date: s.since, notice_doi: s.notice };
 };
-type Preprint = { id: string; attributes: { titles?: { title: string }[]; creators?: { familyName?: string; name?: string }[]; publicationYear?: number; types?: { resourceTypeGeneral?: string } } };
+type Preprint = { id: string; attributes: { titles?: { title: string }[]; creators?: { familyName?: string; givenName?: string; name?: string }[]; publicationYear?: number; types?: { resourceTypeGeneral?: string } } };
 /** arXiv gives its DOIs through DataCite (CC0), and Crossref does not have them. */
-async function arxiv(want: string[]): Promise<Work[]> {
-  const p = new URLSearchParams({ query: want.map((w) => `titles.title:${w}`).join(' AND '), 'client-id': 'arxiv.content', 'page[size]': '25', sort: 'relevance' });
+async function arxiv(want: string[], text: string): Promise<Work[]> {
+  // The title can stand inside a longer question ("attention is all you need transformer"): also ask for runs of nearly all words.
+  const t = plain(text).split(' '), runs: string[] = [];
+  for (let n = t.length - 1; n >= Math.max(4, t.length - 2); n--) for (let i = 0; i + n <= t.length; i++) runs.push(`titles.title:"${t.slice(i, i + n).join(' ')}"`);
+  const quoted = [...text.matchAll(/["“]([^"”]{4,})["”]/g)].map((m) => `titles.title:"${plain(m[1]!)}"`);
+  const p = new URLSearchParams({ query: [`(${want.map((w) => `titles.title:${w}`).join(' AND ')})`, ...quoted, ...(t.length <= 14 ? runs : [])].join(' OR '), 'client-id': 'arxiv.content', 'page[size]': '25', sort: 'relevance' });
   const r = await grabJson<{ data: Preprint[] }>(`https://api.datacite.org/dois?${p}`, {}, 30);
   if (!Array.isArray(r?.data)) throw new UpstreamError('DataCite: no list');
   return r.data.map(preprint);
 }
 const isPreprint = (w: Work) => /^10\.48550\//i.test(w.DOI);
-const preprint = ({ id, attributes: a }: Preprint): Work => ({ DOI: id, type: a.types?.resourceTypeGeneral ? a.types.resourceTypeGeneral.toLowerCase() : 'preprint', title: a.titles?.slice(0, 1).map((t) => t.title), author: a.creators?.map((c) => ({ family: c.familyName ?? c.name })), issued: { 'date-parts': [[a.publicationYear ?? null]] }, 'container-title': [/^10\.48550\//i.test(id) ? 'arXiv' : ''].filter(Boolean) });
+const preprint = ({ id, attributes: a }: Preprint): Work => ({ DOI: id, type: a.types?.resourceTypeGeneral ? a.types.resourceTypeGeneral.toLowerCase() : 'preprint', title: a.titles?.slice(0, 1).map((t) => t.title), author: a.creators?.map((c) => ({ family: c.familyName ?? c.name, given: c.givenName })), issued: { 'date-parts': [[a.publicationYear ?? null]] }, 'container-title': [/^10\.48550\//i.test(id) ? 'arXiv' : ''].filter(Boolean) });
 const short = (s: string) => (s.length > 80 ? `${s.slice(0, 79)}…` : s);
 
 export async function papers(q: { query: string }): Promise<Answer> {
@@ -70,7 +76,7 @@ export async function papers(q: { query: string }): Promise<Answer> {
   type Page = { message: { 'total-results': number; items: Work[] } };
   const byTitle = new URLSearchParams({ 'query.title': text, rows: '10', select: FIELDS });
   // arXiv takes up to 20 seconds, so it starts now. Crossref wants one question at a time.
-  const waiting = arxiv(want).catch(() => null);
+  const waiting = arxiv(want, text).catch(() => null);
   let lost: unknown = null;
   const r = await grabJson<Page>(`${HOST}?${p}`, {}, 25, 4, 2000).catch((e) => { lost = e; return null; });
   const titled = lost ? null : await grabJson<Page>(`${HOST}?${byTitle}`, {}, 25, 3, 2000).catch(() => null);
@@ -94,14 +100,25 @@ export async function papers(q: { query: string }): Promise<Answer> {
   }).filter(({ w }) => { const k = w.DOI.toLowerCase(); return seen.has(k) ? false : (seen.add(k), true); });
   // Crossref always gives something. A paper that shares few words with the question is not an answer.
   const good = fit.filter((x) => x.share >= 0.5 || named(x.w));
-  const top = (good.length ? good : fit).slice(0, 5).map((x) => tidy(x.w));
+  // Copies carry the title and the author of a famous paper under another DOI. One line for each paper is enough, but a flagged one always shows.
+  const lines: Paper[] = [], copies: { of: Paper; doi: string }[] = [], seenKeys = new Map<string, Paper>();
+  for (const { w } of good.length ? good : fit) {
+    const one = tidy(w), by = w.author?.[0], own = by?.family && by.given ? `${plain(w.title?.[0] ?? '')}|${plain(by.family)}|${plain(by.given).split(' ')[0]}` : null;
+    const first = own ? seenKeys.get(own) : undefined;
+    if (first && clear(one)) { copies.push({ of: first, doi: one.doi }); continue; }
+    if (own && !first) seenKeys.set(own, one);
+    lines.push(one);
+  }
+  // A retracted paper further down the list takes the last line: nobody would see it otherwise.
+  const late = lines.slice(5).filter((x) => !clear(x));
+  const top = late.length ? [...lines.slice(0, 4), late[0]!] : lines.slice(0, 5), twins = copies.filter((c) => top.includes(c.of));
   const more = { total_matches: good.length, crossref_loose_matches: main ? r!.message['total-results'] : null, papers: top, paper_titles: top.map((x) => x.title), dois: top.map((x) => x.doi) };
   if (!top.length && !pre) return { ...base, status: 'search_incomplete', ...more, brief: 'No paper was found, but one source did not answer.', answer: `Crossref gave no paper for "${want.join(' ')}", and the preprints of arXiv could not be read. Try again later.` };
   if (!top.length) return { ...base, status: 'nothing_found', ...more, brief: 'No paper was found.', answer: `Crossref gave no paper for "${want.join(' ')}". This does not show that there is no research on it.` };
-  const flagged = top.filter((x) => !['no retraction notice', 'preprint, not checked'].includes(x.standing)), drafts = top.filter((x) => x.standing === 'preprint, not checked').length;
+  const flagged = top.filter((x) => !clear(x)), drafts = top.filter((x) => x.standing === 'preprint, not checked').length;
   const line = top.map((x, i) => `${i + 1}. ${x.title} (${[x.first_author, x.year].filter(Boolean).join(', ')}; DOI ${x.doi})${x.standing === 'no retraction notice' ? '' : x.standing === 'preprint, not checked' ? ' [arXiv preprint]' : ` [${x.standing.toUpperCase()}${x.notice_date ? ` ${x.notice_date}` : ''}]`}`).join(' ');
   return {
-    ...base, status: !good.length ? 'only_weak_matches' : flagged.length ? 'found_some_flagged' : 'found', ...more, brief: short(!good.length ? 'No close match. Only weak ones.' : flagged.length ? `${flagged.length} of ${top.length} papers found is retracted or in doubt.` : `Found: ${top[0].title}`),
-    answer: `${good.length ? `Papers found: ${line}` : `No paper is a close match. The nearest ones share few words with the question: ${line}`} ${flagged.length ? `Do not rely on the ${flagged.length === 1 ? 'one' : flagged.length} marked in capitals.` : main ? 'None of these has a retraction notice in Crossref.' : ''}${drafts ? ' A preprint is not peer reviewed, and Crossref holds no notices about it.' : ''}${pre ? '' : ' The preprints of arXiv could not be read.'}${main ? '' : ' Crossref did not answer, so this list has only preprints of arXiv.'} We matched words in the title, authors and journal. We did not read the papers, so this list does not say what they prove. ${main ? `Crossref gives ${r!.message['total-results'].toLocaleString('en-US')} loose matches. ` : ''}We looked at ${fit.length} work${fit.length === 1 ? '' : 's'}, by relevance and not by date, and ${good.length} ${good.length === 1 ? 'fits' : 'fit'}.`,
+    ...base, status: !good.length ? 'only_weak_matches' : flagged.length ? 'found_some_flagged' : 'found', ...more, brief: short(!good.length ? 'No close match. Only weak ones.' : flagged.length ? `${flagged.length} of ${top.length} papers shown is retracted or in doubt.` : `Found: ${top[0].title}`),
+    answer: `${good.length ? `Papers found: ${line}` : `No paper is a close match. The nearest ones share few words with the question: ${line}`} ${flagged.length ? `Do not rely on the ${flagged.length === 1 ? 'one' : flagged.length} marked in capitals.${late.length > 1 ? ` ${late.length - 1} more further down the list ${late.length === 2 ? 'is' : 'are'} flagged too.` : ''}` : main ? 'None of these has a retraction notice in Crossref.' : ''}${drafts ? ' A preprint is not peer reviewed, and Crossref holds no notices about it.' : ''}${pre ? '' : ' The preprints of arXiv could not be read.'}${main ? '' : ' Crossref did not answer, so this list has only preprints of arXiv.'}${twins.length ? ` ${twins.length} more record${twins.length === 1 ? ' has' : 's have'} the same title and first author under another DOI (${twins.length > 3 ? 'for example ' : ''}${twins.slice(0, 3).map((c) => c.doi).join(', ')}): check which one you cite.` : ''} We matched words in the title, authors and journal. We did not read the papers, so this list does not say what they prove. ${main ? `Crossref gives ${r!.message['total-results'].toLocaleString('en-US')} loose matches. ` : ''}We looked at ${fit.length} work${fit.length === 1 ? '' : 's'}, by relevance and not by date, and ${good.length} ${good.length === 1 ? 'fits' : 'fit'}.`,
   };
 }

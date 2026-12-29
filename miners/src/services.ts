@@ -1,12 +1,12 @@
 import { Address, type Cell } from '@ton/core';
-import { BlockNotFoundError, formatGwei, formatUnits, type PublicClient } from 'viem';
+import { BlockNotFoundError, formatGwei, formatUnits, parseAbi, type PublicClient } from 'viem';
 import { EVM, EVM_ADDRESS, findTonAddress, resolveChain } from './chains';
 import { InputError, UpstreamError } from './errors';
 import { ABI, evm, isRevert, readErc20, resolveOwner, resolveToken, type Erc20, type Hex } from './evm';
 import { parseName, walletOf } from './names';
 import { units } from './num';
 import { jettonBalance, MethodError, parseTonAddress, readJetton, withTon, type Jetton, type Ton } from './ton';
-import { isStable, TOKENS, tokenBySymbol } from './tokens';
+import { isStable, TOKENS, tokenByName, tokenBySymbol } from './tokens';
 
 export type Answer = Record<string, unknown>;
 
@@ -84,8 +84,10 @@ export async function supply(q: { token: string; chain: string | null }): Promis
   const text = q.token.trim();
   if (!text) throw new InputError('Missing "token".');
   const chain = resolveChain(q.chain, text);
-  const words = text.replace(/₮/g, 'T').split(/[^A-Za-z0-9]+/).filter(Boolean);
-  const bySymbol = () => words.find((w) => tokenBySymbol(chain, w));
+  // "on Arbitrum" names the place, not the token ARB.
+  const subjectText = text.replace(/\b(on|in)\s+(the\s+)?(arbitrum|optimism|op|polygon|avalanche|bnb|bsc|base|ethereum|ton)\b/gi, ' ');
+  const subjectWords = subjectText.replace(/₮/g, 'T').split(/[^A-Za-z0-9]+/).filter(Boolean);
+  const bySymbol = () => (subjectWords.find((w) => tokenBySymbol(chain, w)) ?? tokenByName(chain, subjectText));
 
   if (chain === 'ton') {
     const subject = findTonAddress(text) ?? bySymbol();
@@ -143,10 +145,41 @@ async function coinUsd(symbol: string): Promise<number | null> {
 /** Small amounts in full digits, not as 1.2e-7. */
 export const smallUsd = (n: number) => `$${n.toLocaleString('en-US', { maximumSignificantDigits: 3 })}`;
 
+/**
+ * The network can put the whole question into "block". A sentence that names a block asks about that block,
+ * and one that names another time cannot be answered with the price of now. Any other sentence asks for now.
+ */
+export function blockIn(text: string): string {
+  const t = text.trim();
+  if (/^((the )?(latest|current)( block)?|now|null|none|n\/a)$/i.test(t)) return '';
+  const said = [...t.matchAll(/\bblocks?(?:\s+(?:number|height|no\.?))?\s*#?\s*(\d[\d,]*)\b/gi)].map((m) => m[1]!.replace(/,$/, ''));
+  if (said.length > 1 || (said.length && /\b(average|mean|median|between|range|since|from|highest|lowest)\b/i.test(t))) throw new InputError('This service reads one block at a time, not a range of blocks.');
+  if (said.length) return said[0]!;
+  if (t.split(/\s+/).length < 3) return t;
+  if (/\b(was|were|yesterday|ago|last(?! block)|previous|past|average|tomorrow|forecast|(?:19|20)\d\d-\d\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d)/i.test(t)) throw new InputError('This service reads the gas price of now, or of one block by its number. It has no price for another time.');
+  return '';
+}
+
+/** The full fee of a plain transfer on a rollup: execution, and the share of what it costs to post the data to Ethereum. */
+const L1_ORACLE = '0x420000000000000000000000000000000000000F' as const; // GasPriceOracle, on every OP Stack chain
+const L1_FEE = [{ type: 'function', name: 'getL1FeeUpperBound', stateMutability: 'view', inputs: [{ type: 'uint256' }], outputs: [{ type: 'uint256' }] }, { type: 'function', name: 'getOperatorFee', stateMutability: 'view', inputs: [{ type: 'uint256' }], outputs: [{ type: 'uint256' }] }] as const;
+const PLAIN_TRANSFER_BYTES = 110n; // an unsigned type 2 transfer; the oracle adds the 68 bytes of the signature
+async function rollupFee(client: PublicClient, chain: string, price: bigint): Promise<bigint | null> {
+  try {
+    if (chain === 'arbitrum') { // its gas estimate already holds the posting cost
+      const a = '0x000000000000000000000000000000000000dEaD' as const;
+      return (await client.estimateGas({ account: a, to: a, value: 0n })) * price;
+    }
+    const at = { address: L1_ORACLE, abi: L1_FEE } as const;
+    const [posting, operator] = await Promise.all([client.readContract({ ...at, functionName: 'getL1FeeUpperBound', args: [PLAIN_TRANSFER_BYTES] }), client.readContract({ ...at, functionName: 'getOperatorFee', args: [21000n] }).catch((e) => { if (isRevert(e)) return 0n; throw e; })]);
+    return price * 21000n + posting + operator;
+  } catch { return null; } // the price itself is still a good answer
+}
+
 export async function gas(q: { chain: string; block?: string }): Promise<Answer> {
   if (!q.chain.trim()) throw new InputError('Missing "chain".');
   const chain = resolveChain(q.chain, '');
-  const named = (q.block ?? '').trim().replace(/^latest$/i, '');
+  const named = blockIn(q.block ?? '');
   if (named && !/^#?(\d+|\d{1,3}(,\d{3})+)$/.test(named)) throw new InputError(`"${q.block}" is not a block number.`);
   const wanted = named.replace(/[,#]/g, '');
   if (chain === 'ton') {
@@ -185,11 +218,14 @@ export async function gas(q: { chain: string; block?: string }): Promise<Answer>
   const base = b.baseFeePerGas ?? null;
   const next = chain === 'ethereum' && base !== null ? nextBaseFee(base, b.gasUsed, b.gasLimit) : null;
   const rollup = ['base', 'optimism', 'arbitrum'].includes(chain);
+  const posted = rollup ? await rollupFee(client, chain, price) : null;
   const cost = formatUnits(price * 21000n, 18);
+  const inUsd = (coins: string) => (usd === null ? null : Number((Number(coins) * usd).toPrecision(3)));
+  const all = posted === null ? null : formatUnits(posted, 18);
   const dollars = usd === null ? null : Number((Number(cost) * usd).toPrecision(3));
-  return { gas_price_gwei: gwei(price), base_fee_gwei: base === null ? null : gwei(base), next_base_fee_gwei: next === null ? null : gwei(next), priority_fee_gwei: tip === null ? null : gwei(tip), ...(rollup ? {} : { transfer_cost_native: cost }), execution_cost_native: cost, transfer_fee_usd: rollup ? null : dollars, execution_fee_usd: dollars, posting_fee_included: !rollup, unit: 'gwei',
+  return { gas_price_gwei: gwei(price), base_fee_gwei: base === null ? null : gwei(base), next_base_fee_gwei: next === null ? null : gwei(next), priority_fee_gwei: tip === null ? null : gwei(tip), ...(rollup ? (all ? { transfer_cost_native: all } : {}) : { transfer_cost_native: cost }), execution_cost_native: cost, transfer_fee_usd: rollup ? (all ? inUsd(all) : null) : dollars, execution_fee_usd: dollars, posting_fee_included: !rollup || all !== null, unit: 'gwei',
     chain, block: Number(b.number), source: evmSource(chain), as_of: new Date(Number(b.timestamp) * 1000).toISOString(),
-    answer: `The current gas price on ${chain} is ${formatGwei(price)} gwei. The latest block is ${b.number} (${new Date(Number(b.timestamp) * 1000).toISOString()}).${base === null ? '' : ` Its base fee is ${formatGwei(base)} gwei${next === null ? '' : ` and the next block's will be ${formatGwei(next)} gwei`}.`}${tip === null ? '' : ` The usual priority fee (tip) is ${formatGwei(tip)} gwei, the middle of the medians of the last 5 blocks.`} A plain ${symbol} transfer (21,000 gas) costs about ${cost} ${symbol}${dollars === null ? '' : ` (${smallUsd(dollars)})`} at this price${rollup ? ', plus a small charge for posting data to Ethereum' : ''}.` };
+    answer: `The current gas price on ${chain} is ${formatGwei(price)} gwei. The latest block is ${b.number} (${new Date(Number(b.timestamp) * 1000).toISOString()}).${base === null ? '' : ` Its base fee is ${formatGwei(base)} gwei${next === null ? '' : ` and the next block's will be ${formatGwei(next)} gwei`}.`}${tip === null ? '' : ` The usual priority fee (tip) is ${formatGwei(tip)} gwei, the middle of the medians of the last 5 blocks.`} A plain ${symbol} transfer (21,000 gas) costs about ${cost} ${symbol}${dollars === null ? '' : ` (${smallUsd(dollars)})`} at this price${!rollup ? '' : all ? `. With the cost of posting its data to Ethereum it is at most about ${all} ${symbol}${usd === null ? '' : ` (${smallUsd(inUsd(all)!)})`}` : ', plus a small charge for posting data to Ethereum'}.` };
 }
 
 /** gas_flat_pfx#d1 flat_gas_limit:uint64 flat_gas_price:uint64 other:GasLimitsPrices; gas_prices_ext#de gas_price:uint64 */
@@ -285,15 +321,9 @@ export async function liquidity(q: { pool: string; chain: string | null }): Prom
   const client = evm(chain);
   const { number, meta } = await evmMeta(client, chain);
   const pool = EVM_ADDRESS.test(text) ? resolveToken(chain, EVM_ADDRESS.exec(text)![0]) : await poolByName(client, chain, text, number);
-  const read = async (functionName: 'token0' | 'token1') => {
-    try {
-      return await client.readContract({ address: pool, abi: ABI, functionName, blockNumber: number });
-    } catch (e) {
-      if (isRevert(e)) throw new InputError(`${pool} is not a two-token pool contract on ${chain}.`);
-      throw e;
-    }
-  };
+  const read = (functionName: 'token0' | 'token1') => client.readContract({ address: pool, abi: ABI, functionName, blockNumber: number }).catch((e) => { if (isRevert(e)) return null; throw e; });
   const [a0, a1] = await Promise.all([read('token0'), read('token1')]);
+  if (!a0 || !a1) return shared(chain, pool, number, meta);
   const [t0, t1] = await Promise.all([readErc20(client, a0, number), readErc20(client, a1, number)]);
   let held = await Promise.all([t0, t1].map(async (t) =>
     amountOf(await client.readContract({ address: t.address, abi: ABI, functionName: 'balanceOf', args: [pool], blockNumber: number }), t.decimals)));
@@ -306,12 +336,64 @@ export async function liquidity(q: { pool: string; chain: string | null }): Prom
     const [r0, r1] = await constantProductReserves(client, pool, chain, number);
     held = [amountOf(r0, t0.decimals), amountOf(r1, t1.decimals)]; // coins sent to the pool by mistake are not liquidity
   }
+  if (usd[0] === null && usd[1] === null) { // no dollar coin and no ether in the pool: use the market of one of its tokens
+    usd[0] = await marketUsd(client, chain, t0, number);
+    if (ratio !== null && usd[0] !== null) usd[1] = usd[0] / ratio;
+    else usd[1] = await marketUsd(client, chain, t1, number);
+    if (ratio !== null && usd[0] === null && usd[1] !== null) usd[0] = usd[1] * ratio;
+  }
   const sides = [t0, t1].map((t, i): Side => ({ symbol: t.symbol, address: t.address, amount: held[i], usd: usd[i] === null ? null : held[i] * usd[i]! })) as [Side, Side];
   return pooled(sides, pool, ratio !== null ? 'concentrated-liquidity pool' : 'constant-product pool', meta, chain);
 }
 
-function pooled(sides: [Side, Side], pool: string, dex: string, meta: object, chainName: string): Answer {
-  const { usd, method } = valuePool(sides);
+/** Value a pool of many tokens. With known weights one priced token is enough, because each token holds its fixed share of the value. */
+export function valueMany(sides: Side[], weights: number[] | null): { usd: number; method: string } {
+  const priced = sides.flatMap((s, i) => (s.usd === null || !Number.isFinite(s.usd) ? [] : [{ usd: s.usd, weight: weights?.[i] ?? 0 }]));
+  const sum = priced.reduce((t, s) => t + s.usd, 0);
+  if (priced.length === sides.length) return { usd: sum, method: 'sum of all reserves' };
+  const known = priced.reduce((t, s) => t + s.weight, 0);
+  if (known <= 0) throw new InputError('Not every token in this pool can be priced from an on-chain market, so its value is not known.');
+  return { usd: sum / known, method: `the priced reserves divided by their ${Math.round(known * 1000) / 10}% share of the pool` };
+}
+
+const MANY = parseAbi([
+  'function getVault() view returns (address)', 'function getPoolId() view returns (bytes32)', 'function getNormalizedWeights() view returns (uint256[])',
+  'function getPoolTokens(bytes32) view returns (address[] tokens, uint256[] balances, uint256 lastChangeBlock)',
+  'function coins(uint256) view returns (address)', 'function balances(uint256) view returns (uint256)',
+]);
+const COIN = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'; // how Curve writes the native coin
+
+/** Balancer v2 keeps the tokens of all pools in one vault. Curve pools hold their own, in a numbered list. */
+async function shared(chain: string, pool: Hex, blockNumber: bigint, meta: object): Promise<Answer> {
+  const client = evm(chain, undefined, true, 4096);
+  const orNull = <T>(p: Promise<T>) => p.catch((e) => { if (isRevert(e)) return null; throw e; });
+  const at = { address: pool, abi: MANY, blockNumber } as const;
+  const [vault, id, first] = await Promise.all([orNull(client.readContract({ ...at, functionName: 'getVault' })), orNull(client.readContract({ ...at, functionName: 'getPoolId' })), orNull(client.readContract({ ...at, functionName: 'coins', args: [0n] }))]);
+  let found: { token: Hex; raw: bigint }[] = [], weights: number[] | null = null, dex = '';
+  if (vault && id) {
+    const [held, shares] = await Promise.all([client.readContract({ address: vault, abi: MANY, functionName: 'getPoolTokens', args: [id], blockNumber }), orNull(client.readContract({ ...at, functionName: 'getNormalizedWeights' }))]);
+    // Some pools list their own pool token, which is not a reserve.
+    found = held[0].map((token, i) => ({ token, raw: held[1][i] })).filter((t) => t.token.toLowerCase() !== pool.toLowerCase());
+    weights = shares ? shares.map((w) => Number(w) / 1e18) : null;
+    dex = 'Balancer v2 pool';
+  } else if (first) {
+    const list = await Promise.all([0n, 1n, 2n, 3n, 4n, 5n, 6n, 7n].map(async (i) => { const [token, raw] = await Promise.all([orNull(client.readContract({ ...at, functionName: 'coins', args: [i] })), orNull(client.readContract({ ...at, functionName: 'balances', args: [i] }))]); if (token && raw === null) throw new InputError(`One of the reserves of ${pool} cannot be read, so its total is not known.`); return token && raw !== null ? { token, raw } : null; }));
+    found = list.filter((t) => t !== null);
+    dex = 'Curve pool';
+  }
+  if (found.length < 2) throw new InputError(`${pool} on ${chain} is not a pool type that this service can read. It reads Uniswap v2 and v3 style, Balancer v2 and Curve pools.`);
+  const sides = await Promise.all(found.map(async ({ token, raw }): Promise<Side> => {
+    const native = token.toLowerCase() === COIN, wrapped = EVM[chain].symbol === 'ETH' ? (TOKENS[chain]?.WETH as Hex | undefined) : undefined; // WETH prices only a native coin that is ether
+    if (native && !wrapped) return { symbol: EVM[chain].symbol, address: 'native', amount: amountOf(raw, 18), usd: null };
+    const t = await readErc20(client, native ? wrapped! : token, blockNumber);
+    const price = await marketUsd(client, chain, t, blockNumber), amount = amountOf(raw, t.decimals);
+    return { symbol: native ? EVM[chain].symbol : t.symbol, address: native ? 'native' : t.address, amount, usd: price === null ? null : amount * price };
+  }));
+  return pooled(sides, pool, dex, meta, chain, valueMany(sides, weights));
+}
+
+function pooled(sides: Side[], pool: string, dex: string, meta: object, chainName: string, value = valuePool(sides as [Side, Side])): Answer {
+  const { usd, method } = value;
   const pair = sides.map((s) => s.symbol ?? s.address).join('/');
   return { liquidity_usd: Math.round(usd * 100) / 100, pool, pool_name: pair, pool_type: dex, reserves: sides, method, ...meta,
     answer: `The ${pair} pool ${pool} (${dex}) on ${chainName} holds about $${usd.toLocaleString('en-US', { maximumFractionDigits: 0 })} of total liquidity: ${sides.map((s) => `${s.amount} ${s.symbol ?? s.address}`).join(' and ')}. USDC, USDT and DAI are counted at $1.` };
@@ -373,6 +455,27 @@ async function priceUsd(client: PublicClient, chain: string, t: Erc20, blockNumb
   const wethFirst = BigInt(WETH) < BigInt(USDC);
   const p = await v3Price(client, pool, wethFirst ? weth : usdc, wethFirst ? usdc : weth, blockNumber);
   return p === null ? null : wethFirst ? p : 1 / p;
+}
+
+const ACTIVE = parseAbi(['function liquidity() view returns (uint128)']);
+/** The price of any token from its deepest Uniswap v3 market against USDC or ether. A thin market is no price, because anybody can move it. */
+const THIN = 100_000;
+async function marketUsd(client: PublicClient, chain: string, t: Erc20, blockNumber: bigint): Promise<number | null> {
+  if (isStable(chain, t.address)) return 1;
+  const { WETH, USDC } = TOKENS[chain] ?? {};
+  if (!WETH || !USDC) return null;
+  const ether = t.address.toLowerCase() === WETH.toLowerCase();
+  const quotes: Erc20[] = [{ address: USDC as Hex, decimals: 6, symbol: 'USDC' }, ...(ether ? [] : [{ address: WETH as Hex, decimals: 18, symbol: 'WETH' }])];
+  const all = await Promise.all(quotes.map(async (quote) => {
+    const pool = await bestV3Pool(client, chain, t.address, quote.address, [100, 500, 3000, 10000], blockNumber);
+    if (!pool) return null;
+    const first = BigInt(t.address) < BigInt(quote.address);
+    const active = await client.readContract({ address: pool, abi: ACTIVE, functionName: 'liquidity', blockNumber });
+    if (active === 0n) return null; // the last price stays in the pool after everybody has left
+    const [one, raw, p] = await Promise.all([quote.symbol === 'USDC' ? 1 : marketUsd(client, chain, quote, blockNumber), client.readContract({ address: quote.address, abi: ABI, functionName: 'balanceOf', args: [pool], blockNumber }), v3Price(client, pool, first ? t : quote, first ? quote : t, blockNumber)]);
+    return one === null || !p ? null : { usd: (first ? p : 1 / p) * one, depth: amountOf(raw, quote.decimals) * one };
+  }));
+  return all.filter((x) => x !== null && x.depth >= THIN).sort((a, b) => b!.depth - a!.depth)[0]?.usd ?? null;
 }
 
 /** "WETH/USDC", "Uniswap v3 USDC-WETH 0.05%". Picks the deepest Uniswap v3 pool when no fee is given. */

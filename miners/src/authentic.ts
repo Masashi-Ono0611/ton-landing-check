@@ -299,19 +299,27 @@ export function classify(input: string): Code | null {
   return /\d/.test(bare) && bare.length <= 60 ? { kind: 'serial', code: bare } : null;
 }
 
-/** The code inside a product text such as "Apple iPhone 15, serial C39XK0ABCD" or "Barilla spaghetti 8076809513753". */
+/** The code inside a product text, or nothing. Texts are such as "Apple iPhone 15, serial C39XK0ABCD" or "Barilla spaghetti 8076809513753". */
 export function codeIn(product: string): string {
   const t = product.trim();
   const whole = classify(t);
   if (whole && whole.kind !== 'serial') return t;
   const said = /\b(?:serial(?: number| no\.?)?|s\/n|sn)\s*[:#]?\s*(?:is\s+)?([A-Z0-9][A-Z0-9-]{3,29})\b/i.exec(t)?.[1];
-  if (said && /\d/.test(said)) return `serial ${said}`;
+  if (said && (/\d/.test(said) || /^[A-Z-]{5,}$/.test(said))) return `serial ${said}`;
   const found = [...new Set([...(t.match(/\b\d(?:[ -]?\d){7,14}\b|\b\d(?:-?\d){8}-?X\b/g) ?? []), ...(t.match(/\b[A-HJ-NPR-Z0-9]{17}\b/g) ?? []), ...(t.match(/(?:https?:\/\/)?t\.me\/\S+|(?:^|\s)@\w{4,32}|\+888[\d ]{4,15}/g) ?? [])]
     .map((x) => x.trim()).filter((x) => { const k = classify(x)?.kind; return k && k !== 'serial'; }))];
   if (found.length) return found.join(', ');
   // One word with digits can be a code by itself. A name such as "iPhone 15" is not one.
   if (whole && !/\s/.test(t)) return t;
-  throw new InputError(`No code was found in "${t.slice(0, 80)}". A name alone proves nothing: send the barcode, ISBN, IMEI, VIN or serial number, or the Telegram gift with its number.`);
+  return '';
+}
+
+/** A description without a code. That is a common question, and "it cannot be known from this" is its true answer. */
+export function unproven(product: string): Answer {
+  const medicine = /\b(\d+\s*(mg|mcg|ml|iu)\b|tablets?|capsules?|suspension|syrup|vaccine|injection|medicines?|drugs?)/i.test(product);
+  const paper = /\b(certificate|card|receipt|papers?|box|hologram|seal|label|qr)\b/i.test(product);
+  return { verdict: 'undetermined', authentic: null, not_checked: 1, product: product.trim().slice(0, 200), items: [], source: 'none: the request holds no code that a registry could confirm', as_of: new Date().toISOString(),
+    answer: `Inconclusive: nothing in this description can prove that the item is genuine, or that it is a copy. A name, a price, a photo and a story can all be copied or invented.${paper ? ' That is also true for a certificate, a box, a receipt or a seal: they are sold together with copies.' : ''} ${medicine ? 'For a medicine, do not take it while there is a doubt. Send the pack\'s barcode, and ask a pharmacist or the medicines regulator to check the batch number and the serial number on the pack.' : 'To get further, send its barcode, ISBN, IMEI, vehicle number or serial number, or the number of a Telegram gift. Then ask the maker or an authorized dealer to confirm that number for this item.'}` };
 }
 
 export async function authentic(q: { code: string; brand: string }): Promise<Answer> {
@@ -322,6 +330,7 @@ export async function authentic(q: { code: string; brand: string }): Promise<Ans
   const parts = q.code.split(/[,;\n]| and /i).filter((t) => t.trim()).map((t) => ({ t: t.trim(), c: classify(t) }));
   const codes = both ? [{ kind: 'gift' as const, code: `${both.slug}-${both.id}` }] : parts.flatMap((p) => (p.c ? [p.c] : [])).slice(0, 4);
   const left = both ? 0 : parts.length - codes.length; // never call the whole request genuine when a part of it was not checked
+  if (!codes.length && !/\d{8,}/.test(q.code)) return unproven(q.code);
   if (!codes.length) throw new InputError(`"${q.code.trim().slice(0, 80)}" is not a product number, serial number, Telegram gift or TON address.`);
   const found = await Promise.allSettled(codes.map((c): Promise<Finding> | Finding => {
     if (c.kind === 'gtin') return gtin(c.code);

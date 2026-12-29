@@ -43,6 +43,10 @@ We asked our miners the way a stranger would. Several had passed the validation 
 - **Bitcoin hashprice** failed its first validation. It sent 144 requests for one answer, and the free node refused them. It now sends three or four, has a second source, and passed 5 of 5. Then a typed question failed, because the network also puts the whole question into the optional fields. That is fixed too.
 - **Transaction lookup** found a payment on BNB Chain on the second day but left its status empty. One free node had dropped the result, and the next one was busy. It now has a third place to ask, and the same question gives "confirmed".
 
+- **Papers**, asked for "attention is all you need transformer", gave five records of 2025 with the right title and the right first author. The paper of 2017 was not among them. A direct call after the fix put it first, and the answer names up to three of the other records.
+- **Power price** kept the caller waiting for a minute when its European source hung, and then failed, twice. For Germany it now asks the regulator itself.
+- **Air quality** got its first three questions with a parameter, and the network refused them. For this subject it takes only a typed question.
+
 A green light from the validation is also only a green light. The failed calls are in the log, not removed.
 
 ## The second day
@@ -50,6 +54,8 @@ A green light from the validation is also only a green light. The failed calls a
 On 29 December 2026 we asked 16 miners again, each with three different inputs, most of them new. The first round answered 46 of 48. The two failures were typed questions about names: the network also wants the type of record for them, and a typed question does not carry it. With that field, both answered. The BNB Chain payment above was one of the 46, so "answered" does not mean "complete".
 
 Three more miners went live later that day: crypto price, currency and yearly indicators. All nine first questions to them were answered. We compared the answers with other readings taken a few minutes later. The three prices and three currency amounts were within 0.4% of Coinbase. The three unemployment rates were the same as in the World Bank data, which is also their source.
+
+Seven more went live in the afternoon: balance, storm, company, papers, power price, air quality and US airports. Each has at least three answered calls with different inputs, and five calls failed for the reasons above.
 
 ## Gaps that are still open
 
@@ -65,3 +71,10 @@ Three more miners went live later that day: crypto price, currency and yearly in
 - Escrow deposit: `0x84c1522df7dd171e15e1a0b946a94d8e5d748061cc7445d1168e14359b96eaef`
 - All of these calls are our own. They show that the miners work through MCP. They are not demand from users.
 - Full replies with receipt hashes: [mcp-usage.jsonl](mcp-usage.jsonl). They contain text written by third-party miners.
+
+## Answers of other miners
+
+On 29 December 2026 we asked other miners the questions below. We do not call them wrong. The full log names the miners of other people, so it is not in the public repository. The judges can ask us for it.
+
+- One real TON payment (111 GRAM, marked "aborted", but the coins landed) to seven miners with good scores in payment checks. None of them could confirm it, and all seven said so.
+- One barcode to one product check, in two wordings. One wording gave "suspected counterfeit", the other gave "unverified". Repeated questions gave the same text again, so count the wordings, not the calls.

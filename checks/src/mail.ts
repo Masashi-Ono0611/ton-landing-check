@@ -25,6 +25,29 @@ function resolver(): Ask {
   };
 }
 
+const RR: Record<string, number> = { A: 1, NS: 2, CNAME: 5, SOA: 6, PTR: 12, MX: 15, TXT: 16, AAAA: 28, SRV: 33, DS: 43, DNSKEY: 48, TLSA: 52, NAPTR: 35, SSHFP: 44, SVCB: 64, HTTPS: 65, CAA: 257 };
+const DNS_WORD: Record<number, string> = { 0: 'NOERROR', 1: 'FORMERR', 2: 'SERVFAIL', 3: 'NXDOMAIN', 4: 'NOTIMP', 5: 'REFUSED' };
+export type Look = (name: string, type: string) => Promise<{ status: number; count: number; plain: string[] }>;
+/** One lookup, exactly as it was asked for. A refusal of the name servers is an answer here, not a failure of this service. */
+const look: Look = async (name, type) => {
+  let bad: number | null = null;
+  for (const server of SERVERS) {
+    try {
+      const res = await fetch(`${server}?name=${encodeURIComponent(name)}&type=${type}`, { headers: { accept: 'application/dns-json' }, signal: AbortSignal.timeout(6000) });
+      if (!res.ok) { await res.body?.cancel(); continue; }
+      const b = (await res.json()) as { Status: number; Answer?: { type: number; data: string }[] };
+      if (b.Status !== 0 && b.Status !== 3) { bad = b.Status; continue; } // one resolver can have a bad moment, so ask the other one too
+      // Only short records without free text are shown, because a DNS record is text from a stranger.
+      const got = (b.Answer ?? []).filter((r) => r.type === RR[type]); // an alias on the way is not a record of the type
+      return { status: b.Status, count: got.length, plain: got.map((r) => r.data).filter((d) => /^[\da-z._: -]{1,120}$/i.test(d)).slice(0, 6) };
+    } catch { /* try the other resolver */ }
+  }
+  if (bad === null) throw new UpstreamError(`no resolver answered for ${type}`);
+  return { status: bad, count: 0, plain: [] };
+};
+/** Mail records that live in a TXT record, and the name that holds each of them. */
+const HELD: Record<string, string> = { SPF: '', DMARC: '_dmarc.', DKIM: '_domainkey.', BIMI: 'default._bimi.', 'MTA-STS': '_mta-sts.', 'TLS-RPT': '_smtp._tls.' };
+
 const SELECTORS = ['google', 'selector1', 'selector2', 's1', 's2', 'k1', 'k2', 'default', 'dkim', 'mail', 'fm1', 'pm', 'zoho'];
 const TWO = /^(co|com|net|org|ac|gov|edu|go|or|ne|gob|gouv|gen)\.[a-z]{2}$/;
 
@@ -167,15 +190,26 @@ export function headers(message: string) {
   return { from: dom(from[0]), many_from: from.length > 1 || boxes(from[0]).length > 1, name: from[0]?.match(/^"?([^"<]*?)"?\s*</)?.[1] ?? '', reply: dom(all('Reply-To')[0]), path: dom(all('Return-Path')[0]), signed: all('DKIM-Signature').map((d) => d.match(/\bd=([^;\s]+)/)?.[1]?.toLowerCase()).filter((x): x is string => !!x), spf: res('spf'), dkim: res('dkim'), dmarc: res('dmarc'), judged: auth.match(/\bheader\.from=([a-z0-9.-]+)/i)?.[1]?.toLowerCase().replace(/\.$/, '') ?? null };
 }
 
-export async function mail(q: { domain: string; message: string; record_type?: string }, ask: Ask = resolver()): Promise<Answer> {
+export async function mail(q: { domain: string; message: string; record_type?: string }, ask: Ask = resolver(), direct: Look = look): Promise<Answer> {
   if (q.message.length > 20_000) throw new InputError('"message" is too long. The headers are enough.');
   const h = q.message.trim() ? headers(q.message) : null;
   if (!q.domain && !h?.from) throw new InputError(h ? 'No sender address was found in "message". Send the raw headers.' : 'Give "domain", or "message" with the raw email headers.');
-  const d = await domainCheck(host(h?.from ?? q.domain), ask);
-  // The network asks for one record type. The check reads all that matter for spoofing, and this says how that one lookup went.
-  const type = q.record_type?.trim().toUpperCase() ?? '';
-  const named = !type || h ? '' : !d.exists ? `The ${['MX', 'TXT'].includes(type) ? type : 'DNS'} lookup found no such name (NXDOMAIN). `
-    : type === 'MX' ? d.receives_mail === false ? 'The MX lookup worked: the only record is "0 .", which means that this domain takes no mail. ' : `The MX lookup worked: ${d.mx.length ? d.mx.map((x) => x.replace(/\.$/, '')).join(', ') : 'there are no usable MX records'}. ` : ['TXT', 'SPF', 'DMARC'].includes(type) && d.spf.state !== 'unknown' ? 'The TXT lookups worked. ' : '';
+  const domain = host(h?.from ?? q.domain);
+  // The network asks how one lookup went. The check reads all that matter for spoofing, and must not mix up the two:
+  // a very long SPF record is a fault of the domain, not a failed lookup.
+  const type = /\b(MX|TXT|SPF|DMARC|DKIM|BIMI|MTA-STS|TLS-RPT|CNAME|AAAA|CAA|SOA|SRV|PTR|NS|DS|DNSKEY|TLSA|NAPTR|SSHFP|SVCB|HTTPS|A(?=\s+RECORDS?\b|\s*$))\b/.exec(q.record_type?.toUpperCase() ?? '')?.[1] ?? 'TXT';
+  const only = q.record_type?.trim().toUpperCase() ?? '';
+  if (/^[A-Z0-9]{2,10}$/.test(only) && only !== type && !/^(ANY|ALL|DNS|MAIL|EMAIL|AUTH|ARC|RECORDS?)$/.test(only)) throw new InputError(`"${only}" is not a DNS record type that is read here.`);
+  const name = `${domain.includes(HELD[type] ?? '') ? '' : HELD[type]}${domain}`, asked = type in HELD ? 'TXT' : type;
+  const [one, checked] = await Promise.all([direct(name, asked).catch((e) => { if (e instanceof UpstreamError && h) return null; throw e; }), domainCheck(domain, ask).catch((e) => { if (e instanceof UpstreamError) return e; throw e; })]);
+  const word = one && (DNS_WORD[one.status] ?? `status ${one.status}`);
+  const named = h || !one || !q.record_type?.trim() ? '' : one.status !== 0 ? `No: the DNS ${asked} lookup for ${name} failed with ${word}${one.status === 3 ? ' (there is no such name)' : one.status === 2 ? ' (its name servers gave no valid answer)' : ''}. `
+    : `Yes: the DNS ${asked} lookup for ${name} worked (NOERROR) and returned ${one.count || 'no'} record${one.count === 1 ? '' : 's'}${one.count ? '' : ' of this type'}${asked !== 'TXT' && one.plain.length ? `: ${one.plain.map((x) => x.replace(/\.$/, '')).join(', ')}` : ''}. ${asked === 'MX' && one.count === 1 && /^0\s+\.$/.test(one.plain[0] ?? '') ? 'That record is "0 .", which means that this domain takes no mail. ' : ''}`;
+  if (checked instanceof UpstreamError) {
+    if (h || !named) throw checked;
+    return { status: 'undetermined', lookup_ok: one!.status === 0, dns_status: word, domain, spoofable: null, source: 'public DNS records', as_of: new Date().toISOString(), answer: `${named}The protection of ${domain} against forged mail could not be read.` };
+  }
+  const d = checked;
   const as_of = new Date().toISOString();
   const verdict = !d.exists && d.status === 'open' ? `${d.domain} does not exist in the DNS, so no real mail can come from it.`
     : d.status === 'protected' ? `${d.domain} is protected against direct spoofing of its visible sender address: receivers that follow DMARC ${d.policy === 'reject' ? 'refuse' : 'put aside'} mail that fails.`
@@ -196,7 +230,7 @@ export async function mail(q: { domain: string; message: string; record_type?: s
     extra = ` In the message: ${flags.length ? `${flags.join('; ')}.` : 'nothing in the headers contradicts the sender.'}${h.dmarc === 'pass' ? ' It says "dmarc=pass", but the sender can write that line too: trust it only if your own mail server added it.' : ' Headers are only text, and the sender can write any of them.'} The signature itself was not checked.`;
   }
   return {
-    status: h ? (flags.length ? 'suspicious' : 'no_contradiction') : d.status, lookup_ok: d.exists && (d.spf.state !== 'unknown' || (type === 'MX' && !h)), domain: d.domain, spoofable: d.blind ? null : !d.enforced, dmarc_policy: d.policy, dmarc_percent: d.policy ? d.pct : null, dmarc_inherited: d.inherited, subdomain_policy: d.subdomain_policy, dmarc_record: d.record, spf_record: d.spf.record,
+    status: h ? (flags.length ? 'suspicious' : 'no_contradiction') : d.status, lookup_ok: one && one.status === 0, dns_status: word, domain: d.domain, spoofable: d.blind ? null : !d.enforced, dmarc_policy: d.policy, dmarc_percent: d.policy ? d.pct : null, dmarc_inherited: d.inherited, subdomain_policy: d.subdomain_policy, dmarc_record: d.record, spf_record: d.spf.record,
     spf: d.spf.state, spf_all: d.spf.all || null, spf_lookups: d.spf.lookups, dkim: d.dkim, dkim_selectors: d.selectors, receives_mail: d.receives_mail, message_flags: h ? flags : null,
     source: 'public DNS records', as_of,
     answer: `${named}${verdict} ${d.parts.map((p) => p[0]!.toUpperCase() + p.slice(1)).join('. ')}.${d.record ? ` DMARC record, without its report addresses: ${d.record}.` : ''}${d.spf.record ? ` SPF record: ${clean(d.spf.record, 200)}.` : ''}${d.enforced && ['none', 'broken'].includes(d.spf.state) && d.dkim !== 'found' && d.receives_mail ? ' With no working SPF and no DKIM key found, its own mail may fail as well.' : ''}${d.enforced && d.subdomain_policy === 'none' ? ' Its subdomains are not covered (sp=none).' : ''}${extra} DMARC does not stop lookalike domains or a familiar name in front of a strange address.`,

@@ -28,6 +28,7 @@ Most TON services copy an indexer. These answers come from the contracts, so the
 - **Did the buyer pay this order?** `/invoice` compares the shop's address, the sum, the token and the memo, and looks for refunds and forged deposit notices. It cannot see an order that was paid by card, and says so.
 - **Who signed this?** `/signed` checks texts signed by TON Connect and Ethereum wallets. It refuses Telegram login data, because anybody who holds that data can sign in as the user.
 - **How is this validator doing?** `/validator` reads the elector contract and accepts a wallet, a public key or an ADNL address.
+- **Did the bridge transfer arrive?** `/crossing` reads the LayerZero v2 or Circle CCTP message in the first transaction and asks the other chain. For LayerZero it looks for the transaction that delivered the message. For Circle it asks the contract if the message was used.
 - **What does staking pay?** `/yield` works out Tonstakers from the loan book of its pool, not from a website.
 
 ## Endpoints
@@ -47,6 +48,7 @@ Most TON services copy an indexer. These answers come from the contracts, so the
 | `/supply` | `TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL` | `token`, optional `chain` |
 | `/liquidity` | `LIQUIDITY_DEPTH_VERIFY_GENERAL` | `pool`, `chain` |
 | `/gas` | `GAS_PRICE_GENERAL` | `chain`, optional `block` |
+| `/crossing` | `CROSS_CHAIN_STATE_VERIFY_GENERAL` | `reference` (transaction, contract, or block with a hash), `chains` |
 | `/at-block` | `ONCHAIN_METRIC_VERIFY_GENERAL` | `address`, `block`, optional `chain`, `metric` |
 | `/hashprice` | `MINING_HASHPRICE_VERIFY_GENERAL` | optional `block_height`, `unit`, `efficiency` |
 
