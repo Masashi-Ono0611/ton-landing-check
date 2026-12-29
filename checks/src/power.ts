@@ -100,25 +100,31 @@ async function britain(day: string, z: string): Promise<Prices> {
   return r.data.filter((x) => x.dataProvider === 'APXMIDP').map((x) => ({ at: Date.parse(x.startTime), price: x.volume > 0 && Number.isFinite(x.price) ? x.price : null })).sort((a, b) => a.at - b.at);
 }
 class Closed extends Error {}
-/** The German regulator has the same prices for its own zone (CC BY 4.0), one file for each week. */
-async function smard(day: string): Promise<Prices> {
-  const at = 'https://www.smard.de/app/chart_data/4169/DE', from = moment(day, '00:00:00', 'Europe/Berlin');
+/** The numbers of the price series at the German regulator. Southern Sweden is missing, because the public description gives no clear number for it. */
+const SMARD: Record<string, number> = { 'DE-LU': 4169, AT: 4170, BE: 4996, NO2: 4997, DK1: 252, DK2: 253, FR: 254, 'IT-North': 255, NL: 256, PL: 257, CH: 259, SI: 260, CZ: 261, HU: 262 };
+/** The German regulator has the same prices for its own zone and its neighbours (CC BY 4.0), one file for each week. */
+async function smard(id: number, day: string): Promise<Prices> {
+  const at = `https://www.smard.de/app/chart_data/${id}/DE`, from = moment(day, '00:00:00', 'Europe/Berlin');
   const weeks = (await grabJson<{ timestamps: number[] }>(`${at}/index_quarterhour.json`, {}, 8))?.timestamps;
   if (!Array.isArray(weeks)) throw new UpstreamError('SMARD: no list of weeks');
   const week = Math.max(...weeks.filter((t) => t <= from));
   if (!Number.isFinite(week)) return [];
-  const r = await grabJson<{ series: [number, number | null][] }>(`${at}/4169_DE_quarterhour_${week}.json`, {}, 8);
+  const r = await grabJson<{ series: [number, number | null][] }>(`${at}/${id}_DE_quarterhour_${week}.json`, {}, 8);
   if (!Array.isArray(r?.series)) throw new UpstreamError('SMARD: no prices');
   return r.series.filter(([t]) => localDay(t, 'Europe/Berlin') === day).map(([t, price]) => ({ at: t, price: typeof price === 'number' ? price : null }));
 }
 async function europe(id: string, day: string): Promise<Prices> {
   // Energy-Charts can hang for minutes. Then the answer comes from the source behind it, where we know one.
-  if (id !== 'DE-LU') return energyCharts(id, day);
+  const other = SMARD[id];
+  if (!other) return energyCharts(id, day);
   const first = await energyCharts(id, day).catch((e) => { if (e instanceof Closed) throw e; return []; });
-  return first.length ? first : smard(day);
+  if (first.length && first.every((x) => x.price !== null)) return first;
+  // A list with a hole is still better than nothing.
+  const second = await smard(other, day).catch((e) => { if (first.length) return []; throw e; });
+  return second.some((x) => x.price !== null) || !first.length ? second : first;
 }
 async function energyCharts(id: string, day: string): Promise<Prices> {
-  const r = await grabJson<{ license_info: string; unix_seconds: number[]; price: (number | null)[]; unit: string }>(`https://api.energy-charts.info/price?bzn=${id}&start=${day}&end=${day}`, {}, 9, id === 'DE-LU' ? 1 : 2, 1000);
+  const r = await grabJson<{ license_info: string; unix_seconds: number[]; price: (number | null)[]; unit: string }>(`https://api.energy-charts.info/price?bzn=${id}&start=${day}&end=${day}`, {}, SMARD[id] ? 5 : 9, SMARD[id] ? 1 : 2, 1000);
   if (!r) return [];
   if (!Array.isArray(r.unix_seconds) || !Array.isArray(r.price) || r.price.length !== r.unix_seconds.length) throw new UpstreamError('energy-charts: no list');
   if (!r.unix_seconds.length) return [];
@@ -157,7 +163,7 @@ export async function power(q: { node_or_zone: string; interval_start: string },
   const mean = step < HOUR && four.length === HOUR / step && four.every((x) => x.price !== null) ? round(four.reduce((a, x) => a + x.price!, 0) / four.length, 2) : null;
   return {
     status: 'published', ...base, interval_start: new Date(hit.at).toISOString(), interval_minutes: step / 60000, lmp_usd_per_mwh: usd ? price : null, price_per_mwh: price, hour_average_per_mwh: mean, currency: usd ? 'USD' : gb ? 'GBP' : 'EUR', market: none.market, as_of: none.as_of,
-    source: gb ? `Contains BMRS data © Elexon Limited copyright and database right ${at.slice(0, 4)}. Licence: https://www.elexon.co.uk/bsc/data/balancing-mechanism-reporting-agent/copyright-licence-bmrs-data/` : z.grid === 'CAISO' ? 'California ISO, OASIS' : z.grid === 'NYISO' ? 'New York ISO' : z.id === 'DE-LU' ? 'Bundesnetzagentur | SMARD.de (CC BY 4.0), read there or through Energy-Charts' : 'Energy-Charts, from Bundesnetzagentur SMARD.de (CC BY 4.0)',
+    source: gb ? `Contains BMRS data © Elexon Limited copyright and database right ${at.slice(0, 4)}. Licence: https://www.elexon.co.uk/bsc/data/balancing-mechanism-reporting-agent/copyright-licence-bmrs-data/` : z.grid === 'CAISO' ? 'California ISO, OASIS' : z.grid === 'NYISO' ? 'New York ISO' : SMARD[z.id] ? 'Bundesnetzagentur | SMARD.de (CC BY 4.0), read there or through Energy-Charts' : 'Energy-Charts, from Bundesnetzagentur SMARD.de (CC BY 4.0)',
     answer: `${gb ? 'Market index' : 'Day-ahead'} price for ${say}, the ${step / 60000} minutes from ${new Date(hit.at).toISOString()}: ${price} ${usd ? 'US dollars' : gb ? 'pounds' : 'euros'} per MWh.${mean === null ? '' : ` The average of that full hour is ${mean}.`}${s.assumed ? ` You gave no time zone, so we took ${z.zone}, the time of this market.` : ''}${usd ? '' : ` It is in ${gb ? 'pounds' : 'euros'}: we did not turn it into dollars.`}${price < 0 ? ' The price is below zero: a producer pays to deliver.' : ''} ${gb ? 'This is the average of short-term trades for that half hour (Elexon, from the APX exchange), not the day-ahead auction. Great Britain has no separate prices by node.' : 'This is the price set one day before, not the real-time price.'} It is not what a household pays.`,
   };
 }

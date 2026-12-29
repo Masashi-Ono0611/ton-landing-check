@@ -26,12 +26,13 @@ import { rates, reader } from './rates.ts';
 import { registry, vendor } from './registry.ts';
 import { reserves } from './reserves.ts';
 import { sanctions, type Lists } from './sanctions.ts';
-import { forecast, recorded, storm } from './weather.ts';
+import { forecast, recorded, storm, temperature } from './weather.ts';
+import { asker, extract, grammar, review } from './reader.ts';
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 /** Names of parameters that the log may hold. */
-const KNOWN = new Set(['chain', 'contract', 'host', 'invoice', 'ip', 'ledger', 'limit', 'order', 'po_number', 'received', 'tolerance', 'transaction', 'amount', 'asset', 'company', 'country', 'cve', 'cves', 'date', 'domain', 'downtime', 'failed_requests', 'maintenance', 'measured_uptime', 'total_requests', 'expect', 'from_currency', 'indicator', 'institution', 'interval_start', 'jurisdiction', 'list', 'location', 'message', 'name', 'node_or_zone', 'number', 'patch', 'period', 'query', 'rate', 'record_type', 'route_or_flight', 'service', 'symbol', 'target', 'to_currency', 'url', 'vat_number', 'vendor', 'version', 'window_hours', 'year']);
-const PATHS = ['/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/contract', '/tx-risk', '/order', '/ledger'];
+const KNOWN = new Set(['chain', 'code', 'content', 'fields', 'text', 'contract', 'host', 'invoice', 'ip', 'ledger', 'limit', 'order', 'po_number', 'received', 'tolerance', 'transaction', 'amount', 'asset', 'company', 'country', 'cve', 'cves', 'date', 'domain', 'downtime', 'failed_requests', 'maintenance', 'measured_uptime', 'total_requests', 'expect', 'from_currency', 'indicator', 'institution', 'interval_start', 'jurisdiction', 'list', 'location', 'message', 'name', 'node_or_zone', 'number', 'patch', 'period', 'query', 'rate', 'record_type', 'route_or_flight', 'service', 'symbol', 'target', 'to_currency', 'url', 'vat_number', 'vendor', 'version', 'window_hours', 'year']);
+const PATHS = ['/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/contract', '/tx-risk', '/order', '/ledger', '/temperature', '/grammar', '/extract', '/review'];
 const CHECKERS = 4;
 
 type Env = {
@@ -39,6 +40,8 @@ type Env = {
   ASSETS: { fetch(url: string): Promise<Response> };
   /** A GitHub key without any permission: it raises the call limit for public data. */
   GITHUB_READ_KEY?: string;
+  /** The language models of Cloudflare, on the free daily allowance. */
+  AI?: { run(model: string, input: unknown): Promise<unknown> };
 };
 
 export default {
@@ -98,6 +101,10 @@ export class Checker {
       else if (pathname === '/tx-risk') a = await txrisk({ transaction: get('transaction'), chain: get('chain') }, await this.load<Lists>('lists.json'));
       else if (pathname === '/order') a = await order({ po_number: get('po_number'), vendor: get('vendor'), order: get('order'), invoice: get('invoice'), received: get('received'), limit: get('limit') });
       else if (pathname === '/ledger') a = await ledger({ invoice: get('invoice'), ledger: get('ledger'), tolerance: get('tolerance') });
+      else if (pathname === '/temperature') a = await temperature({ location: get('location') }, await this.load<Cities>('cities.json'), Date.now(), this.open);
+      else if (pathname === '/grammar') a = await grammar({ text: q.get('text') ?? '' }, asker(this.env.AI));
+      else if (pathname === '/extract') a = await extract({ content: q.get('content') ?? '', fields: get('fields') }, asker(this.env.AI));
+      else if (pathname === '/review') a = await review({ code: q.get('code') ?? '' }, asker(this.env.AI));
       else if (pathname === '/rates') a = await rates({ rate: get('rate') }, reader(this.open));
       else if (pathname !== '/sanctions') throw new Error('no such check in this version'); // two versions can run side by side during a deploy
       else a = sanctions({ name: get('name'), list: get('list') }, await this.load<Lists>('lists.json'), Date.now());

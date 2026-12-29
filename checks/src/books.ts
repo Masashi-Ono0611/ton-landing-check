@@ -114,11 +114,62 @@ async function federal(text: string): Promise<Award | null | undefined> {
   const same = got.results.filter((r) => r['Award ID'] === id); return same.length === 1 ? same[0]! : null;
 }
 
+/** An extract of an ERP system: "stated_po_total: 51277.04", with lines that have a quantity, a unit price and an amount. Null for any other text. */
+function snapshot(text: string) {
+  let rest = text;
+  const at = (keys: string) => new RegExp(`(?<![\\w-])["']?(?:stated_|po_|order_)*(?:${keys})(?:_(?:usd|eur|gbp|cad|aud|amount))?["']?\\s*[:=]\\s*["']?${CUR}?\\s*(-?(?:${D}))(?!\\s*%|[\\w-])`, 'i').exec(rest);
+  const money = (keys: string) => { const m = at(keys); return m ? cash(m[1]!) : null; };
+  const word = (keys: string) => new RegExp(`(?<![\\w-])["']?(?:${keys})["']?\\s*[:=]\\s*(?:"([^"\\n]{1,120})"|'([^'\\n]{1,120})'|([\\w-]{1,60}))`, 'i').exec(rest)?.slice(1).find(Boolean) ?? null;
+  const lines = [...text.matchAll(new RegExp(`\\b(?:qty|quantity)(?:_ordered)?["']?\\s*[:=]\\s*["']?(${D})["']?\\s*,?\\s*["']?(?:unit_price|unit_cost|price)(?:_usd)?["']?\\s*[:=]\\s*["']?\\$?(${D})["']?\\s*,?\\s*["']?(?:stated_)?(?:ext|extended|extension|extended_price|line_total|amount|total)(?:_usd)?["']?\\s*[:=]\\s*["']?\\$?(${D})`, 'gi'))]
+    .map((m, i) => ({ raw: m[0], name: [...text.slice(Math.max(0, m.index - 220), m.index).matchAll(/\bsku["']?\s*[:=]\s*["']?([\w-]+)/gi)].at(-1)?.[1] ?? `${i + 1}`, qty: cash(m[1]!), price: cash(m[2]!), ext: cash(m[3]!) }));
+  const count = (r: RegExp) => (text.match(r) ?? []).length, money_ = [...text.matchAll(/_(usd|eur|gbp|cad|aud)["']?\s*[:=]|\bcurrency["']?\s*[:=]\s*["']?(usd|eur|gbp|cad|aud)\b/gi)].map((m) => (m[1] ?? m[2])!.toUpperCase());
+  // A line that we could not read would make the sum wrong, and two currencies cannot be added.
+  if (!lines.length || Math.max(count(/\b(?:qty|quantity)(?:_ordered)?["']?\s*[:=]/gi), count(/\b(?:unit_price|unit_cost|price)(?:_usd)?["']?\s*[:=]/gi)) > lines.length || new Set(money_).size > 1) return null;
+  for (const l of lines) rest = rest.replace(l.raw, ' '.repeat(l.raw.length)); // the "total" of a line is not the total of the order
+  const total = money('total|grand_total');
+  if (total === null) return null;
+  const sub = money('subtotal|sub_total|merchandise_total|goods_total|lines_total'), extra = ['freight', 'shipping', 'handling', 'surcharge', 'duty', 'insurance', 'tax|sales_tax|vat'].flatMap((k) => { const v = money(k); return v === null ? [] : [{ name: k.split('|')[0]!, v }]; }), off = money('discount') ?? 0;
+  const first = text.search(/[\w]+["']?\s*[:=]\s*(?:["'{\n]|[\w]+["']?\s*[:=])|\b(?:po_id|po_number|line_items)\b/), head = first > 0 ? text.slice(0, first) : '';
+  return { lines, total, sub, extra, off, head, cur: money_[0] ?? (/\$/.test(text) ? 'USD' : null), id: word('po_id|po_number|po_no'), vendor: word('vendor|vendor_name|supplier'), centre: word('cost_center|cost_centre'), state: /\bapproval\w*["']?\s*[:=]\s*\{?\s*["']?(?:approval_)?status["']?\s*[:=]\s*["']?([A-Za-z_ ]{2,30})/i.exec(text)?.[1]?.trim() ?? word('approval_status'), role: word('role|approver|approver_role'), tier: money('tier_limit|approval_limit|sign_off_limit|signoff_limit|authority_limit|limit'), cap: money('budget_cap|budget|budget_limit|budget_total|approved_budget'), spent: ['prior_encumbrances|prior_encumbrance|encumbered|encumbrances|committed', 'actuals|actuals_to_date|spent|spent_to_date|expended|ytd_spend'].map(money) };
+}
+function fromSnapshot(x: NonNullable<ReturnType<typeof snapshot>>, base: Record<string, unknown> & { po_number: string | null; vendor: string | null }, cap: number | null): Answer {
+  const m = (n: number) => show(n, x.cur), wrong: string[] = [], fine: string[] = []; let gap = 0;
+  const test = (good: boolean, yes: string, no: string, by = 0) => { if (good) fine.push(yes); else { wrong.push(no); gap ||= by; } };
+  const bad = x.lines.filter((l) => !ok(l.qty * l.price / U, l.ext));
+  test(!bad.length, `each of the ${x.lines.length} lines is quantity times price`, bad.map((l) => `line ${l.name} should be ${m(l.qty * l.price / U)}, but it says ${m(l.ext)}`).join('; '), bad[0] ? bad[0].ext - bad[0].qty * bad[0].price / U : 0);
+  const sum = x.lines.reduce((a, l) => a + l.ext, 0), due = (x.sub ?? sum) + x.extra.reduce((a, e) => a + e.v, 0) - x.off;
+  if (x.sub !== null) test(ok(sum, x.sub), `the lines add up to the subtotal ${m(x.sub)}`, `the lines add up to ${m(sum)}, but the subtotal says ${m(x.sub)}`, x.sub - sum);
+  const parts = [...x.extra.map((e) => ` and ${e.name} ${m(e.v)}`), x.off ? ` less ${m(x.off)}` : ''].join('');
+  test(ok(due, x.total), `${x.sub === null ? 'the lines' : 'the subtotal'}${parts} make${x.sub !== null && !x.extra.length ? 's' : ''} the total ${m(x.total)}`, `${x.sub === null ? 'the lines' : 'the subtotal'}${parts} come to ${m(due)}, but the total says ${m(x.total)}`, x.total - due);
+  // The request repeats the main facts of the order before the extract.
+  const asked = [...x.head.matchAll(/(?:US)?\$\s?([\d,]+(?:\.\d+)?)/g)].map((h) => cash(h[1]!));
+  if (asked.length === 1) test(ok(asked[0]!, x.total), 'the amount in the request is the same', `the request says ${m(asked[0]!)}, but the order says ${m(x.total)}`, asked[0]! - x.total);
+  const same = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (base.po_number && x.id && same(base.po_number) !== same(x.id)) wrong.push(`the request is about ${base.po_number}, but the figures belong to ${clean(x.id, 60)}`);
+  if (cap !== null) test(x.total <= cap, `the total is inside your limit ${m(cap)}`, `the total ${m(x.total)} is over your limit ${m(cap)}`, x.total - cap);
+  const centre = /\bCC-[\w-]+/i.exec(x.head)?.[0];
+  if (centre && x.centre) test(centre.toUpperCase() === x.centre.toUpperCase(), `the cost centre ${x.centre} is the same`, `the request says cost centre ${centre}, but the order says ${clean(x.centre, 60)}`);
+  const bare = (v: string) => firm(v.replace(/\([^)]*\)/g, ' '));
+  if (base.vendor && x.vendor && bare(base.vendor) && bare(x.vendor)) test(bare(base.vendor).includes(bare(x.vendor)) || bare(x.vendor).includes(bare(base.vendor)), 'the vendor is the same', `the request names ${base.vendor}, but the order names ${clean(x.vendor, 80)}`);
+  if (x.state) test(/^(?:fully )?(?:approved|released)$/i.test(x.state), `the approval status is "${x.state}"`, `the approval status is "${x.state}"`);
+  if (x.tier !== null) test(x.total <= x.tier, `the total is inside the sign-off limit ${m(x.tier)}${x.role ? ` (${clean(x.role, 60)})` : ''}`, `the total ${m(x.total)} is over the sign-off limit ${m(x.tier)}${x.role ? ` (${clean(x.role, 60)})` : ''} by ${m(x.total - x.tier)}`, x.total - x.tier);
+  let left: number | null = null;
+  if (x.cap !== null) {
+    left = x.cap - x.spent.reduce<number>((a, v) => a + (v ?? 0), 0);
+    test(x.total <= left, `the budget still has ${m(left)}, and ${m(left - x.total)} is left after this order`, `the budget has only ${m(left)} left (${m(x.cap)}${x.spent.some((v) => v) ? ` less ${m(x.cap - left)} already taken` : ''}), so this order of ${m(x.total)} is ${m(x.total - left)} too much`, x.total - left);
+  }
+  const list = (a: string[]) => a.join('; ');
+  return { ...base, po_number: base.po_number ?? x.id, vendor: base.vendor ?? (x.vendor ? clean(x.vendor, 80) : null), status: wrong.length ? 'discrepancy' : 'verified', verified: !wrong.length, amount: x.total / U, computed_total: due / U, currency: x.cur, budget_left_before: left === null ? null : left / U, discrepancy: Math.abs(gap) / U, discrepancies: wrong,
+    answer: `${wrong.length ? `Not verified, do not commit the money yet. ${wrong.length === 1 ? 'One check fails' : `${wrong.length} checks fail`}: ${list(wrong)}.${fine.length ? ` These checks pass: ${list(fine)}.` : ''}` : `Verified: all ${fine.length} checks pass. ${list(fine).replace(/^./, (c) => c.toUpperCase())}.`} This compares only the figures that you sent. We did not look into the ERP system.` };
+}
+
 export async function order(q: { po_number: string; vendor: string; order: string; invoice: string; received: string; limit: string }, now = Date.now()): Promise<Answer> {
   [q.order, q.invoice, q.received].forEach(long);
   const base = { po_number: clean(q.po_number, 60) || null, vendor: clean(q.vendor, 80) || null, source: 'arithmetic on the figures that you sent', as_of: new Date(now).toISOString() };
   if (!q.invoice.trim() && !q.received.trim()) { const p = papersIn(q.order); if (/\d/.test(p.order) && /\d/.test(p.invoice + p.received)) q = { ...q, order: p.order, invoice: p.invoice, received: p.received }; }
   const po = read(q.order), inv = read(q.invoice), got = read(q.received), cap = new RegExp(M).exec(q.limit)?.[1] ?? new RegExp(`\\b(?:budget|limit|cap|ceiling)\\s{0,3}(?:(?:is|was|set|of|at|to|:|=)\\s{0,3}){0,3}${M}`, 'i').exec(q.order)?.[1] ?? null;
+  const extract = [q.order, q.invoice].map(snapshot).find(Boolean);
+  if (extract) return fromSnapshot(extract, base, q.limit.length < 60 && cap ? cash(cap) : null);
   const award = await federal(q.po_number.trim() || q.order);
   if (award) {
     const paid = Math.round(award['Award Amount'] * U), wrong: string[] = [], asked = worth(inv) ?? worth(po), name = base.vendor ?? po.vendor;

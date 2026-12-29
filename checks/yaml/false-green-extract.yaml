@@ -1,0 +1,82 @@
+version: "1"
+kind: miner
+slug: false-green-extract
+protocol: generic
+name: "False Green: Fields from a Text"
+description: "Copies the wanted fields out of a receipt, an invoice, an email or another text. A value that does not stand in the text is never given, and a missing field stays empty."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /extract
+    external_path: /extract
+    method: GET
+    description: "Pulls named fields out of a given text, each copied letter by letter. Says which fields are not in the text."
+    intents: [CONTENT_EXTRACTION_GENERAL]
+    params:
+      query:
+        required:
+          - name: content
+            type: string
+            intents: ["*"]
+            description: "The complete text to read, word for word."
+          - name: fields
+            type: string
+            intents: ["*"]
+            description: "The fields that are wanted, separated by commas, for example: merchant name, date, total amount."
+
+semantics:
+  supported_intents:
+    - CONTENT_EXTRACTION_GENERAL
+  signal_mapping:
+    label_field: brief
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [content, fields]
+  properties:
+    content:
+      type: string
+      description: "The complete text to read, word for word."
+    fields:
+      type: string
+      description: "The fields that are wanted, separated by commas, for example: merchant name, date, total amount."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    title: { type: [string, "null"] }
+    fields: { type: [object, "null"] }
+    entities: { type: [array, "null"] }
+    content: { type: [string, "null"] }
+    evidence: { type: array }
+    missing: { type: array }
+    url: { type: [string, "null"] }
+    brief: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  CONTENT_EXTRACTION_GENERAL:
+    endpoint: /extract
+    input:
+      content: { from: content }
+      fields: { from: fields }
+    output:
+      title: { path: title }
+      content: { path: content }
+      url: { path: url }
+      entities: { path: entities }
+      brief: { path: brief }
+      status: { path: status }
+      source: { path: source }
+      answer: { path: answer }
