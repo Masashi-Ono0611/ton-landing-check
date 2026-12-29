@@ -1,0 +1,67 @@
+version: "1"
+kind: miner
+slug: false-green-cert
+protocol: generic
+name: "False Green: Certificate"
+description: "Reads the TLS certificate that a server really sends, and says why it fails: expired, wrong name, self-signed or broken chain. It says when no connection could be made."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /cert
+    external_path: /cert
+    method: GET
+    description: "Is the TLS certificate of a site valid now? A real handshake checks the chain, the name and the dates. Gives the issuer and the days left."
+    intents: [SSL_VERIFICATION_CERT]
+    params:
+      query:
+        required:
+          - name: host
+            type: string
+            intents: ["*"]
+            description: "The site that the question names, for example example.com. A full web address works too."
+
+semantics:
+  supported_intents:
+    - SSL_VERIFICATION_CERT
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [host]
+  properties:
+    host:
+      type: string
+      description: "The site that the question names, for example example.com. A full web address works too."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    host: { type: string }
+    certificate_valid: { type: boolean }
+    checked: { type: boolean }
+    issuer: { type: [string, "null"] }
+    valid_from: { type: [string, "null"] }
+    valid_to: { type: [string, "null"] }
+    days_remaining: { type: [number, "null"] }
+    reason: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  SSL_VERIFICATION_CERT:
+    endpoint: /cert
+    input:
+      host: { from: host }
+    output:
+      certificate_valid: { path: certificate_valid }

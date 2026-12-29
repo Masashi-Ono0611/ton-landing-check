@@ -1,0 +1,111 @@
+version: "1"
+kind: miner
+slug: false-green-order
+protocol: generic
+name: "False Green: Purchase Order Check"
+description: "Adds a purchase order up again, and compares it with the invoice and the goods receipt. Names each wrong line and the amount. It says so when there is nothing to compare."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /order
+    external_path: /order
+    method: GET
+    description: "Checks the lines, the tax and the total of a purchase order, and compares it with an invoice, a receipt or a limit."
+    intents: [PURCHASE_ORDER_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: order
+            type: string
+            intents: ["*"]
+            description: "Everything that the question says about the purchase order, word for word: number, vendor, each line with quantity and unit price, tax, shipping, total. The full question works too."
+        optional:
+          - name: po_number
+            type: string
+            intents: ["*"]
+            description: "The purchase order number."
+          - name: vendor
+            type: string
+            intents: ["*"]
+            description: "The vendor name."
+          - name: invoice
+            type: string
+            intents: ["*"]
+            description: "What the question says about the invoice: lines and total. Empty when there is none."
+          - name: received
+            type: string
+            intents: ["*"]
+            description: "What the question says about the goods that arrived. Empty when there is none."
+          - name: limit
+            type: string
+            intents: ["*"]
+            description: "The approved limit or budget, when the question gives one."
+
+semantics:
+  supported_intents:
+    - PURCHASE_ORDER_VERIFY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [order]
+  properties:
+    order:
+      type: string
+      description: "Everything that the question says about the purchase order, word for word: number, vendor, each line with quantity and unit price, tax, shipping, total. The full question works too."
+    po_number:
+      type: string
+      description: "The purchase order number."
+    vendor:
+      type: string
+      description: "The vendor name."
+    invoice:
+      type: string
+      description: "What the question says about the invoice: lines and total. Empty when there is none."
+    received:
+      type: string
+      description: "What the question says about the goods that arrived. Empty when there is none."
+    limit:
+      type: string
+      description: "The approved limit or budget, when the question gives one."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    verified: { type: boolean }
+    po_number: { type: [string, "null"] }
+    vendor: { type: [string, "null"] }
+    amount: { type: [number, "null"] }
+    currency: { type: [string, "null"] }
+    discrepancy: { type: [number, "null"] }
+    discrepancies: { type: array }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  PURCHASE_ORDER_VERIFY_GENERAL:
+    endpoint: /order
+    input:
+      order: { from: order }
+      po_number: { from: po_number }
+      vendor: { from: vendor }
+      invoice: { from: invoice }
+      received: { from: received }
+      limit: { from: limit }
+    output:
+      verified: { path: verified }
+      po_number: { path: po_number }
+      status: { path: status }
+      amount: { path: amount }
+      vendor: { path: vendor }

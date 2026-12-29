@@ -31,6 +31,13 @@ It comes from our [TON miners](../miners/README.md). There, a red light ("aborte
 | `/sla` | `SLA_COMPLIANCE_GENERAL` | "99.9% uptime" | Who counted, and what does a partial outage weigh? |
 | `/power` | `GRID_POWER_PRICE_GENERAL` | "Power costs this much" | Is it this place, this hour and this market? |
 | `/rates` | `LOAN_INTEREST_RATE_QUOTE_GENERAL` | "The rate is 4.22%" | Which rate, of which day, and can you get it? |
+| `/cert` | `SSL_VERIFICATION_CERT` | "It has a padlock" | Is the chain trusted, does the name fit, and when does it end? |
+| `/scan` | `URL_SCAN_VERDICT` | "No threat found" | Which lists were read, how old is the domain, and where does the link lead? |
+| `/ip` | `THREAT_IP_REPUTATION_GENERAL` | "It is on a blocklist" | Which list, and does it name an attacker or only a Tor exit? |
+| `/contract` | `SMART_CONTRACT_AUDIT_GENERAL` | "The source is verified" | Who can replace the code, and with how many keys? |
+| `/tx-risk` | `TRANSACTION_RISK_GENERAL` | "Low risk" | Does this transaction exist, and what does it allow? |
+| `/order` | `PURCHASE_ORDER_VERIFY_GENERAL` | "The order is approved" | Do its own lines add up, and did the goods arrive? |
+| `/ledger` | `INVOICE_LEDGER_RECONCILE_GENERAL` | "The totals agree" | Do the lines agree too, or do two errors cancel out? |
 
 ## Try it
 
@@ -57,6 +64,13 @@ curl "https://false-green.ton-direct-miners.workers.dev/patch?patch=cli/cli@trun
 curl "https://false-green.ton-direct-miners.workers.dev/sla?service=GitHub%20Pull%20Requests&period=last%2090%20days"
 curl "https://false-green.ton-direct-miners.workers.dev/power?node_or_zone=TH_NP15_GEN-APND&interval_start=2026-12-28T17:00:00Z"
 curl "https://false-green.ton-direct-miners.workers.dev/rates?rate=3-month%20term%20SOFR"
+curl "https://false-green.ton-direct-miners.workers.dev/cert?host=expired.badssl.com"
+curl "https://false-green.ton-direct-miners.workers.dev/scan?url=http://paypa1-login.com/verify"
+curl "https://false-green.ton-direct-miners.workers.dev/ip?ip=185.220.101.1"
+curl "https://false-green.ton-direct-miners.workers.dev/contract?contract=0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+curl "https://false-green.ton-direct-miners.workers.dev/tx-risk?transaction=Send%2010%20ETH%20to%200x1CAb8177ACe78b1B6B1c393371F4f2dCAE40CbEB"
+curl "https://false-green.ton-direct-miners.workers.dev/order?order=10%20x%20Widget%20@%2025.00,%204%20x%20Gear%20@%2012.50,%20total%20310.00"
+curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%20500;%20INV-2%20300&ledger=INV-1%20480;%20INV-2%20320"
 ```
 
 ## Details worth knowing
@@ -150,6 +164,10 @@ curl "https://false-green.ton-direct-miners.workers.dev/rates?rate=3-month%20ter
 | [NVD](https://nvd.nist.gov/), US government | CVSS scores |
 | [CISA list of exploited vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog), CC0 | Known attacks |
 | [EPSS](https://www.first.org/epss/), FIRST | The chance of attacks |
+| The server itself, over TLS. Certificate dates of sites on Cloudflare: [Cert Spotter](https://sslmate.com/ct_search_api/), from public logs | Certificates |
+| [Cloudflare 1.1.1.2](https://developers.cloudflare.com/1.1.1.1/setup/#1111-for-families), the [warning list of CERT Polska](https://cert.pl/en/warning-list/), [RDAP.org](https://about.rdap.org/) | Links |
+| [Spamhaus DROP](https://www.spamhaus.org/drop/terms/) (© The Spamhaus Project SLU), [CINS Army](https://cinsscore.com/), [blocklist.de](https://www.blocklist.de/en/export.html), the [Tor exit list](https://check.torproject.org/), [Team Cymru](https://www.team-cymru.com/ip-asn-mapping) | IP addresses |
+| [Sourcify](https://sourcify.dev/) and public nodes | Contracts and transactions |
 
 ## Run it
 

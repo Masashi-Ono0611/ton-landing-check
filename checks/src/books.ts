@@ -1,0 +1,153 @@
+import { InputError, clean, type Answer } from './errors.ts';
+import { list } from './get.ts';
+
+/** Money in hundredths of a cent, so that no sum has a rounding error of the computer. */
+const U = 10_000;
+export type Line = { item: string; qty: number | null; price: number | null; total: number | null };
+export type Paper = { id: string | null; vendor: string | null; currency: string | null; lines: Line[]; subtotal: number | null; tax: number | null; rate: number | null; shipping: number | null; discount: number | null; total: number | null };
+const NUM = String.raw`-?\(?\d{1,3}(?:,\d{3})+(?:\.\d+)?\)?|-?\(?\d+(?:\.\d+)?\)?`, CUR = String.raw`(?:US\$|USD|EUR|GBP|JPY|CAD|AUD|CHF|INR|SGD|[$€£¥₹])`;
+const val = (s: string) => { const n = Number(s.replace(/[^\d.]/g, '')); return /^-|^\(/.test(s.trim()) ? -n : n; };
+const cash = (s: string) => Math.round(val(s) * U);
+const SIGNS: Record<string, string> = { '$': 'USD', 'US$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₹': 'INR' };
+const M = `${CUR}?\\s*(${NUM})\\s*${CUR}?`;
+const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\b(units?|pcs|pieces?|of|each|the|a|at|line|item|qty|quantity)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/(\w{3,})s\b/g, '$1');
+
+/** Order numbers, dates, accounts and payment terms hold digits that are no quantity and no amount. */
+const bare = (t: string) => t.replace(/\b[A-Z]{1,8}(?:-[A-Z0-9]+)*-\d[\w-]*|#\s*\d[\w-]*|\b(?:PO|INV|GRN|SO)\s?\d[\w-]*/gi, ' ')
+  .replace(/\b\d{4}-\d\d(?:-\d\d)?\b|\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:\s+\d{4})?\b/gi, ' ')
+  .replace(/\b\d+\s+(?:line )?(?:items?|lines?|products?)\s*:/gi, ' ')
+  .replace(/\b(?:account|acct\.?|line|item|page|batch|cost cent(?:er|re))\s+(?:no\.?\s*)?\d+\b:?|\bnet[- ]?\d+\b(?![.,]\d)|\b\d+\s+days?\b/gi, ' ');
+/** Reads one paper: "10 x Widget @ 25.00 = 250.00; subtotal 250; tax 8%; total 270", or a table with | between the cells. */
+export function read(text: string): Paper {
+  const t = text.replace(/[–—−]/g, '-').replace(/[×✕]/g, 'x');
+  const p: Paper = { id: /\b((?:PO|INV|GRN|SO|CN|BILL|LEDGER|GL)[-#\s]?[A-Z]*-?\d[\w-]*)\b/i.exec(t)?.[1] ?? null, vendor: clean(/\b(?:vendor|supplier|seller|from)\s*[:=]?\s+([A-Z][\w&.' -]{1,50}?)(?=[,;\n|]|\s(?:for|with|total|PO|invoice)\b|$)/.exec(t)?.[1] ?? '', 60) || null, currency: null, lines: [], subtotal: null, tax: null, rate: null, shipping: null, discount: null, total: null };
+  const c = new RegExp(CUR).exec(t)?.[0]; p.currency = c ? SIGNS[c] ?? c : null;
+  const loose: Line[] = [];
+  // A thousands comma stays inside its number. Every other comma can end a cell.
+  // Long runs of blanks or digits are no paper, and they make the patterns below slow.
+  for (const raw of bare(t).replace(/[^\S\n]+/g, ' ').replace(/\d{16,}/g, ' ').split(/[;\n]|,(?!\d{3}(?!\d))\s*|\.\s+(?=[A-Z])|\band\b(?=\s+(?:tax|vat|shipping|freight|a?\s*total))/)) {
+    const s = raw.trim(); if (!s || !/\d/.test(s)) continue;
+    const label = (r: string) => new RegExp(`(?:^|[\\s|:])(?:${r})\\b[^\\d%$€£¥₹-]*${M}(?!\\s*%)(?!\\d|[.,]\\d)`, 'i').exec(s)?.[1];
+    const pct = /(?:tax|vat|gst)\b[^\d%]*(\d+(?:\.\d+)?)\s*%/i.exec(s) ?? /(\d+(?:\.\d+)?)\s*%\s*(?:sales )?(?:tax|vat|gst)/i.exec(s); if (pct) p.rate = Number(pct[1]);
+    const sub = label('sub-?\\s?total|net(?: amount)?'); if (sub) { p.subtotal = cash(sub); continue; }
+    const tax = label('(?:sales )?tax(?: amount)?|vat|gst'); if (tax && !(pct && val(tax) === p.rate)) { p.tax = cash(tax); continue; } if (pct) { const paid = new RegExp(`%[^\\d]*${M}`).exec(s)?.[1]; if (paid) p.tax = cash(paid); continue; }
+    const ship = label('shipping|freight|delivery|postage'); if (ship && !/\bx\b|@/.test(s)) { p.shipping = cash(ship); continue; }
+    const off = label('discount|rebate'); if (off) { p.discount = Math.abs(cash(off)); continue; }
+    const cells = s.split('|').map((x) => x.trim()).filter(Boolean);
+    if (cells.length >= 3 && cells.slice(1).every((x) => new RegExp(`^${M}$`).test(x))) { const n = cells.slice(1).map((x) => new RegExp(`^${M}$`).exec(x)![1]!); p.lines.push({ item: clean(cells[0]!, 60), qty: val(n[0]!), price: cash(n[1]!), total: n[2] ? cash(n[2]) : null }); continue; }
+    const m = new RegExp(`(${NUM})\\s*(?:x|units?|pcs|pieces)?\\s*(?:of\\s+)?([A-Za-z][^@|]*?)?\\s*(?:@|\\bat\\b|\\bx\\b|\\*|\\bfor\\b(?=.*each))\\s*${M}(?:\\s*(?:each|per \\w+|/\\w+|a piece))?(?:[^\\d=]*(?:=|:|total(?:ing|ling)?|->)\\s*${M})?`, 'i').exec(s);
+    if (m) { const lead = clean(s.slice(0, m.index).replace(/^.*?:\s*(?=\S)|\bline\s*\d*\b/gi, '').replace(/[|:-]+\s*$/, ''), 60); p.lines.push({ item: clean(m[2]?.replace(/^x\s+/i, '') || lead || `line ${p.lines.length + 1}`, 60), qty: val(m[1]!), price: cash(m[3]!), total: m[4] ? cash(m[4]) : null }); if (!/total/i.test(s.slice(m.index + m[0].length))) continue; }
+    const all = label('(?:grand |invoice |order |po |amount )?(?:total|due|amount|balance|payable|paid|posted|booked|recorded)(?: (?:of|amount|due|is))?'); if (all) { p.total = cash(all); continue; }
+    const only = new RegExp(`^(?:[^\\d]*?[\\s:])?${M}[^\\d]*$`).exec(s); if (only && !m) { if (/received|delivered|\bunits?\b|\bpcs\b/i.test(s) && !new RegExp(CUR).test(s)) p.lines.push({ item: clean(s.replace(new RegExp(NUM, 'g'), '').replace(/received|delivered/gi, ''), 60), qty: val(only[1]!), price: null, total: null }); else if (/\b(ledger|gl|erp|entry|record|register|invoiced?|billed|order|value|worth)\b/i.test(s) || new RegExp(CUR).test(s) || /\.\d\d$/.test(only[1]!) || /^\s*[\d,.]+\s*$/.test(s)) loose.push({ item: clean(s.slice(0, s.search(new RegExp(M))).replace(/^.*:|^.*\b(?:shows?|has|lists?|records?|contains?)\b/i, '').replace(new RegExp(`${CUR}\\s*$`), ''), 60) || `line ${loose.length + 1}`, qty: null, price: null, total: cash(only[1]!) }); }
+    else { const got = new RegExp(`(${NUM})\\s*(?:units?|pcs|pieces)?\\s*(?:of\\s+)?([A-Za-z][\\w -]*?)?\\s*(?:received|delivered|ordered)?$`, 'i').exec(s); if (got && !m && !/PO|INV|date|terms|days/i.test(s)) p.lines.push({ item: clean(got[2] || `line ${p.lines.length + 1}`, 60), qty: val(got[1]!), price: null, total: null }); }
+  }
+  // "A $100, B $250" are lines, not one total after another.
+  if (!p.lines.length && loose.length > 1) p.lines = loose;
+  else if (loose.length && p.total === null) p.total = loose.at(-1)!.total;
+  return p;
+}
+type Gap = { what: string; expected: number; found: number };
+const ok = (a: number, b: number) => Math.abs(a - b) <= U / 200; // half a cent
+const show = (n: number, cur: string | null) => `${cur ? `${cur} ` : ''}${(n / U).toFixed(2)}`;
+/** Adds the paper up again. */
+export function sums(p: Paper): { gaps: Gap[]; due: number | null; checks: number } {
+  const gaps: Gap[] = []; let checks = 0;
+  const test = (what: string, expected: number, found: number | null) => { if (found === null) return; checks++; if (!ok(expected, found)) gaps.push({ what, expected, found }); };
+  const each = p.lines.map((l) => { const n = l.qty !== null && l.price !== null ? Math.round(l.qty * l.price) : null; if (n !== null) test(`the line "${l.item}" (${l.qty} x ${(l.price! / U).toFixed(2)})`, n, l.total); return n ?? l.total; });
+  const net = each.length && each.every((x) => x !== null) ? each.reduce((a, x) => a! + x!, 0) : null;
+  if (net !== null) test('the subtotal', net, p.subtotal);
+  const base = net ?? p.subtotal, after = base === null ? null : base - (p.discount ?? 0), tax = p.rate !== null && after !== null ? Math.round((after * p.rate) / 100 / 100) * 100 : null;
+  // Tax is normal on the net amount before or after a discount, so both are right.
+  if (tax !== null && !(p.discount && p.tax !== null && ok(Math.round((base! * p.rate!) / 100), p.tax))) test(`the tax (${p.rate}%)`, tax, p.tax);
+  const due = after === null ? null : after + (p.tax ?? tax ?? 0) + (p.shipping ?? 0);
+  if (due !== null) test('the total', due, p.total);
+  return { gaps, due, checks };
+}
+/** Compares two papers line by line. Lines without the same name are told as such, not guessed. */
+export function match(a: Paper, b: Paper, an: string, bn: string) {
+  const out: { text: string; money: number }[] = [], left = [...b.lines];
+  for (const l of a.lines) {
+    const k = key(l.item); let i = left.findIndex((x) => key(x.item) === k); if (i < 0) i = left.findIndex((x) => k && key(x.item) && (key(x.item).includes(k) || k.includes(key(x.item)))); if (i < 0 && a.lines.length === 1 && b.lines.length === 1 && [k, key(left[0]!.item)].some((x) => /^\d*$/.test(x))) i = 0;
+    const r = i < 0 ? null : left.splice(i, 1)[0]!;
+    if (!r) { if (b.lines.length) out.push({ text: `"${l.item}" is on the ${an} but not on the ${bn}`, money: l.qty !== null && l.price !== null ? l.qty * l.price : l.total ?? 0 }); continue; }
+    if (l.qty !== null && r.qty !== null && l.qty !== r.qty) out.push({ text: `"${l.item}": the ${an} has ${l.qty} and the ${bn} has ${r.qty}`, money: (l.qty - r.qty) * (l.price ?? r.price ?? 0) });
+    if (l.price === null && r.price === null && l.total !== null && r.total !== null && !ok(l.total, r.total)) out.push({ text: `"${l.item}": the ${an} has ${show(l.total, null)} and the ${bn} has ${show(r.total, null)}`, money: l.total - r.total });
+    if (l.price !== null && r.price !== null && !ok(l.price, r.price)) out.push({ text: `"${l.item}": the unit price is ${show(l.price, null)} on the ${an} and ${show(r.price, null)} on the ${bn}`, money: (l.price - r.price) * Math.min(l.qty ?? 1, r.qty ?? l.qty ?? 1) });
+  }
+  if (a.lines.length) for (const r of left) out.push({ text: `"${r.item}" is on the ${bn} but not on the ${an}`, money: -(r.qty !== null && r.price !== null ? r.qty * r.price : r.total ?? 0) });
+  if (a.currency && b.currency && a.currency !== b.currency) out.push({ text: `the currencies differ (${a.currency} and ${b.currency}), so the amounts cannot be compared`, money: 0 });
+  return out;
+}
+const worth = (p: Paper) => p.total ?? sums(p).due;
+const seen = (p: Paper) => p.lines.length > 0 || worth(p) !== null;
+const told = (g: Gap, cur: string | null) => `${g.what} should be ${show(g.expected, cur)}, but the paper says ${show(g.found, cur)} (${show(Math.abs(g.found - g.expected), cur)} ${g.found > g.expected ? 'too much' : 'too little'})`;
+const long = (s: string) => { if (s.length > 12_000) throw new InputError('This text is too long. Send at most 12,000 characters.'); };
+
+/** Cuts one text that holds several papers: each clause goes to the paper that was named last. */
+export function papersIn(text: string): { order: string; invoice: string; received: string; ledger: string } {
+  const out = { order: '', invoice: '', received: '', ledger: '' }; let at: keyof typeof out | null = null, before = '';
+  const cut = text.split(/(?<=[;\n])|(?<=\.)\s+(?=[A-Z])|,?\s+(?=(?:but|while|whereas|against|versus|vs\.?|and (?:the|our|a)|the) (?:the |our |a )?(?:invoice|supplier invoice|vendor invoice|ledger|general ledger|gl|erp|po|purchase order|goods receipt|receipt|receiving|warehouse|delivery note|grn)\b)/i);
+  for (const c of cut) {
+    const hits = ([['ledger', /\b(ledger|gl|erp|accounts payable|ap entry|booked|posted)\b/i], ['received', /\b(goods receipt|receipt|receiving|grn|delivery note|received|delivered|warehouse)\b/i], ['invoice', /\b(invoiced?|inv[-#]?\d[\w-]*|billed)\b/i], ['order', /\b(purchase order|po[-#\s]?\d[\w-]*|po|ordered)\b/i]] as const).flatMap(([k, r]) => { const i = c.search(r); return i < 0 ? [] : [{ k, i }]; }).sort((a, b) => a.i - b.i);
+    if (hits[0]) at = hits[0].k;
+    if (at) out[at] += `${before}${c.trim()}\n`; else before += `${c.trim()}\n`;
+    if (at) before = '';
+  }
+  return out;
+}
+
+export async function order(q: { po_number: string; vendor: string; order: string; invoice: string; received: string; limit: string }, now = Date.now()): Promise<Answer> {
+  [q.order, q.invoice, q.received].forEach(long);
+  const base = { po_number: clean(q.po_number, 60) || null, vendor: clean(q.vendor, 80) || null, source: 'arithmetic on the figures that you sent', as_of: new Date(now).toISOString() };
+  if (!q.invoice.trim() && !q.received.trim()) { const p = papersIn(q.order); if (/\d/.test(p.order) && /\d/.test(p.invoice + p.received)) q = { ...q, order: p.order, invoice: p.invoice, received: p.received }; }
+  const po = read(q.order), inv = read(q.invoice), got = read(q.received), cap = q.limit.trim() ? new RegExp(M).exec(q.limit)?.[1] : null;
+  if (!seen(po) && !seen(inv)) return { ...base, po_number: base.po_number ?? po.id, status: 'not_verified', verified: false, amount: null, currency: null, discrepancy: null, discrepancies: [], answer: `Not verified: ${base.po_number ? `purchase order ${base.po_number}` : 'the purchase order'} cannot be confirmed from its number alone. Purchase orders are private records of a company, and no public register holds them. To check one, send its lines (quantity and unit price), the tax and the total, and the invoice or the receipt to compare. Do not pay on the number alone.` };
+  const main = seen(po) ? po : inv, s = sums(main), cur = main.currency ?? inv.currency, what = s.gaps.map((g) => told(g, cur)); let gap = s.gaps.at(-1) ? s.gaps.at(-1)!.found - s.gaps.at(-1)!.expected : 0;
+  if (seen(po) && seen(inv)) {
+    what.push(...sums(inv).gaps.map((g) => `on the invoice, ${told(g, cur)}`)); const m = match(inv, po, 'invoice', 'order'); what.push(...m.map((x) => x.text));
+    const [x, y] = [worth(inv), worth(po)]; if (x !== null && y !== null && !ok(x, y)) { gap = x - y; what.push(`the invoice asks for ${show(x, cur)} and the order is ${show(y, cur)}, a difference of ${show(Math.abs(gap), cur)}`); } else if (m.length) gap = m.reduce((n, d) => n + d.money, 0);
+  }
+  if (got.lines.length) for (const m of match(seen(inv) ? inv : po, { ...got, currency: null }, seen(inv) ? 'invoice' : 'order', 'receipt')) { what.push(m.text); if (!gap) gap = m.money; }
+  const amount = worth(main); if (cap && amount !== null && amount > cash(cap)) what.push(`the amount ${show(amount, cur)} is over the limit of ${show(cash(cap), cur)}`), gap ||= amount - cash(cap);
+  if (got.lines.length === 1 && got.lines[0]!.qty === 0 && !what.some((w) => w.includes('receipt'))) what.push('the receipt shows that nothing arrived');
+  const checks = s.checks + (seen(po) && seen(inv) ? 1 : 0) + (got.lines.length ? 1 : 0) + (cap && amount !== null ? 1 : 0), good = !what.length && checks > 0;
+  return { ...base, po_number: base.po_number ?? main.id, vendor: base.vendor ?? main.vendor, status: what.length ? 'discrepancy' : good ? 'verified' : 'not_verified', verified: good, amount: amount === null ? null : amount / U, computed_total: s.due === null ? null : s.due / U, currency: cur, discrepancy: gap ? Math.abs(gap) / U : 0, discrepancies: what,
+    answer: `${what.length ? `Not verified. ${what.length} difference${what.length === 1 ? '' : 's'}: ${what.join('; ')}. Hold the payment until this is cleared.` : good ? `Verified: the figures agree. ${amount === null ? 'Only quantities were given, no amounts' : s.due !== null ? `${main.lines.length === 1 ? 'The line comes' : `The ${main.lines.length} lines add up`} to ${show(s.due!, cur)}` : `The amount is ${show(amount!, cur)}`}${seen(po) && seen(inv) ? '. The invoice is the same as the order' : ''}${got.lines.length ? '. The receipt fits' : ''}.` : `Not verified: only one figure (${amount === null ? 'a quantity' : show(amount, cur)}) was given, and there is nothing to compare it with.`} This checks only the figures that were sent. It does not prove that the order is real or approved.` };
+}
+
+type Entry = { id: string; amount: number };
+/** "INV-1 500.00; INV-2 300.00" as a list of numbers and amounts. Null when the text is not such a list. */
+export function entries(text: string): Entry[] | null {
+  const parts = text.split(/[;\n]|,(?!\d{3}\b)/).map((s) => s.trim()).filter(Boolean), out: Entry[] = [];
+  for (const s of parts) { const m = new RegExp(`\\b([A-Z]{1,6}[-#]?\\d[\\w-]*|#\\d+)\\b[^\\d]*?${M}\\s*$`, 'i').exec(s); if (m) out.push({ id: m[1]!.toUpperCase(), amount: cash(m[2]!) }); }
+  // A clause that is left over can hold a charge, so it is kept under its own words. A total is not an entry.
+  if (out.length < 2 || out.length < parts.length * 0.6) return null;
+  const end = out.at(-1)!, before = out.slice(0, -1); if (/\btotal\b/i.test(parts.at(-1)!) && before.length > 1 && ok(before.reduce((n, e) => n + e.amount, 0), end.amount)) out.pop();
+  for (const s of parts) { if (!/\d/.test(s) || /\btotal\b/i.test(s) || new RegExp(`\\b([A-Z]{1,6}[-#]?\\d[\\w-]*|#\\d+)\\b[^\\d]*?${M}\\s*$`, 'i').test(s)) continue; const m = new RegExp(`^([^\\d]*?)${M}\\s*$`).exec(s); if (!m) return null; out.push({ id: clean(m[1]!, 40).toUpperCase() || 'AN ENTRY WITHOUT A NUMBER', amount: cash(m[2]!) }); }
+  return out;
+}
+export async function ledger(q: { invoice: string; ledger: string; tolerance: string }, now = Date.now()): Promise<Answer> {
+  long(q.invoice); long(q.ledger);
+  const base = { source: 'arithmetic on the figures that you sent', as_of: new Date(now).toISOString() };
+  if (!q.invoice.trim()) throw new InputError('Give "invoice": its lines or its total.');
+  if (!q.ledger.trim()) { const p = papersIn(q.invoice), other = [p.ledger, p.order, p.received].find((x) => /\d/.test(x)); if (/\d/.test(p.invoice) && other) q = { ...q, invoice: p.invoice, ledger: other }; }
+  const [ea, eb] = [entries(q.invoice), entries(q.ledger)], pc = /(\d+(?:\.\d+)?)\s*%/.exec(q.tolerance)?.[1], fix = pc ? null : new RegExp(M).exec(q.tolerance)?.[1];
+  const what: string[] = []; let a: number | null, b: number | null, cur: string | null;
+  if (ea && eb) {
+    const [x, y] = [q.invoice, q.ledger].map((t) => { const c = new RegExp(CUR).exec(t)?.[0]; return c ? SIGNS[c] ?? c : null; }); cur = x ?? y ?? null; if (x && y && x !== y) what.push(`the currencies differ (${x} and ${y}), so the amounts cannot be compared`);
+    a = ea.reduce((n, e) => n + e.amount, 0); b = eb.reduce((n, e) => n + e.amount, 0);
+    const twice = (l: Entry[], n: string) => l.filter((e, i) => l.findIndex((x) => x.id === e.id) < i).forEach((e) => what.push(`${e.id} is in the ${n} more than once (${show(e.amount, cur)})`)); twice(ea, 'invoice list'); twice(eb, 'ledger');
+    for (const e of new Map(ea.map((x) => [x.id, x])).values()) { const r = eb.find((x) => x.id === e.id); if (!r) what.push(`${e.id} (${show(e.amount, cur)}) is not in the ledger`); else if (!ok(r.amount, e.amount)) what.push(`${e.id} is ${show(e.amount, cur)} on the invoice and ${show(r.amount, cur)} in the ledger, a difference of ${show(Math.abs(e.amount - r.amount), cur)}`); }
+    for (const e of new Map(eb.map((x) => [x.id, x])).values()) if (!ea.some((x) => x.id === e.id)) what.push(`${e.id} (${show(e.amount, cur)}) is in the ledger without an invoice`);
+  } else {
+    const x = read(q.invoice), y = read(q.ledger); cur = x.currency ?? y.currency; a = worth(x); b = worth(y);
+    what.push(...sums(x).gaps.map((g) => `on the invoice, ${told(g, cur)}`), ...sums(y).gaps.map((g) => `in the ledger, ${told(g, cur)}`), ...(x.lines.length && y.lines.length ? match(x, y, 'invoice', 'ledger').map((m) => m.text) : x.currency && y.currency && x.currency !== y.currency ? [`the currencies differ (${x.currency} and ${y.currency}), so the amounts cannot be compared`] : []));
+  }
+  if (a === null || b === null) return { ...base, status: 'not_enough', reconciled: false, discrepancy: null, invoice_total: a === null ? null : a / U, ledger_total: b === null ? null : b / U, currency: cur, discrepancies: what, explanation: 'an amount is missing', answer: `Not reconciled: ${a === null ? 'no amount could be read in the invoice' : 'no amount could be read in the ledger'}, so there is nothing to compare.${what.length ? ` Already wrong: ${what.join('; ')}.` : ''} Send both sides with their amounts, for example "INV-7 total 1,250.00" and "ledger entry 1,200.00".` };
+  const gap = a - b, allow = pc ? Math.abs(b) * Number(pc) / 100 : fix ? cash(fix) : 0;
+  if (!ok(a, b) && !what.some((w) => w.startsWith('the currencies differ'))) what.push(`the invoice total is ${show(a, cur)} and the ledger total is ${show(b, cur)}: the ledger is ${show(Math.abs(gap), cur)} ${gap > 0 ? 'short' : 'over'}`);
+  const mixed = what.some((w) => w.startsWith('the currencies differ'));
+  const near = !mixed && !ok(a, b) && allow > 0 && Math.abs(gap) <= allow && what.length === 1, good = !what.length || near;
+  return { ...base, status: good ? near ? 'within_tolerance' : 'reconciled' : 'discrepancy', reconciled: good, discrepancy: mixed ? null : Math.abs(gap) / U, invoice_total: a / U, ledger_total: b / U, currency: cur, discrepancies: what, explanation: what[0] ?? 'both sides agree',
+    answer: good ? `Reconciled: ${near ? `the difference of ${show(Math.abs(gap), cur)} is inside the tolerance that you gave (${clean(q.tolerance, 30)})` : `the invoice and the ledger both come to ${show(a, cur)}, and no line differs`}. This compares only the figures that were sent.` : `Not reconciled. ${what.length} difference${what.length === 1 ? '' : 's'}: ${what.join('; ')}. ${mixed ? '' : `Net difference: ${show(Math.abs(gap), cur)}.`}${gap === 0 && !mixed ? ' The totals agree, but the lines do not: a check of the totals alone would miss this.' : ''}` };
+}
