@@ -1,4 +1,10 @@
 import { air } from './air.ts';
+import { ledger, order } from './books.ts';
+import { cert } from './cert.ts';
+import { contract } from './contract.ts';
+import { ip } from './ip.ts';
+import { scan } from './scan.ts';
+import { txrisk } from './txrisk.ts';
 import { travel } from './travel.ts';
 import { cve, triage } from './cve.ts';
 import { InputError, type Answer } from './errors.ts';
@@ -24,8 +30,8 @@ import { forecast, recorded, storm } from './weather.ts';
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 /** Names of parameters that the log may hold. */
-const KNOWN = new Set(['amount', 'asset', 'company', 'country', 'cve', 'cves', 'date', 'domain', 'downtime', 'failed_requests', 'maintenance', 'measured_uptime', 'total_requests', 'expect', 'from_currency', 'indicator', 'institution', 'interval_start', 'jurisdiction', 'list', 'location', 'message', 'name', 'node_or_zone', 'number', 'patch', 'period', 'query', 'rate', 'record_type', 'route_or_flight', 'service', 'symbol', 'target', 'to_currency', 'url', 'vat_number', 'vendor', 'version', 'window_hours', 'year']);
-const PATHS = ['/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla'];
+const KNOWN = new Set(['chain', 'contract', 'host', 'invoice', 'ip', 'ledger', 'limit', 'order', 'po_number', 'received', 'tolerance', 'transaction', 'amount', 'asset', 'company', 'country', 'cve', 'cves', 'date', 'domain', 'downtime', 'failed_requests', 'maintenance', 'measured_uptime', 'total_requests', 'expect', 'from_currency', 'indicator', 'institution', 'interval_start', 'jurisdiction', 'list', 'location', 'message', 'name', 'node_or_zone', 'number', 'patch', 'period', 'query', 'rate', 'record_type', 'route_or_flight', 'service', 'symbol', 'target', 'to_currency', 'url', 'vat_number', 'vendor', 'version', 'window_hours', 'year']);
+const PATHS = ['/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/contract', '/tx-risk', '/order', '/ledger'];
 const CHECKERS = 4;
 
 type Env = {
@@ -85,6 +91,13 @@ export class Checker {
       else if (pathname === '/sla') a = fromNumbers({ service: get('service'), period: get('period'), downtime: get('downtime'), maintenance: get('maintenance'), failed_requests: get('failed_requests'), total_requests: get('total_requests'), measured_uptime: get('measured_uptime'), target: get('target') })
         ?? await sla({ service: get('service'), period: [get('period'), get('target') && `${get('target').replace(/%?\s*$/, '')}%`].filter(Boolean).join(', ') }, this.open);
       else if (pathname === '/patch') a = await patch({ patch: get('patch') }, github(this.env.GITHUB_READ_KEY));
+      else if (pathname === '/cert') a = await cert({ host: get('host') }, undefined, this.open);
+      else if (pathname === '/scan') a = await scan({ url: get('url') }, this.open);
+      else if (pathname === '/ip') a = await ip({ ip: get('ip') }, this.open);
+      else if (pathname === '/contract') a = await contract({ contract: get('contract'), chain: get('chain') });
+      else if (pathname === '/tx-risk') a = await txrisk({ transaction: get('transaction'), chain: get('chain') }, await this.load<Lists>('lists.json'));
+      else if (pathname === '/order') a = await order({ po_number: get('po_number'), vendor: get('vendor'), order: get('order'), invoice: get('invoice'), received: get('received'), limit: get('limit') });
+      else if (pathname === '/ledger') a = await ledger({ invoice: get('invoice'), ledger: get('ledger'), tolerance: get('tolerance') });
       else if (pathname === '/rates') a = await rates({ rate: get('rate') }, reader(this.open));
       else if (pathname !== '/sanctions') throw new Error('no such check in this version'); // two versions can run side by side during a deploy
       else a = sanctions({ name: get('name'), list: get('list') }, await this.load<Lists>('lists.json'), Date.now());

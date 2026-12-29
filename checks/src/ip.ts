@@ -1,0 +1,69 @@
+import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
+import { grab, grabJson, list } from './get.ts';
+import { cached, type Open } from './price.ts';
+
+/** An address as a number, with its length in bits. Null when the text is no address. */
+export function num(text: string): { bits: 32 | 128; n: bigint } | null {
+  const four = (s: string) => { const p = s.split('.'); return p.length === 4 && p.every((x) => /^(0|[1-9]\d{0,2})$/.test(x) && Number(x) < 256) ? p.reduce((a, x) => a * 256n + BigInt(x), 0n) : null; };
+  const v4 = four(text); if (v4 !== null) return { bits: 32, n: v4 };
+  if (!/^[0-9a-f:.]+$/i.test(text) || !text.includes(':')) return null;
+  let t = text; const tail = /:(\d+\.\d+\.\d+\.\d+)$/.exec(t)?.[1];
+  if (tail) { const v = four(tail); if (v === null) return null; t = t.replace(tail, `${(v >> 16n).toString(16)}:${(v & 0xffffn).toString(16)}`); }
+  const sides = t.split('::'); if (sides.length > 2) return null;
+  const [a, b] = sides.map((s) => (s ? s.split(':') : [])), gap = 8 - a!.length - (b?.length ?? 0);
+  if (sides.length === 2 ? gap < 1 : a!.length !== 8) return null;
+  const all = [...a!, ...Array(sides.length === 2 ? gap : 0).fill('0'), ...(b ?? [])];
+  if (!all.every((x) => /^[0-9a-f]{1,4}$/i.test(x))) return null;
+  const n = all.reduce((s, x) => s * 65536n + BigInt(`0x${x}`), 0n);
+  return n >> 32n === 0xffffn ? { bits: 32, n: n & 0xffffffffn } : { bits: 128, n };
+}
+export function inside(ip: { bits: number; n: bigint }, cidr: string): boolean {
+  const [base, len] = cidr.split('/'), b = num(base!), size = len === undefined ? b?.bits ?? 0 : Number(len);
+  if (!b || b.bits !== ip.bits || !(size >= 0 && size <= b.bits)) return false;
+  const shift = BigInt(b.bits - size); return ip.n >> shift === b.n >> shift;
+}
+const SPECIAL: [string, string][] = [['10.0.0.0/8', 'a private network address'], ['172.16.0.0/12', 'a private network address'], ['192.168.0.0/16', 'a private network address'], ['127.0.0.0/8', 'a loopback address, which means "this computer"'], ['169.254.0.0/16', 'a link-local address'], ['100.64.0.0/10', 'an address inside the network of a provider'], ['192.0.2.0/24', 'an address for examples in documents'], ['198.51.100.0/24', 'an address for examples in documents'], ['203.0.113.0/24', 'an address for examples in documents'], ['224.0.0.0/4', 'a multicast address'], ['240.0.0.0/4', 'a reserved address'], ['0.0.0.0/8', 'a reserved address'], ['::1/128', 'a loopback address, which means "this computer"'], ['fc00::/7', 'a private network address'], ['fe80::/10', 'a link-local address'], ['2001:db8::/32', 'an address for examples in documents']];
+/** Big public services. Attack reports name them, because people send bad traffic through them or forge their address. */
+const SHARED: [string, string][] = [['8.8.8.8', 'Google Public DNS'], ['8.8.4.4', 'Google Public DNS'], ['1.1.1.1', 'the public DNS of Cloudflare'], ['1.0.0.1', 'the public DNS of Cloudflare'], ['9.9.9.9', 'the public DNS of Quad9'], ['208.67.222.222', 'OpenDNS'], ['208.67.220.220', 'OpenDNS']];
+
+type Feed = { name: string; says: string; weight: 'high' | 'some' | 'none'; /** Kinds of address that the list holds. */ bits: number[]; url: string; read(text: string): (ip: { bits: number; n: bigint }, plain: string, asn: number | null) => boolean };
+const rows = (t: string) => t.split('\n').flatMap((l) => { try { return l.startsWith('{') ? [JSON.parse(l) as Record<string, unknown>] : []; } catch { return []; } });
+const flat = (t: string) => { const all = new Set(t.split('\n').map((x) => x.trim()).filter((x) => x && !x.startsWith('#'))); if (!all.size) throw new UpstreamError('an empty list'); return (ip: { bits: number; n: bigint }, p: string) => all.has(p) || (ip.bits === 128 && [...all].some((x) => x.includes(':') && num(x)?.n === ip.n)); };
+const nets = (t: string) => { const all = rows(t).map((r) => r.cidr).filter((c): c is string => typeof c === 'string'); if (!all.length) throw new UpstreamError('an empty list'); return (ip: { bits: number; n: bigint }) => all.some((c) => inside(ip, c)); };
+export const FEEDS: Feed[] = [
+  { name: 'Spamhaus DROP', says: 'its network is run by criminals or was hijacked, and providers are told to drop all of its traffic', weight: 'high', bits: [32], url: 'https://www.spamhaus.org/drop/drop_v4.json', read: nets },
+  { name: 'Spamhaus DROP (IPv6)', says: 'its network is run by criminals or was hijacked, and providers are told to drop all of its traffic', weight: 'high', bits: [128], url: 'https://www.spamhaus.org/drop/drop_v6.json', read: nets },
+  { name: 'Spamhaus ASN-DROP', says: 'the operator of its network is listed as a criminal one', weight: 'high', bits: [32, 128], url: 'https://www.spamhaus.org/drop/asndrop.json', read: (t) => { const all = new Set(rows(t).map((r) => r.asn)); if (all.size < 2) throw new UpstreamError('an empty list'); return (_i, _p, asn) => asn !== null && all.has(asn); } },
+  { name: 'CINS Army', says: 'sensors of the CINS network saw attacks from it', weight: 'some', bits: [32], url: 'https://cinsscore.com/list/ci-badguys.txt', read: flat },
+  { name: 'blocklist.de', says: 'servers reported attacks from it in the last 48 hours', weight: 'some', bits: [32, 128], url: 'https://lists.blocklist.de/lists/all.txt', read: flat },
+  { name: 'Tor exit list', says: 'it is an exit of the Tor network, so many strangers share it', weight: 'none', bits: [32], url: 'https://check.torproject.org/torbulkexitlist', read: flat },
+];
+
+export async function ip(q: { ip: string }, open: Open = new Map(), now = Date.now()): Promise<Answer> {
+  const text = clean(q.ip, 300).replace(/\[\.\]|\(\.\)/g, '.').replace(/(\d+\.\d+\.\d+\.\d+):\d{1,5}(?!\d)/g, '$1'), as_of = new Date(now).toISOString();
+  if (!text) throw new InputError('Give "ip": one IPv4 or IPv6 address.');
+  const found = [...new Set((text.match(/[0-9a-f:.]+/gi) ?? []).map((x) => x.replace(/\.+$/, '').replace(/(?<!:):$/, '')).filter((x) => num(x)))];
+  if (found.length > 1) throw new InputError('More than one address was named. Ask for one at a time.');
+  if (!found.length) throw new InputError('No IP address was found in "ip". Give one, for example 185.220.101.1.');
+  const at = num(found[0]!)!, plain = at.bits === 32 ? [24n, 16n, 8n, 0n].map((b) => (at.n >> b) & 255n).join('.') : found[0]!.toLowerCase();
+  const special = SPECIAL.find(([c]) => inside(at, c));
+  if (special) return { status: 'not_public', ip: plain, verdict: 'not applicable', malicious: false, risk_score: 0, listed_on: [], lists_read: 0, network: null, operator: null, source: 'the IANA registry of special addresses', as_of, answer: `${plain} is ${special[1]}. It cannot be reached from the internet, so it has no public reputation, and no blocklist can say anything about it. If it shows up in a log, the traffic came from inside, or the entry is wrong.` };
+  // Team Cymru answers over DNS: the network of an address, then the name of its operator.
+  const txt = async (name: string) => { const r = await grabJson<{ Status: number; Answer?: { type: number; data: string }[] }>(`https://cloudflare-dns.com/dns-query?name=${name}&type=TXT`, { headers: { accept: 'application/dns-json' } }, 6, 2); if (!r || ![0, 3].includes(r.Status)) throw new UpstreamError('no DNS answer'); return r.Answer?.find((a) => a.type === 16)?.data.replace(/"/g, '').split('|').map((x) => x.trim()) ?? null; };
+  const back = at.bits === 32 ? plain.split('.').reverse().join('.') : at.n.toString(16).padStart(32, '0').split('').reverse().join('.');
+  const net = await cached(open, `net ${plain}`, 3600, () => txt(`${back}.origin${at.bits === 32 ? '' : '6'}.asn.cymru.com`)).catch(() => null);
+  const asn = Number(net?.[0]?.split(' ')[0]) || null, holder = asn ? (await cached(open, `as ${asn}`, 86_400, () => txt(`AS${asn}.asn.cymru.com`)).catch(() => null))?.[4] ?? '' : '';
+  const as = asn ? { asn, holder: holder.replace(/, [A-Z]{2}$/, '') } : null;
+  const looks = await Promise.all(FEEDS.filter((f) => f.bits.includes(at.bits)).map(async (f) => ({ f, hit: await cached(open, `feed ${f.name}`, 3600, async () => { const r = await grab(f.url, {}, 12, 2); if (!r) throw new UpstreamError('no list'); return f.read(await r.text()); }).then((test) => (f.name === 'Spamhaus ASN-DROP' && !as ? null : test(at, plain, as?.asn ?? null)), () => null) })));
+  const read = looks.filter((l) => l.hit !== null), hits = read.filter((l) => l.hit).map((l) => l.f), lost = looks.filter((l) => l.hit === null).map((l) => l.f.name);
+  if (read.length < 2) throw new UpstreamError('too few blocklists could be read');
+  const high = hits.some((h) => h.weight === 'high'), some = hits.filter((h) => h.weight === 'some'), tor = hits.some((h) => h.weight === 'none'), known = SHARED.find(([a]) => a === plain)?.[1];
+  const verdict = high || some.length > 1 ? 'malicious' : some.length ? 'suspicious' : tor ? 'anonymous' : 'not listed';
+  const score = high ? 95 : some.length > 1 ? 85 : some.length ? 60 : tor ? 40 : known ? 0 : 5;
+  const owner = as ? ` It belongs to AS${as.asn}${as.holder ? ` (${clean(as.holder)})` : ''}.` : '';
+  return {
+    status: hits.length ? 'listed' : 'not_listed', ip: plain, verdict, malicious: verdict === 'malicious', risk_score: score, listed_on: hits.map((h) => h.name), lists_read: read.length, lists_not_read: lost, tor_exit: tor, network: as ? clean(net![1] ?? '', 50) : null, asn: as?.asn ?? null, operator: as?.holder ? clean(as.holder) : null,
+    source: `${read.map((l) => l.f.name).join(', ')}${as ? ', Team Cymru' : ''}`, as_of,
+    answer: `${plain}${known ? ` is ${known}. It` : ''} is ${hits.length ? `on ${hits.length} of the ${read.length} public blocklists that we read: ${hits.map((h) => `${h.name} (${h.says})`).join('; ')}. Verdict: ${verdict}, risk ${score} of 100.` : `on none of the ${read.length} public blocklists that we read (${list(read.map((l) => l.f.name))}). Risk ${score} of 100.`}${owner}${tor && !high && !some.length ? ' Using Tor is not an attack: judge what the visitor does.' : ''} ${hits.length ? 'An address can change hands, so an old listing can be about a former user.' : 'That is not proof that it is clean: lists see only what was reported, and new attackers are on none.'}${lost.length ? ` Not read at the moment: ${list(lost)}.` : ''}`,
+  };
+}

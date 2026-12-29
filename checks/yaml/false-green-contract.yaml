@@ -1,0 +1,79 @@
+version: "1"
+kind: miner
+slug: false-green-contract
+protocol: generic
+name: "False Green: Contract Review"
+description: "For an address: who can change the contract, whether the source is public, and which powers the owner has. For Solidity code: known faults with SWC number, function and fix."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /contract
+    external_path: /contract
+    method: GET
+    description: "Review of a smart contract by address or by Solidity code. Names the fault, the function, the risk level and the fix."
+    intents: [SMART_CONTRACT_AUDIT_GENERAL]
+    params:
+      query:
+        required:
+          - name: contract
+            type: string
+            intents: ["*"]
+            description: "The contract address (0x and 40 hex characters), or the complete Solidity code of the question, unchanged. If the question only describes a contract, that description, word for word."
+        optional:
+          - name: chain
+            type: string
+            intents: ["*"]
+            description: "Chain name: ethereum, base, arbitrum, optimism, polygon or bnb chain. Empty means ethereum."
+
+semantics:
+  supported_intents:
+    - SMART_CONTRACT_AUDIT_GENERAL
+  signal_mapping:
+    label_field: verdict
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [contract]
+  properties:
+    contract:
+      type: string
+      description: "The contract address (0x and 40 hex characters), or the complete Solidity code of the question, unchanged. If the question only describes a contract, that description, word for word."
+    chain:
+      type: string
+      description: "Chain name: ethereum, base, arbitrum, optimism, polygon or bnb chain. Empty means ethereum."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    address: { type: [string, "null"] }
+    chain: { type: [string, "null"] }
+    verdict: { type: string }
+    risk_level: { type: [string, "null"] }
+    findings: { type: array }
+    finding_count: { type: number }
+    source_published: { type: [boolean, "null"] }
+    upgradeable: { type: [boolean, "null"] }
+    owner: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  SMART_CONTRACT_AUDIT_GENERAL:
+    endpoint: /contract
+    input:
+      contract: { from: contract }
+      chain: { from: chain }
+    output:
+      verdict: { path: verdict }
+      risk_level: { path: risk_level }
+      findings: { path: findings }

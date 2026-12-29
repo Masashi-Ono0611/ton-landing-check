@@ -1,0 +1,70 @@
+version: "1"
+kind: miner
+slug: false-green-ip
+protocol: generic
+name: "False Green: IP Reputation"
+description: "Looks for an IP address on public blocklists, and names each list and what it means. A Tor exit is told apart from an attacker."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /ip
+    external_path: /ip
+    method: GET
+    description: "Reputation of one IP address: Spamhaus DROP, CINS Army, blocklist.de and Tor exits, with the network and its operator."
+    intents: [THREAT_IP_REPUTATION_GENERAL]
+    params:
+      query:
+        required:
+          - name: ip
+            type: string
+            intents: ["*"]
+            description: "The IPv4 or IPv6 address that the question names."
+
+semantics:
+  supported_intents:
+    - THREAT_IP_REPUTATION_GENERAL
+  signal_mapping:
+    label_field: verdict
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [ip]
+  properties:
+    ip:
+      type: string
+      description: "The IPv4 or IPv6 address that the question names."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    ip: { type: string }
+    verdict: { type: string }
+    malicious: { type: boolean }
+    risk_score: { type: number }
+    listed_on: { type: array }
+    lists_read: { type: number }
+    tor_exit: { type: boolean }
+    asn: { type: [number, "null"] }
+    operator: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  THREAT_IP_REPUTATION_GENERAL:
+    endpoint: /ip
+    input:
+      ip: { from: ip }
+    output:
+      malicious: { path: malicious }
+      verdict: { path: verdict }
+      risk_score: { path: risk_score }

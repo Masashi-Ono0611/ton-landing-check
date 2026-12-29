@@ -1,0 +1,77 @@
+version: "1"
+kind: miner
+slug: false-green-tx-risk
+protocol: generic
+name: "False Green: Transaction Risk"
+description: "Grades a transaction by its hash, its call data or its description: sanctioned wallets, unlimited approvals, mixers, split amounts. An unknown hash is told as unknown, not as low risk."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /tx-risk
+    external_path: /tx-risk
+    method: GET
+    description: "Risk level and reasons for one transaction. Reads the hash from public nodes and compares the wallets with the OFAC list."
+    intents: [TRANSACTION_RISK_GENERAL]
+    params:
+      query:
+        required:
+          - name: transaction
+            type: string
+            intents: ["*"]
+            description: "Everything that the question says about the transaction, word for word: the hash, the call data, the amount, the parties and the circumstances."
+        optional:
+          - name: chain
+            type: string
+            intents: ["*"]
+            description: "Chain name when the question gives one, for example ethereum or base. Else empty."
+
+semantics:
+  supported_intents:
+    - TRANSACTION_RISK_GENERAL
+  signal_mapping:
+    label_field: risk_level
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [transaction]
+  properties:
+    transaction:
+      type: string
+      description: "Everything that the question says about the transaction, word for word: the hash, the call data, the amount, the parties and the circumstances."
+    chain:
+      type: string
+      description: "Chain name when the question gives one, for example ethereum or base. Else empty."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    risk_level: { type: string }
+    risk_score: { type: [number, "null"] }
+    verdict: { type: string }
+    signals: { type: array }
+    transaction_state: { type: [string, "null"] }
+    chain: { type: [string, "null"] }
+    sanctions_match: { type: boolean }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  TRANSACTION_RISK_GENERAL:
+    endpoint: /tx-risk
+    input:
+      transaction: { from: transaction }
+      chain: { from: chain }
+    output:
+      risk_level: { path: risk_level }
+      risk_score: { path: risk_score }
+      signals: { path: signals }

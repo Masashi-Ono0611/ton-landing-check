@@ -1,0 +1,85 @@
+version: "1"
+kind: miner
+slug: false-green-ledger
+protocol: generic
+name: "False Green: Invoice and Ledger"
+description: "Compares an invoice with the ledger, line by line and in total. It also finds errors that cancel out, so the totals agree but the lines do not."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /ledger
+    external_path: /ledger
+    method: GET
+    description: "Does the invoice agree with the ledger? Gives each difference, the net amount and the lines that are missing or posted twice."
+    intents: [INVOICE_LEDGER_RECONCILE_GENERAL]
+    params:
+      query:
+        required:
+          - name: invoice
+            type: string
+            intents: ["*"]
+            description: "Everything that the question says about the invoice or the list of invoices, word for word, with all amounts. The full question works too."
+        optional:
+          - name: ledger
+            type: string
+            intents: ["*"]
+            description: "What the question says about the ledger, the purchase order or the payment, word for word, with all amounts."
+          - name: tolerance
+            type: string
+            intents: ["*"]
+            description: "The allowed difference, when the question gives one, for example 1% or 5.00."
+
+semantics:
+  supported_intents:
+    - INVOICE_LEDGER_RECONCILE_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [invoice]
+  properties:
+    invoice:
+      type: string
+      description: "Everything that the question says about the invoice or the list of invoices, word for word, with all amounts. The full question works too."
+    ledger:
+      type: string
+      description: "What the question says about the ledger, the purchase order or the payment, word for word, with all amounts."
+    tolerance:
+      type: string
+      description: "The allowed difference, when the question gives one, for example 1% or 5.00."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    reconciled: { type: boolean }
+    discrepancy: { type: [number, "null"] }
+    invoice_total: { type: [number, "null"] }
+    ledger_total: { type: [number, "null"] }
+    currency: { type: [string, "null"] }
+    discrepancies: { type: array }
+    explanation: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  INVOICE_LEDGER_RECONCILE_GENERAL:
+    endpoint: /ledger
+    input:
+      invoice: { from: invoice }
+      ledger: { from: ledger }
+      tolerance: { from: tolerance }
+    output:
+      reconciled: { path: reconciled }
+      discrepancy: { path: discrepancy }
+      explanation: { path: explanation }
