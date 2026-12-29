@@ -1,5 +1,5 @@
 import { InputError, clean, type Answer } from './errors.ts';
-import { list } from './get.ts';
+import { grabJson, plain } from './get.ts';
 
 /** Money in hundredths of a cent, so that no sum has a rounding error of the computer. */
 const U = 10_000;
@@ -12,8 +12,10 @@ const SIGNS: Record<string, string> = { '$': 'USD', 'US$': 'USD', '€': 'EUR', 
 const M = `${CUR}?\\s*(${NUM})\\s*${CUR}?`;
 const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\b(units?|pcs|pieces?|of|each|the|a|at|line|item|qty|quantity)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/(\w{3,})s\b/g, '$1');
 
+/** "36C77622P0157" is a number of a contract, not 36 of something. */
+const coded = (m: string) => /[A-Z]/.test(m) && (m.match(/\d/g) ?? []).length >= 4 && !/^(?:US|USD|EUR|GBP|JPY|CAD|AUD|CHF|INR|SGD)\d|\d(?:USD|EUR|GBP|JPY|CAD|AUD|CHF|INR|SGD)$/.test(m);
 /** Order numbers, dates, accounts and payment terms hold digits that are no quantity and no amount. */
-const bare = (t: string) => t.replace(/\b[A-Z]{1,8}(?:-[A-Z0-9]+)*-\d[\w-]*|#\s*\d[\w-]*|\b(?:PO|INV|GRN|SO)\s?\d[\w-]*/gi, ' ')
+const bare = (t: string) => t.replace(/[^\S\n]+/g, ' ').replace(/\b[A-Z0-9][A-Z0-9-]{7,39}\b/g, (m) => (coded(m) ? ' ' : m)).replace(/\b(?:order|po|invoice|contract|requisition|vendor|supplier)\s{0,3}(?:(?:no\.?|number|id|#|:)\s{0,3})?\d{4,}\b(?![.,]\d)/gi, ' ').replace(/\b[A-Z]{1,8}(?:-[A-Z0-9]+)*-\d[\w-]*|#\s*\d[\w-]*|\b(?:PO|INV|GRN|SO)\s?\d[\w-]*/gi, ' ')
   .replace(/\b\d{4}-\d\d(?:-\d\d)?\b|\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:\s+\d{4})?\b/gi, ' ')
   .replace(/\b\d+\s+(?:line )?(?:items?|lines?|products?)\s*:/gi, ' ')
   .replace(/\b(?:account|acct\.?|line|item|page|batch|cost cent(?:er|re))\s+(?:no\.?\s*)?\d+\b:?|\bnet[- ]?\d+\b(?![.,]\d)|\b\d+\s+days?\b/gi, ' ');
@@ -27,6 +29,8 @@ export function read(text: string): Paper {
   // Long runs of blanks or digits are no paper, and they make the patterns below slow.
   for (const raw of bare(t).replace(/[^\S\n]+/g, ' ').replace(/\d{16,}/g, ' ').split(/[;\n]|,(?!\d{3}(?!\d))\s*|\.\s+(?=[A-Z])|\band\b(?=\s+(?:tax|vat|shipping|freight|a?\s*total))/)) {
     const s = raw.trim(); if (!s || !/\d/.test(s)) continue;
+    // A budget is what may be spent, not what was ordered.
+    if (/\b(budget|authority|limit|cap|ceiling|threshold)\b/i.test(s) && !/@|\bx\b|\btotal\b/i.test(s)) continue;
     const label = (r: string) => new RegExp(`(?:^|[\\s|:])(?:${r})\\b[^\\d%$€£¥₹-]*${M}(?!\\s*%)(?!\\d|[.,]\\d)`, 'i').exec(s)?.[1];
     const pct = /(?:tax|vat|gst)\b[^\d%]*(\d+(?:\.\d+)?)\s*%/i.exec(s) ?? /(\d+(?:\.\d+)?)\s*%\s*(?:sales )?(?:tax|vat|gst)/i.exec(s); if (pct) p.rate = Number(pct[1]);
     const sub = label('sub-?\\s?total|net(?: amount)?'); if (sub) { p.subtotal = cash(sub); continue; }
@@ -35,7 +39,7 @@ export function read(text: string): Paper {
     const off = label('discount|rebate'); if (off) { p.discount = Math.abs(cash(off)); continue; }
     const cells = s.split('|').map((x) => x.trim()).filter(Boolean);
     if (cells.length >= 3 && cells.slice(1).every((x) => new RegExp(`^${M}$`).test(x))) { const n = cells.slice(1).map((x) => new RegExp(`^${M}$`).exec(x)![1]!); p.lines.push({ item: clean(cells[0]!, 60), qty: val(n[0]!), price: cash(n[1]!), total: n[2] ? cash(n[2]) : null }); continue; }
-    const m = new RegExp(`(${NUM})\\s*(?:x|units?|pcs|pieces)?\\s*(?:of\\s+)?([A-Za-z][^@|]*?)?\\s*(?:@|\\bat\\b|\\bx\\b|\\*|\\bfor\\b(?=.*each))\\s*${M}(?:\\s*(?:each|per \\w+|/\\w+|a piece))?(?:[^\\d=]*(?:=|:|total(?:ing|ling)?|->)\\s*${M})?`, 'i').exec(s);
+    const m = new RegExp(`(${NUM})\\s*(?:x|units?|pcs|pieces)?\\s*(?:of\\s+)?([A-Za-z][^@|]*?)?\\s*(?:@|\\bat\\b|\\bx\\b|\\*|\\bof\\b(?=\\s*${CUR}\\s*\\d)|\\bfor\\b(?=.*each))\\s*${M}(?:\\s*(?:each|per \\w+|/\\w+|a piece))?(?:[^\\d=]*(?:=|:|total(?:ing|ling)?|->)\\s*${M})?`, 'i').exec(s);
     if (m) { const lead = clean(s.slice(0, m.index).replace(/^.*?:\s*(?=\S)|\bline\s*\d*\b/gi, '').replace(/[|:-]+\s*$/, ''), 60); p.lines.push({ item: clean(m[2]?.replace(/^x\s+/i, '') || lead || `line ${p.lines.length + 1}`, 60), qty: val(m[1]!), price: cash(m[3]!), total: m[4] ? cash(m[4]) : null }); if (!/total/i.test(s.slice(m.index + m[0].length))) continue; }
     const all = label('(?:grand |invoice |order |po |amount )?(?:total|due|amount|balance|payable|paid|posted|booked|recorded)(?: (?:of|amount|due|is))?'); if (all) { p.total = cash(all); continue; }
     const only = new RegExp(`^(?:[^\\d]*?[\\s:])?${M}[^\\d]*$`).exec(s); if (only && !m) { if (/received|delivered|\bunits?\b|\bpcs\b/i.test(s) && !new RegExp(CUR).test(s)) p.lines.push({ item: clean(s.replace(new RegExp(NUM, 'g'), '').replace(/received|delivered/gi, ''), 60), qty: val(only[1]!), price: null, total: null }); else if (/\b(ledger|gl|erp|entry|record|register|invoiced?|billed|order|value|worth)\b/i.test(s) || new RegExp(CUR).test(s) || /\.\d\d$/.test(only[1]!) || /^\s*[\d,.]+\s*$/.test(s)) loose.push({ item: clean(s.slice(0, s.search(new RegExp(M))).replace(/^.*:|^.*\b(?:shows?|has|lists?|records?|contains?)\b/i, '').replace(new RegExp(`${CUR}\\s*$`), ''), 60) || `line ${loose.length + 1}`, qty: null, price: null, total: cash(only[1]!) }); }
@@ -96,12 +100,37 @@ export function papersIn(text: string): { order: string; invoice: string; receiv
   return out;
 }
 
+type Award = { 'Award ID': string; 'Recipient Name': string; 'Award Amount': number; 'Awarding Agency': string; 'Start Date': string | null; 'End Date': string | null; Description: string | null };
+const firm = (s: string) => plain(s).replace(/\b(inc|incorporated|llc|ltd|limited|corp|corporation|co|company|lp|llp|the|and)\b/g, ' ').replace(/\s+/g, ' ').trim();
+/** US federal purchase orders are public. Undefined when the service did not answer. */
+async function federal(text: string): Promise<Award | null | undefined> {
+  const id = (text.toUpperCase().match(/\b[A-Z0-9][A-Z0-9-]{11,19}\b/g) ?? []).map((x) => x.replace(/-/g, '')).find((x) => /^[A-Z0-9]{6}\d\d[A-Z][A-Z0-9]{4,8}$/.test(x)); if (!id) return null;
+  const got = await grabJson<{ results?: Award[] }>('https://api.usaspending.gov/api/v2/search/spending_by_award/', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ filters: { award_ids: [id], award_type_codes: ['A', 'B', 'C', 'D'] }, fields: ['Award ID', 'Recipient Name', 'Award Amount', 'Awarding Agency', 'Start Date', 'End Date', 'Description'], limit: 5, page: 1 }) }, 12, 2).catch(() => undefined);
+  if (!got?.results) return undefined;
+  const same = got.results.filter((r) => r['Award ID'] === id); return same.length === 1 ? same[0]! : null;
+}
+
 export async function order(q: { po_number: string; vendor: string; order: string; invoice: string; received: string; limit: string }, now = Date.now()): Promise<Answer> {
   [q.order, q.invoice, q.received].forEach(long);
   const base = { po_number: clean(q.po_number, 60) || null, vendor: clean(q.vendor, 80) || null, source: 'arithmetic on the figures that you sent', as_of: new Date(now).toISOString() };
   if (!q.invoice.trim() && !q.received.trim()) { const p = papersIn(q.order); if (/\d/.test(p.order) && /\d/.test(p.invoice + p.received)) q = { ...q, order: p.order, invoice: p.invoice, received: p.received }; }
-  const po = read(q.order), inv = read(q.invoice), got = read(q.received), cap = q.limit.trim() ? new RegExp(M).exec(q.limit)?.[1] : null;
-  if (!seen(po) && !seen(inv)) return { ...base, po_number: base.po_number ?? po.id, status: 'not_verified', verified: false, amount: null, currency: null, discrepancy: null, discrepancies: [], answer: `Not verified: ${base.po_number ? `purchase order ${base.po_number}` : 'the purchase order'} cannot be confirmed from its number alone. Purchase orders are private records of a company, and no public register holds them. To check one, send its lines (quantity and unit price), the tax and the total, and the invoice or the receipt to compare. Do not pay on the number alone.` };
+  const po = read(q.order), inv = read(q.invoice), got = read(q.received), cap = new RegExp(M).exec(q.limit)?.[1] ?? new RegExp(`\\b(?:budget|limit|cap|ceiling)\\s{0,3}(?:(?:is|was|set|of|at|to|:|=)\\s{0,3}){0,3}${M}`, 'i').exec(q.order)?.[1] ?? null;
+  const award = await federal(q.po_number.trim() || q.order);
+  if (award) {
+    const paid = Math.round(award['Award Amount'] * U), wrong: string[] = [], asked = worth(inv) ?? worth(po), name = base.vendor ?? po.vendor;
+    if (name && firm(name) && !firm(award['Recipient Name']).includes(firm(name)) && !firm(name).includes(firm(award['Recipient Name']))) wrong.push(`the vendor in the public record is ${clean(award['Recipient Name'], 80)}, not ${name}`);
+    const other = [inv, po].map((p) => p.currency).find((c) => c && c !== 'USD');
+    if (other) wrong.push(`your paper is in ${other} and the public record is in USD`);
+    // A true order can still be billed wrongly, or never have arrived.
+    wrong.push(...sums(po).gaps.map((g) => told(g, 'USD')), ...sums(inv).gaps.map((g) => `on the invoice, ${told(g, 'USD')}`), ...(inv.lines.length && po.lines.length ? match(inv, po, 'invoice', 'order').map((m) => m.text) : []));
+    if (got.lines.length) { const m = inv.lines.length || po.lines.length ? match(inv.lines.length ? inv : po, { ...got, currency: null }, inv.lines.length ? 'invoice' : 'order', 'receipt').map((x) => x.text) : []; wrong.push(...m); if (!m.length && got.lines.every((l) => l.qty === 0)) wrong.push('the receipt shows that nothing arrived'); }
+    if (!other && asked !== null && !ok(asked, paid)) wrong.push(`${worth(inv) !== null ? 'the invoice' : 'your paper'} says ${show(asked, 'USD')} and the public record says ${show(paid, 'USD')}, a difference of ${show(Math.abs(asked - paid), 'USD')}`);
+    if (cap && !other && (asked ?? paid) > cash(cap)) wrong.push(`the amount ${show(asked ?? paid, 'USD')} is over the limit of ${show(cash(cap), 'USD')}`);
+    return { ...base, po_number: award['Award ID'], vendor: clean(award['Recipient Name'], 80), source: 'USAspending.gov, the public record of US federal spending', status: wrong.length ? 'discrepancy' : 'verified', verified: !wrong.length, amount: paid / U, currency: 'USD', discrepancy: other ? null : asked === null ? 0 : Math.abs(asked - paid) / U, discrepancies: wrong,
+      answer: `${wrong.length ? `Not verified. ${wrong.join('; ')}.` : 'Verified against the public record.'} ${award['Award ID']} is a real order of the US government: ${clean(award['Awarding Agency'], 80)} to ${clean(award['Recipient Name'], 80)}, ${show(paid, 'USD')}${award['Start Date'] ? `, ${award['Start Date']}${award['End Date'] ? ` to ${award['End Date']}` : ''}` : ''}${award.Description ? `, "${clean(award.Description, 120)}"` : ''} (USAspending.gov).${!other && asked !== null && ok(asked, paid) ? ` The amount that you gave, ${show(asked, 'USD')}, is the same.` : ''}${cap && !other && !wrong.some((w) => w.includes('limit')) ? ` It is inside the limit of ${show(cash(cap), 'USD')}.` : ''} The record does not show if the goods arrived, or if this invoice was paid before.` };
+  }
+  const lone = !seen(inv) && !got.lines.length && !po.lines.length && !sums(po).checks && !cap && po.total !== null;
+  if ((!seen(po) && !seen(inv)) || lone) return { ...base, po_number: base.po_number ?? po.id, status: 'not_verified', verified: false, amount: lone ? po.total! / U : null, currency: lone ? po.currency : null, discrepancy: null, discrepancies: [], answer: `Not verified: ${lone ? `only one figure (${show(po.total!, po.currency)}) was given, and there is nothing to compare it with. ` : ''}${base.po_number ? `${lone ? 'Purchase' : 'purchase'} order ${base.po_number}` : `${lone ? 'The' : 'the'} purchase order`} cannot be confirmed from its number alone. Most purchase orders are private records of a company or a city. ${award === undefined ? 'The public record of US federal orders did not answer.' : 'We can look up only orders of the US federal government, and this is none that we found.'} To check one, send its lines (quantity and unit price), the tax and the total, and the invoice or the receipt to compare. Do not pay on the number alone.` };
   const main = seen(po) ? po : inv, s = sums(main), cur = main.currency ?? inv.currency, what = s.gaps.map((g) => told(g, cur)); let gap = s.gaps.at(-1) ? s.gaps.at(-1)!.found - s.gaps.at(-1)!.expected : 0;
   if (seen(po) && seen(inv)) {
     what.push(...sums(inv).gaps.map((g) => `on the invoice, ${told(g, cur)}`)); const m = match(inv, po, 'invoice', 'order'); what.push(...m.map((x) => x.text));
@@ -110,9 +139,9 @@ export async function order(q: { po_number: string; vendor: string; order: strin
   if (got.lines.length) for (const m of match(seen(inv) ? inv : po, { ...got, currency: null }, seen(inv) ? 'invoice' : 'order', 'receipt')) { what.push(m.text); if (!gap) gap = m.money; }
   const amount = worth(main); if (cap && amount !== null && amount > cash(cap)) what.push(`the amount ${show(amount, cur)} is over the limit of ${show(cash(cap), cur)}`), gap ||= amount - cash(cap);
   if (got.lines.length === 1 && got.lines[0]!.qty === 0 && !what.some((w) => w.includes('receipt'))) what.push('the receipt shows that nothing arrived');
-  const checks = s.checks + (seen(po) && seen(inv) ? 1 : 0) + (got.lines.length ? 1 : 0) + (cap && amount !== null ? 1 : 0), good = !what.length && checks > 0;
+  const checks = s.checks + (seen(po) && seen(inv) ? 1 : 0) + (got.lines.length ? 1 : 0) + (cap && amount !== null ? 1 : 0), blank = !seen(po) && !!(q.order.trim() || q.po_number.trim()), good = !what.length && checks > 0 && !blank;
   return { ...base, po_number: base.po_number ?? main.id, vendor: base.vendor ?? main.vendor, status: what.length ? 'discrepancy' : good ? 'verified' : 'not_verified', verified: good, amount: amount === null ? null : amount / U, computed_total: s.due === null ? null : s.due / U, currency: cur, discrepancy: gap ? Math.abs(gap) / U : 0, discrepancies: what,
-    answer: `${what.length ? `Not verified. ${what.length} difference${what.length === 1 ? '' : 's'}: ${what.join('; ')}. Hold the payment until this is cleared.` : good ? `Verified: the figures agree. ${amount === null ? 'Only quantities were given, no amounts' : s.due !== null ? `${main.lines.length === 1 ? 'The line comes' : `The ${main.lines.length} lines add up`} to ${show(s.due!, cur)}` : `The amount is ${show(amount!, cur)}`}${seen(po) && seen(inv) ? '. The invoice is the same as the order' : ''}${got.lines.length ? '. The receipt fits' : ''}.` : `Not verified: only one figure (${amount === null ? 'a quantity' : show(amount, cur)}) was given, and there is nothing to compare it with.`} This checks only the figures that were sent. It does not prove that the order is real or approved.` };
+    answer: `${what.length ? `Not verified. ${what.length} difference${what.length === 1 ? '' : 's'}: ${what.join('; ')}. Hold the payment until this is cleared.` : good ? `Verified: the figures agree. ${amount === null ? 'Only quantities were given, no amounts' : s.due !== null ? `${main.lines.length === 1 ? 'The line comes' : `The ${main.lines.length} lines add up`} to ${show(s.due!, cur)}` : `The amount is ${show(amount!, cur)}`}${seen(po) && seen(inv) ? '. The invoice is the same as the order' : ''}${got.lines.length ? '. The receipt fits' : ''}${cap && amount !== null ? `. It is inside the limit of ${show(cash(cap), cur)}` : ''}.` : blank && checks > 0 ? `Not verified: the invoice (${amount === null ? 'quantities only' : show(amount, cur)}) ${s.checks ? 'adds up' : 'was read'}${cap && amount !== null ? ` and is inside the limit of ${show(cash(cap), cur)}` : ''}, but the order has no figures here, so the two cannot be compared.` : `Not verified: only one figure (${amount === null ? 'a quantity' : show(amount, cur)}) was given, and there is nothing to compare it with.`} This checks only the figures that were sent. It does not prove that the order is real or approved.` };
 }
 
 type Entry = { id: string; amount: number };
@@ -131,6 +160,8 @@ export async function ledger(q: { invoice: string; ledger: string; tolerance: st
   const base = { source: 'arithmetic on the figures that you sent', as_of: new Date(now).toISOString() };
   if (!q.invoice.trim()) throw new InputError('Give "invoice": its lines or its total.');
   if (!q.ledger.trim()) { const p = papersIn(q.invoice), other = [p.ledger, p.order, p.received].find((x) => /\d/.test(x)); if (/\d/.test(p.invoice) && other) q = { ...q, invoice: p.invoice, ledger: other }; }
+  // "..., ledger posted $90" inside the invoice text is the other side.
+  else { const i = q.invoice.search(/\b(?:ledger|gl|erp)\s{1,3}(?:(?:entry|balance|record)\s{1,3})?(?:(?:posted|posts|shows?|showed|has|records?|recorded|booked|is|reads|says)\b|[=:])[^;\n]*$|\b(?:ledger|gl|erp)[=:][^;\n]*$/i), own = i < 0 ? '' : q.invoice.slice(0, i); if (own && /\d/.test(bare(own))) q = { ...q, invoice: own }; }
   const [ea, eb] = [entries(q.invoice), entries(q.ledger)], pc = /(\d+(?:\.\d+)?)\s*%/.exec(q.tolerance)?.[1], fix = pc ? null : new RegExp(M).exec(q.tolerance)?.[1];
   const what: string[] = []; let a: number | null, b: number | null, cur: string | null;
   if (ea && eb) {

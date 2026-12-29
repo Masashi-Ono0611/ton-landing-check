@@ -28,18 +28,22 @@ const RULES: [RegExp, number, string][] = [
   [/\b(setApprovalForAll|permit2?|increaseAllowance)\b/i, 35, 'it gives another party the right to move assets'],
   [/\b(drainer|phishing|scam|stolen|hack(ed)?|exploit(er)?|rug ?pull|ransom(ware)?|darknet)\b/i, 70, 'it names stolen money, phishing or another crime'],
   [/\b(structur(ed|ing)|(split|divided|broken)( up)? (in|into|across|between|over)\b|smurf(ing|ed)?|just (under|below)|below (the )?(\$?10,?000|reporting|threshold))\b/i, 55, 'the money is split, or the amounts stay just under a reporting limit'],
-  [/\b(rapid(ly)?|within (a few |\d+ )?(seconds|minutes|hours?)|velocity|burst|back[- ]to[- ]back|multiple (transfers|transactions|cards|attempts))\b/i, 25, 'many payments follow each other fast'],
+  [/\b(rapid(ly)?|within (a few |\d+ )?(seconds|minutes|hours?)|(?<!(?:low|normal) )velocity(?!(?:[\s:=]+(?:check|is)\b)*[\s:=]+(?:low|normal|none|ok|[01])\b)|burst|back[- ]to[- ]back|multiple (transfers|transactions|cards|attempts))\b/i, 25, 'many payments follow each other fast'],
   [/\b(new(ly)?[- ](created|opened|registered|funded)?\s*(wallet|account|address|contract|merchant|device|payee|beneficiary|customer)|(account|wallet|contract|address)\b[^.]{0,30}\b(\d+ (minutes|hours|days) (old|ago)|created today|brand[- ]new)|first[- ]time)\b/i, 25, 'a party or a device is new'],
   [/\b(unverified|not verified|unknown (contract|sender|recipient|counterparty|party)|anonymous|no history)\b/i, 25, 'a party or its code is not known'],
   [/\b(high[- ]risk (country|jurisdiction|merchant)|offshore|tor\b|vpn|proxy ip|ip (address )?(mismatch|differs)|(billing|shipping|country|location)[^.]{0,30}(mismatch|differ|does not match|different))/i, 30, 'the place or the address does not fit'],
   [/\b(changed? (the )?(bank|account|payee|payment) details|new bank (details|account)|urgent(ly)?|gift cards?)\b/i, 40, 'the payment details were changed or somebody makes pressure'],
+  [/\b(velocity|fraud|risk|aml|security|monitoring)\s+(alert|flag|hit|warning)s?\b|\bflagged\b/i, 45, 'a monitoring system has raised an alert'],
+  [/\b(crypto[- ]?(vouchers?|atm)|prepaid (cards?|vouchers?)|quasi[- ]cash|money orders?|wire to a stranger)\b/i, 40, 'the goods are as good as cash and cannot be taken back'],
+  [/\b(gambling|casinos?|betting)\b/i, 30, 'the trade is one that banks watch closely'],
+  [/\b(unlicen[sc]ed|illegal|prohibited|not (allowed|permitted|legal)|(requires?|needs?|without) (a |an |any )?(valid |local )*licen[cs]e)\b/i, 45, 'the trade may not be allowed where the payer is'],
   [/\b(failed|declined) (attempts?|payments?|transactions?|authori[sz]ations?)\b/i, 25, 'earlier tries failed'],
   [/\b(unusual|out of (pattern|character)|\d+ ?(x|times) (the |their |its |his |her )?(usual|average|normal|typical)|far above|3 ?am|middle of the night)\b/i, 25, 'it does not fit the usual behaviour'],
 ];
-const CALM = /\b(verified|known|trusted|recurring|regular|payroll|long[- ]standing|established|same (device|country)|monthly|whitelisted|usual)\b/gi;
+const CALM = /\b(verified|known|trusted|recurring|regular|payroll|long[- ]standing|established|same (device|country)|monthly|whitelisted|usual|good standing|tenure)\b/gi;
 export function described(text: string): Sign[] {
   // "not sanctioned" and "no mixer" are not warnings.
-  const t = text.replace(/\b(no|not|never|without|isn't|wasn't|neither|zero)\b(?: (?:a|an|any|on|linked|exposed|to|known|from|under|of|the|been|signs?|links?|exposure|hits?|matches|match))* (?:and |or )?[\w-]+(?:(?: [\w-]+)?,? (?:or|nor) (?:a |an |any |from |to )*[\w-]+)*/gi, (m) => (/not verified|no history|not match/i.test(m) ? m : ' '));
+  const t = text.replace(/\b(no|not|never|without|isn't|wasn't|neither|zero)\b(?: (?:a|an|any|on|linked|exposed|to|known|from|under|of|the|been|signs?|links?|exposure|hits?|matches|match))* (?:and |or )?[\w-]+(?:(?: [\w-]+)?,? (?:or|nor) (?:a |an |any |from |to )*[\w-]+)*/gi, (m) => (/not verified|no history|not match|licen[cs]e|not (allowed|permitted|legal)/i.test(m) ? m : ' '));
   return RULES.filter(([r]) => r.test(t)).map(([, weight, why]) => ({ why, weight }));
 }
 const grade = (n: number) => (n >= 80 ? 'CRITICAL' : n >= 50 ? 'HIGH' : n >= 25 ? 'MEDIUM' : 'LOW');
@@ -74,6 +78,9 @@ export async function txrisk(q: { transaction: string; chain: string }, lists: L
   if (listed.length) found.unshift({ why: `${listed[0]} is a wallet of ${wallets.get(listed[0]!)} on a US sanctions list`, weight: 100 });
   const facts = !!what || parties.size > 0 || /\d/.test(rest) || found.length > 0;
   if (!hash && !facts) throw new InputError('There is nothing to grade. Give a hash, call data, or a description with the amount and the parties.');
+  // "TX-677264" is a number inside a company. A low grade for it would be a false "yes".
+  if (!hash && !data && !found.length && !parties.size && !/[$€£¥₹]|\b(usd|eur|gbp|usdc|usdt|eth|btc|ton)\b/i.test(text) && (text.match(/[A-Za-z]{3,}/g) ?? []).length < 4)
+    return { status: 'not_enough', risk_level: 'UNKNOWN', risk_score: null, verdict: 'cannot be graded', signals: [], transaction_state: null, chain: null, action: null, sanctions_match: false, addresses_checked: 0, source: 'fixed rules', as_of: new Date(now).toISOString(), answer: `The risk cannot be graded: "${clean(text, 60)}" is only a number, and it is no hash of a public chain. Only the system that gave it can look it up. Unknown is not low risk. Send the hash with its chain, or the amount, the parties, the place and what is unusual.` };
   const calm = [...new Set((rest.replace(/\b(un|not |never )\w+/gi, ' ').match(CALM) ?? []).map((x) => x.toLowerCase()))];
   const unread = state === 'not_found' || state === 'not_read', worst = Math.max(0, ...found.map((f) => f.weight)), score = Math.min(worst >= 70 ? 100 : 79, worst + found.filter((f) => f.weight !== worst).reduce((s, f) => s + f.weight * 0.5, 0) + (found.filter((f) => f.weight === worst).length > 1 ? 10 : 0));
   const none = unread && !found.length, total = none ? null : Math.max(5, Math.round(score - (score < 50 ? Math.min(15, calm.length * 5) : 0))), level = total === null ? 'UNKNOWN' : grade(total), why = found.map((f) => f.why);

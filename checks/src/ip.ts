@@ -26,7 +26,7 @@ const SPECIAL: [string, string][] = [['10.0.0.0/8', 'a private network address']
 /** Big public services. Attack reports name them, because people send bad traffic through them or forge their address. */
 const SHARED: [string, string][] = [['8.8.8.8', 'Google Public DNS'], ['8.8.4.4', 'Google Public DNS'], ['1.1.1.1', 'the public DNS of Cloudflare'], ['1.0.0.1', 'the public DNS of Cloudflare'], ['9.9.9.9', 'the public DNS of Quad9'], ['208.67.222.222', 'OpenDNS'], ['208.67.220.220', 'OpenDNS']];
 
-type Feed = { name: string; says: string; weight: 'high' | 'some' | 'none'; /** Kinds of address that the list holds. */ bits: number[]; url: string; read(text: string): (ip: { bits: number; n: bigint }, plain: string, asn: number | null) => boolean };
+type Feed = { name: string; says: string; weight: 'high' | 'some' | 'weak' | 'none'; /** Kinds of address that the list holds. */ bits: number[]; url: string; read(text: string): (ip: { bits: number; n: bigint }, plain: string, asn: number | null) => boolean | number };
 const rows = (t: string) => t.split('\n').flatMap((l) => { try { return l.startsWith('{') ? [JSON.parse(l) as Record<string, unknown>] : []; } catch { return []; } });
 const flat = (t: string) => { const all = new Set(t.split('\n').map((x) => x.trim()).filter((x) => x && !x.startsWith('#'))); if (!all.size) throw new UpstreamError('an empty list'); return (ip: { bits: number; n: bigint }, p: string) => all.has(p) || (ip.bits === 128 && [...all].some((x) => x.includes(':') && num(x)?.n === ip.n)); };
 const nets = (t: string) => { const all = rows(t).map((r) => r.cidr).filter((c): c is string => typeof c === 'string'); if (!all.length) throw new UpstreamError('an empty list'); return (ip: { bits: number; n: bigint }) => all.some((c) => inside(ip, c)); };
@@ -36,6 +36,9 @@ export const FEEDS: Feed[] = [
   { name: 'Spamhaus ASN-DROP', says: 'the operator of its network is listed as a criminal one', weight: 'high', bits: [32, 128], url: 'https://www.spamhaus.org/drop/asndrop.json', read: (t) => { const all = new Set(rows(t).map((r) => r.asn)); if (all.size < 2) throw new UpstreamError('an empty list'); return (_i, _p, asn) => asn !== null && all.has(asn); } },
   { name: 'CINS Army', says: 'sensors of the CINS network saw attacks from it', weight: 'some', bits: [32], url: 'https://cinsscore.com/list/ci-badguys.txt', read: flat },
   { name: 'blocklist.de', says: 'servers reported attacks from it in the last 48 hours', weight: 'some', bits: [32, 128], url: 'https://lists.blocklist.de/lists/all.txt', read: flat },
+  { name: 'Emerging Threats', says: 'it is on the list of compromised machines', weight: 'some', bits: [32], url: 'https://rules.emergingthreats.net/blockrules/compromised-ips.txt', read: flat },
+  // IPsum counts on how many of its lists an address stands. One or two can be an old or a wrong report.
+  { name: 'IPsum', says: 'of the more than 30 lists that it collects', weight: 'some', bits: [32], url: 'https://raw.githubusercontent.com/stamparm/ipsum/master/ipsum.txt', read: (t) => { if (t.length < 1000) throw new UpstreamError('an empty list'); return (_i, p) => { const i = t.indexOf(`\n${p}\t`); return i < 0 ? 0 : Number(/\t(\d+)/.exec(t.slice(i, i + 40))?.[1] ?? 0); }; } },
   { name: 'Tor exit list', says: 'it is an exit of the Tor network, so many strangers share it', weight: 'none', bits: [32], url: 'https://check.torproject.org/torbulkexitlist', read: flat },
 ];
 
@@ -53,16 +56,19 @@ export async function ip(q: { ip: string }, open: Open = new Map(), now = Date.n
   const back = at.bits === 32 ? plain.split('.').reverse().join('.') : at.n.toString(16).padStart(32, '0').split('').reverse().join('.');
   const net = await cached(open, `net ${plain}`, 3600, () => txt(`${back}.origin${at.bits === 32 ? '' : '6'}.asn.cymru.com`)).catch(() => null);
   const asn = Number(net?.[0]?.split(' ')[0]) || null, holder = asn ? (await cached(open, `as ${asn}`, 86_400, () => txt(`AS${asn}.asn.cymru.com`)).catch(() => null))?.[4] ?? '' : '';
+  const cc = /^[A-Z]{2}$/.test(net?.[2] ?? '') ? net![2]! : null, land = cc ? new Intl.DisplayNames(['en'], { type: 'region' }).of(cc) ?? cc : null;
   const as = asn ? { asn, holder: holder.replace(/, [A-Z]{2}$/, '') } : null;
   const looks = await Promise.all(FEEDS.filter((f) => f.bits.includes(at.bits)).map(async (f) => ({ f, hit: await cached(open, `feed ${f.name}`, 3600, async () => { const r = await grab(f.url, {}, 12, 2); if (!r) throw new UpstreamError('no list'); return f.read(await r.text()); }).then((test) => (f.name === 'Spamhaus ASN-DROP' && !as ? null : test(at, plain, as?.asn ?? null)), () => null) })));
-  const read = looks.filter((l) => l.hit !== null), hits = read.filter((l) => l.hit).map((l) => l.f), lost = looks.filter((l) => l.hit === null).map((l) => l.f.name);
+  const read = looks.filter((l) => l.hit !== null), hits = read.filter((l) => l.hit).map((l) => (typeof l.hit === 'number' ? { ...l.f, n: l.hit, says: `${l.hit} ${l.f.says}`, weight: l.hit >= 3 ? l.f.weight : 'weak' as const } : { ...l.f, n: 0 })), lost = looks.filter((l) => l.hit === null).map((l) => l.f.name);
   if (read.length < 2) throw new UpstreamError('too few blocklists could be read');
-  const high = hits.some((h) => h.weight === 'high'), some = hits.filter((h) => h.weight === 'some'), tor = hits.some((h) => h.weight === 'none'), known = SHARED.find(([a]) => a === plain)?.[1];
-  const verdict = high || some.length > 1 ? 'malicious' : some.length ? 'suspicious' : tor ? 'anonymous' : 'not listed';
-  const score = high ? 95 : some.length > 1 ? 85 : some.length ? 60 : tor ? 40 : known ? 0 : 5;
-  const owner = as ? ` It belongs to AS${as.asn}${as.holder ? ` (${clean(as.holder)})` : ''}.` : '';
+  const high = hits.some((h) => h.weight === 'high'), some = hits.filter((h) => h.weight === 'some'), tor = hits.some((h) => h.weight === 'none'), weak = hits.some((h) => h.weight === 'weak'), known = SHARED.find(([a]) => a === plain)?.[1];
+  // IPsum can hold the same reports as the other lists, so it is not a second witness. Six or more lists are enough alone.
+  const many = some.filter((h) => !h.n).length > 1 || some.some((h) => h.n >= 6);
+  const verdict = high || many ? 'malicious' : some.length ? 'suspicious' : tor ? 'anonymous' : weak ? 'reported before' : 'not listed';
+  const score = high ? 95 : many ? 85 : some.length ? 60 : tor ? 40 : weak ? 35 : known ? 0 : 5;
+  const owner = as ? ` It belongs to AS${as.asn}${as.holder ? ` (${clean(as.holder)})` : ''}${land ? `, and its network ${clean(net![1] ?? '', 50)} is registered in ${land}` : ''}.` : '';
   return {
-    status: hits.length ? 'listed' : 'not_listed', ip: plain, verdict, malicious: verdict === 'malicious', risk_score: score, listed_on: hits.map((h) => h.name), lists_read: read.length, lists_not_read: lost, tor_exit: tor, network: as ? clean(net![1] ?? '', 50) : null, asn: as?.asn ?? null, operator: as?.holder ? clean(as.holder) : null,
+    status: hits.length ? 'listed' : 'not_listed', ip: plain, verdict, malicious: verdict === 'malicious', risk_score: score, listed_on: hits.map((h) => h.name), lists_read: read.length, lists_not_read: lost, tor_exit: tor, network: as ? clean(net![1] ?? '', 50) : null, asn: as?.asn ?? null, country: cc, operator: as?.holder ? clean(as.holder) : null,
     source: `${read.map((l) => l.f.name).join(', ')}${as ? ', Team Cymru' : ''}`, as_of,
     answer: `${plain}${known ? ` is ${known}. It` : ''} is ${hits.length ? `on ${hits.length} of the ${read.length} public blocklists that we read: ${hits.map((h) => `${h.name} (${h.says})`).join('; ')}. Verdict: ${verdict}, risk ${score} of 100.` : `on none of the ${read.length} public blocklists that we read (${list(read.map((l) => l.f.name))}). Risk ${score} of 100.`}${owner}${tor && !high && !some.length ? ' Using Tor is not an attack: judge what the visitor does.' : ''} ${hits.length ? 'An address can change hands, so an old listing can be about a former user.' : 'That is not proof that it is clean: lists see only what was reported, and new attackers are on none.'}${lost.length ? ` Not read at the moment: ${list(lost)}.` : ''}`,
   };
