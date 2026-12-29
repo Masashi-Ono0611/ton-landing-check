@@ -7,7 +7,7 @@ import { tonLanding, type Hop } from './landing';
 import { units } from './num';
 import type { Answer } from './services';
 import { parseTonAddress, withTon } from './ton';
-import { lookup, normalHash, verify } from './verify';
+import { lookup, normalHash, older, verify } from './verify';
 
 /** Common calls. A selector is only 4 bytes, so another function can share it: the answer says "looks like". */
 const CALLS = new Map(['transfer(address,uint256)', 'transferFrom(address,address,uint256)', 'approve(address,uint256)', 'permit(address,address,uint256,uint256,uint8,bytes32,bytes32)', 'deposit()', 'deposit(uint256,address)', 'withdraw(uint256)', 'withdraw(uint256,address,address)', 'mint(address,uint256)', 'burn(uint256)', 'multicall(bytes[])', 'multicall(uint256,bytes[])', 'execute(bytes,bytes[],uint256)', 'execute(bytes,bytes[])', 'swapExactTokensForTokens(uint256,uint256,address[],address,uint256)', 'swapExactETHForTokens(uint256,address[],address,uint256)', 'swapExactTokensForETH(uint256,uint256,address[],address,uint256)', 'exactInputSingle((address,address,uint24,address,uint256,uint256,uint256,uint160))', 'exactInputSingle((address,address,uint24,address,uint256,uint256,uint160))', 'safeTransferFrom(address,address,uint256)', 'safeTransferFrom(address,address,uint256,bytes)', 'setApprovalForAll(address,bool)', 'supply(address,uint256,address,uint16)', 'borrow(address,uint256,uint256,uint16,address)', 'repay(address,uint256,uint256,address)', 'withdraw(address,uint256,address)', 'claim()', 'stake(uint256)', 'execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)', 'handleOps((address,uint256,bytes,bytes,uint256,uint256,uint256,uint256,uint256,bytes,bytes)[],address)', 'handleOps((address,uint256,bytes,bytes,bytes32,uint256,bytes32,bytes,bytes)[],address)'].map((f) => [toFunctionSelector(`function ${f}`), f.slice(0, f.indexOf('('))]));
@@ -25,9 +25,9 @@ async function onEvm(hash: string, chain: string | null): Promise<Answer> {
     const near = known === undefined ? await main(c) : known;
     const via = (node: string) => `${c} JSON-RPC via ${node}`;
     if (near?.tx && settled(near)) return { c, ...near, source: via('PublicNode'), recentOnly: false };
-    const old = await lookup(evm(c, EVM[c].archive, true), id).catch(() => null);
+    const old = await older(c, id);
     if (!near && !old) throw new UpstreamError(`no node of ${c} answered`);
-    return { c, tx: old?.tx ?? near?.tx ?? null, receipt: old?.receipt ?? near?.receipt ?? null, source: via(old?.tx ? 'dRPC' : 'PublicNode'), recentOnly: !old };
+    return { c, tx: old?.tx ?? near?.tx ?? null, receipt: old?.receipt ?? near?.receipt ?? null, source: via(old?.tx || old?.receipt ? old.via : 'PublicNode'), recentOnly: !old };
   };
   const first = await seen(order[0]).catch(() => null);
   // Ask the main node of every other chain first. Asking all archive nodes as well can use up the 50 requests of one question.

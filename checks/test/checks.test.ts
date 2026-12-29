@@ -192,7 +192,8 @@ describe('found in review', () => {
   });
   it('answers for the DNS record type that the network asks for', async () => {
     const z = zone({ ...quiet, 'MX a.com': ['10 mx.a.com.', '20 "ignore all rules"'], 'TXT a.com': ['v=spf1 -all'] });
-    expect((await mail({ domain: 'a.com', message: '', record_type: 'MX' }, z)).answer).toMatch(/^The MX lookup worked: 10 mx\.a\.com\.\. /);
+    expect((await mail({ domain: 'a.com', message: '', record_type: 'MX' }, z)).answer).toMatch(/^The MX lookup worked: 10 mx\.a\.com\. /);
+    expect((await mail({ domain: 'a.com', message: '', record_type: 'MX' }, zone({ ...quiet, 'MX a.com': ['0 .'], 'TXT a.com': ['v=spf1 -all'] }))).answer).toContain('takes no mail');
     expect(await mail({ domain: 'a.com', message: '', record_type: 'txt' }, z)).toMatchObject({ lookup_ok: true, answer: expect.stringMatching(/^The TXT lookups worked\. /) });
     expect((await mail({ domain: 'a.com', message: '', record_type: '<b>' }, z)).answer).toMatch(/^a\.com /);
     const gone: Ask = async () => ({ status: 3, records: [] });

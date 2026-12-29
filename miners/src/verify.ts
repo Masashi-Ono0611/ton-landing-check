@@ -110,6 +110,20 @@ export async function lookup(client: ReturnType<typeof evm>, hash: Hex) {
   return { tx, receipt };
 }
 
+type Old = Found & { via: string };
+/** Looks for an old transaction where old ones are kept. A free node is often busy, so a chain can have a second one. */
+export async function older(chain: string, hash: Hex): Promise<Old | null> {
+  const { archive, spare } = EVM[chain];
+  let best = null as Old | null;
+  for (const url of spare ? [archive, spare] : [archive]) {
+    const found = await lookup(evm(chain, url, true), hash).catch(() => null);
+    // One node can have the transaction and the other its receipt. `via` names the one with the receipt.
+    if (found) best = { tx: best?.tx ?? found.tx, receipt: found.receipt, via: best && !found.receipt ? best.via : url === archive ? 'dRPC' : new URL(url).host };
+    if (best?.receipt) break;
+  }
+  return best;
+}
+
 /** `read` is a transaction the caller already has, so the nodes are not asked twice. */
 export async function verify(q: Claim, read?: Found & { source: string }): Promise<Answer> {
   if (!q.tx_hash.trim()) throw new InputError('Missing "tx_hash".');
@@ -144,14 +158,14 @@ export async function verify(q: Claim, read?: Found & { source: string }): Promi
   });
   // PublicNode drops receipts after a few weeks but still returns the transaction, so a missing receipt is not "pending".
   if (!read && !found.receipt && !(found.tx && found.tx.blockNumber === null)) {
-    const older = await lookup(evm(chain, EVM[chain].archive), id).catch(() => null);
-    if (older?.receipt) {
-      found = older;
-      source = `${chain} JSON-RPC via dRPC`;
-    } else if (older?.tx && !found.tx) {
-      found = older;
-      source = `${chain} JSON-RPC via dRPC`;
-    } else if (refused && !older) throw refused; // neither node answered
+    const old = await older(chain, id);
+    if (old?.receipt) {
+      found = { tx: old.tx ?? found.tx, receipt: old.receipt };
+      source = `${chain} JSON-RPC via ${old.via}`;
+    } else if (old?.tx && !found.tx) {
+      found = old;
+      source = `${chain} JSON-RPC via ${old.via}`;
+    } else if (refused && !old) throw refused; // neither node answered
   }
   const { tx, receipt } = found;
   if (!tx || !receipt) {

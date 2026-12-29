@@ -175,7 +175,7 @@ export async function mail(q: { domain: string; message: string; record_type?: s
   // The network asks for one record type. The check reads all that matter for spoofing, and this says how that one lookup went.
   const type = q.record_type?.trim().toUpperCase() ?? '';
   const named = !type || h ? '' : !d.exists ? `The ${['MX', 'TXT'].includes(type) ? type : 'DNS'} lookup found no such name (NXDOMAIN). `
-    : type === 'MX' ? `The MX lookup worked: ${d.mx.length ? d.mx.join(', ') : 'there are no usable MX records'}. ` : ['TXT', 'SPF', 'DMARC'].includes(type) && d.spf.state !== 'unknown' ? 'The TXT lookups worked. ' : '';
+    : type === 'MX' ? d.receives_mail === false ? 'The MX lookup worked: the only record is "0 .", which means that this domain takes no mail. ' : `The MX lookup worked: ${d.mx.length ? d.mx.map((x) => x.replace(/\.$/, '')).join(', ') : 'there are no usable MX records'}. ` : ['TXT', 'SPF', 'DMARC'].includes(type) && d.spf.state !== 'unknown' ? 'The TXT lookups worked. ' : '';
   const as_of = new Date().toISOString();
   const verdict = !d.exists && d.status === 'open' ? `${d.domain} does not exist in the DNS, so no real mail can come from it.`
     : d.status === 'protected' ? `${d.domain} is protected against direct spoofing of its visible sender address: receivers that follow DMARC ${d.policy === 'reject' ? 'refuse' : 'put aside'} mail that fails.`

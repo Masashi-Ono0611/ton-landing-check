@@ -14,7 +14,8 @@ const USDC = '0xcc194e1a843B658526D0D5C431f670028582Ae17';
 const WALLET = '0x0e2a6fDd16B57854485FAF2d2Ee524831083F001';
 // Two services share this wallet: the TON miners here, and the False Green miners in ../checks.
 const HOMES = [[new URL('../yaml/', import.meta.url), 'https://ton-direct-miners.ton-direct-miners.workers.dev'], [new URL('../../checks/yaml/', import.meta.url), 'https://false-green.ton-direct-miners.workers.dev']] as const;
-const BOND = 5_000_000n; // 5 test USDC, enough for all five miners
+const BOND = 5_000_000n; // 5 test USDC, to mint and allow at one time
+const NEXT = 100_000n; // one more miner took 0.07 test USDC
 const MIN_PRICE = 10_000n; // $0.01, the lowest price allowed
 
 const erc20 = parseAbi([
@@ -87,8 +88,8 @@ const call = { address: DIAMOND, abi: registry, functionName: 'registerMiner', a
 if (send) {
   const { account, wallet } = signer();
   const now = await read();
-  if (update === null && now.usdc < BOND && now.bond[2] === 0n) await done('mint', await wallet.writeContract({ address: USDC, abi: erc20, functionName: 'mint', args: [WALLET, BOND] }));
-  if (update === null && now.allowance === 0n) await done('approve', await wallet.writeContract({ address: USDC, abi: erc20, functionName: 'approve', args: [DIAMOND, BOND] }));
+  if (update === null && now.usdc < NEXT) await done('mint', await wallet.writeContract({ address: USDC, abi: erc20, functionName: 'mint', args: [WALLET, BOND] }));
+  if (update === null && now.allowance < NEXT) await done('approve', await wallet.writeContract({ address: USDC, abi: erc20, functionName: 'approve', args: [DIAMOND, BOND] }));
   if (update === null) {
     await chain.simulateContract({ ...call, account });
     const hash = await wallet.writeContract(call);

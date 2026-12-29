@@ -1,8 +1,9 @@
 import { InputError, UpstreamError, type Answer } from './errors.ts';
 import { REPORTS, type Report } from './reports.ts';
 
+export type Chain = 'Ethereum' | 'Base' | 'Arbitrum' | 'Solana' | 'BNB Chain';
 /** Where a token was issued. A supply on one chain is only a part of it when the issuer uses several. */
-type Place = { chain: 'Ethereum' | 'Base' | 'Arbitrum' | 'Solana'; token: string; decimals: number };
+type Place = { chain: Exclude<Chain, 'BNB Chain'>; token: string; decimals: number };
 type Feed = { asset: string; names: string[]; what: string; feed: string; decimals: number; /** Seconds after which the feed must be written again. */ beat: number; /** Who counts the reserves, in the words of the Chainlink directory. */ by: string; places: Place[]; /** Other chains where it is issued and that are not read here. */ rest: string };
 
 const eth = (token: string, decimals: number): Place => ({ chain: 'Ethereum', token, decimals });
@@ -21,11 +22,12 @@ export const FEEDS: Feed[] = [
 /** Assets that no custodian attests, so a question about attested reserves has another answer. */
 const OTHER: Record<string, string> = { DAI: 'collateral in smart contracts and assets held by partners', USDS: 'collateral in smart contracts and assets held by partners', USDE: 'trading positions at exchanges and custodians', LUSD: 'ETH locked in smart contracts', CRVUSD: 'collateral locked in smart contracts', GHO: 'collateral locked in smart contracts', FRAX: 'a mix of assets that its own votes decide' };
 
-const RPC: Record<Place['chain'], string[]> = {
+const RPC: Record<Chain, string[]> = {
   Ethereum: ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org'], Base: ['https://base-rpc.publicnode.com', 'https://base.drpc.org'],
   Arbitrum: ['https://arbitrum-one-rpc.publicnode.com', 'https://arbitrum.drpc.org'], Solana: ['https://solana-rpc.publicnode.com', 'https://api.mainnet-beta.solana.com'],
+  'BNB Chain': ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org'],
 };
-async function rpc(chain: Place['chain'], method: string, params: unknown[]): Promise<any> {
+export async function rpc(chain: Chain, method: string, params: unknown[]): Promise<any> {
   for (const url of RPC[chain]) {
     try {
       const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(6000) });
@@ -36,7 +38,7 @@ async function rpc(chain: Place['chain'], method: string, params: unknown[]): Pr
   }
   throw new UpstreamError(`no ${chain} node answered`);
 }
-const word = (hex: string, i: number) => { const w = /^0x[0-9a-f]*$/i.test(hex) ? hex.slice(2 + i * 64, 66 + i * 64) : ''; if (w.length !== 64) throw new UpstreamError('a node sent a broken number'); return BigInt(`0x${w}`); };
+export const word = (hex: string, i: number) => { const w = /^0x[0-9a-f]*$/i.test(hex) ? hex.slice(2 + i * 64, 66 + i * 64) : ''; if (w.length !== 64) throw new UpstreamError('a node sent a broken number'); return BigInt(`0x${w}`); };
 /** The supply inside a Solana mint account: 8 bytes, little-endian, after the 36 bytes of the mint authority. */
 export const mint = (data: string) => { const b = Uint8Array.from(atob(data), (c) => c.charCodeAt(0)); if (b.length < 82) throw new UpstreamError('not a mint account'); return new DataView(b.buffer).getBigUint64(36, true); };
 const to18 = (v: bigint, decimals: number) => v * 10n ** BigInt(18 - decimals);
