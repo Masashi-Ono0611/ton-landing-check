@@ -1,0 +1,73 @@
+version: "1"
+kind: miner
+slug: false-green-ip-place
+protocol: generic
+name: "False Green: IP Location"
+description: "Where an IP address is: country, region, city, coordinates and network. Reads the open DB-IP tables that we hold ourselves, so the address is sent to nobody else. Says when a place means little, as for a public DNS service."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /geo
+    external_path: /geo
+    method: GET
+    description: "Country, region, city, coordinates, network operator and AS number of one IPv4 or IPv6 address."
+    intents: [IP_GEOLOCATION_GENERAL]
+    params:
+      query:
+        required:
+          - name: ip
+            type: string
+            intents: ["*"]
+            description: "One IPv4 or IPv6 address, for example 81.2.69.142."
+
+semantics:
+  supported_intents:
+    - IP_GEOLOCATION_GENERAL
+  signal_mapping:
+    label_field: country
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [ip]
+  properties:
+    ip:
+      type: string
+      description: "One IPv4 or IPv6 address, for example 81.2.69.142."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    ip: { type: string }
+    country: { type: [string, "null"] }
+    country_code: { type: [string, "null"] }
+    region: { type: [string, "null"] }
+    city: { type: [string, "null"] }
+    latitude: { type: [number, "null"] }
+    longitude: { type: [number, "null"] }
+    isp: { type: [string, "null"] }
+    asn: { type: [number, "null"] }
+    status: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  IP_GEOLOCATION_GENERAL:
+    endpoint: /geo
+    input:
+      ip: { from: ip }
+    output:
+      ip: { path: ip }
+      country: { path: country }
+      city: { path: city }
+      latitude: { path: latitude }
+      longitude: { path: longitude }
+      isp: { path: isp }

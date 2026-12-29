@@ -129,3 +129,21 @@ describe('/temperature', () => {
   });
   it('does not use a thermometer on a mountain for a town below', async () => { expect(await run([at(10, 2, 900)])).toMatchObject({ status: 'model_only', temperature_c: 10.5 }); });
 });
+
+it('/review talks about a described change, but says that it saw no code', async () => {
+  const code = 'Review change 3: it introduces a SQL query built by concatenating a customer filter.', r = { language: 'none', findings: [], told: 'it introduces a SQL query built by concatenating a customer filter', risk: 'SQL injection', safe_fix: 'Use a bound parameter' };
+  const a = await review({ code }, async () => r); expect(a).toMatchObject({ status: 'described_only', verdict: 'not_reviewed' }); expect(a.answer).toContain('no code was sent');
+  expect((await review({ code: 'Review my pull request' }, async () => ({ ...r, told: 'it drops a table without a backup' }))).status).toBe('no_code');
+});
+it('/review reads a public pull request, says what did not fit, and knows that one thread has no race', async () => {
+  const api = (async (p: string) => (p.includes('/pulls/7/files') ? [{ filename: 'a.ts', patch: '+let n = 0;\n+n += 1;' }, { filename: 'b.ts', patch: 'x'.repeat(9000) }] : null)) as never;
+  const f = (line: string, problem: string) => ({ line, problem, severity: 'low', fix: '' });
+  const a = await review({ code: 'Review https://github.com/a/b/pull/7 please' }, async () => ({ language: 'TypeScript', findings: [f('let n = 0;', 'Increments can race'), f('n += 1;', 'The name says nothing')] }), api);
+  expect(a.findings).toHaveLength(1); expect(a.answer).toContain('Pull request 7 of a/b'); expect(a.answer).toContain('1 file did not fit');
+});
+
+it('/review does not review a link when GitHub gives no diff', async () => {
+  let asked = 0; const model = async () => { asked++; return { language: 'TypeScript', findings: [] }; };
+  for (const api of [async () => null, async () => [{ filename: 'a.png' }]]) expect(await review({ code: 'https://github.com/a/b/pull/7' }, model, api as never)).toMatchObject({ status: 'not_checked', verdict: 'not_reviewed' });
+  expect(asked).toBe(0);
+});

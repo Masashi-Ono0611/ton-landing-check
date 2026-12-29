@@ -1,0 +1,75 @@
+version: "1"
+kind: miner
+slug: false-green-carrier
+protocol: generic
+name: "False Green: Carrier Coverage"
+description: "Does a parcel service take this parcel to this place? It checks the country, the weight, PO boxes and dangerous goods against the page of the carrier, and says what the page leaves open."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /carrier
+    external_path: /carrier
+    method: GET
+    description: "Whether a carrier serves a place by its published rules, with its services, limits and exceptions."
+    intents: [CARRIER_SERVICEABILITY_GENERAL]
+    params:
+      query:
+        required:
+          - name: carrier
+            type: string
+            intents: ["*"]
+            description: "The carrier, for example USPS or Canada Post."
+          - name: area
+            type: string
+            intents: ["*"]
+            description: "The address, postal code or country, and the weight or the goods."
+
+semantics:
+  supported_intents:
+    - CARRIER_SERVICEABILITY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [carrier, area]
+  properties:
+    carrier:
+      type: string
+      description: "The carrier, for example USPS or Canada Post."
+    area:
+      type: string
+      description: "The address, postal code or country, and the weight or the goods."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    carrier: { type: string }
+    area: { type: string }
+    serviceable: { type: [boolean, "null"] }
+    services: { type: array }
+    sources: { type: array }
+    status: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  CARRIER_SERVICEABILITY_GENERAL:
+    endpoint: /carrier
+    input:
+      carrier: { from: carrier }
+      area: { from: area }
+    output:
+      carrier: { path: carrier }
+      area: { path: area }
+      serviceable: { path: serviceable }
+      services: { path: services }

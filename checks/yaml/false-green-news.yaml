@@ -1,0 +1,66 @@
+version: "1"
+kind: miner
+slug: false-green-news
+protocol: generic
+name: "False Green: News Search"
+description: "Finds reports about an event, a company or a person, back to earlier years, with the date, the newspaper and the link of each one. Names in the question must stand in the report. If nothing fits, it says so."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /news
+    external_path: /news
+    method: GET
+    description: "Dated reports about a topic, name or event, each with the paper and the link."
+    intents: [NEWS_SEARCH_GENERAL]
+    params:
+      query:
+        required:
+          - name: query
+            type: string
+            intents: ["*"]
+            description: "The topic, name or event, and a month or a day if you have one."
+
+semantics:
+  supported_intents:
+    - NEWS_SEARCH_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [query]
+  properties:
+    query:
+      type: string
+      description: "The topic, name or event, and a month or a day if you have one."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    result_count: { type: integer }
+    sources: { type: array }
+    brief: { type: [string, "null"] }
+    window: { type: string }
+    status: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  NEWS_SEARCH_GENERAL:
+    endpoint: /news
+    input:
+      query: { from: query }
+    output:
+      answer: { path: answer }
+      result_count: { path: result_count }
+      sources: { path: sources }
+      brief: { path: brief }

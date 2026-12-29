@@ -250,9 +250,10 @@ function report(claim: Required<Claimed>, transfers: Transfer[], whole: Verdict,
 
 /** What an agent asks next: may it send the money again? Only a known end of the first payment allows a yes. */
 export function payAgain(status: string): { pay_again: 'no' | 'yes' | 'wait' | 'ask_a_person'; next: string } {
-  if (status === 'landed' || status === 'succeeded') return { pay_again: 'no', next: 'Do not pay again. It would be a second payment.' };
+  if (status === 'landed') return { pay_again: 'no', next: 'Do not pay again. It would be a second payment.' };
   if (status === 'returned') return { pay_again: 'yes', next: 'The money is back at the sender, so a new payment is not a second one. First find out why it was refused.' };
   if (status === 'failed') return { pay_again: 'yes', next: 'Nothing reached the recipient, so a new payment is not a second one. First find out why it failed.' };
+  if (status === 'succeeded') return { pay_again: 'ask_a_person', next: 'This transaction does not show a payment, so it does not answer if the recipient was paid. Look for the payment itself before you pay.' };
   if (status === 'pending') return { pay_again: 'wait', next: 'Do not pay again yet. It can still arrive.' };
   return { pay_again: 'ask_a_person', next: 'Do not pay again on this answer. The end of the first payment is not known, or it is not the payment you described.' };
 }
@@ -266,13 +267,13 @@ function describe(tx: Tx, facts: string, transfers: Transfer[], claimed: boolean
   const list = tokens.slice(0, LISTED).map((t) => `${t.amount} ${t.asset}${warn(t) ? ` (unlisted token ${t.asset_address})` : ''} from ${t.from} to ${t.to}`).join('; ');
   const moved = !tx.ok ? ''
     : tokens.length ? ` Token transfers in it: ${list}${tokens.length > LISTED ? `; and ${tokens.length - LISTED} more` : ''}.`
-      : transfers.length ? '' : ' It sent no native coins and recorded no ERC-20 transfer. Coins moved inside a contract are not traced.';
+      : transfers.length ? '' : ' It sent no native coins and recorded no ERC-20 transfer, so it is not proof of a payment. An approval, for example, looks like this. Coins moved inside a contract are not traced.';
   const unknown = one ? warn(one) : '';
   // The claim fits the transaction, but none of the transfers in it. That is not a landed payment.
   const calledOnly = tx.ok && claimed && transfers.length > 0;
   const called = calledOnly ? ` The claim describes the call to ${tx.to}, not one of these transfers.` : '';
   const status = !tx.ok ? 'failed' : transfers.length && !calledOnly ? 'landed' : 'succeeded';
-  return { verified: tx.ok && !calledOnly, status, ...payAgain(calledOnly ? 'undetermined' : status), mismatches: [],
+  return { verified: status === 'landed', status, ...payAgain(calledOnly ? 'undetermined' : status), mismatches: [],
     ...(one ? { from: one.from, to: one.to, amount: one.amount, token: one.asset, token_address: one.asset_address, token_known: !unknown } : { from: tx.from, to: tx.to, amount: tx.value, token: tx.symbol, token_address: null }),
     transfers: transfers.slice(0, 20), ...meta, answer: `${facts}${moved}${called}${unknown}${meta.note ? ` ${meta.note}` : ''}` };
 }

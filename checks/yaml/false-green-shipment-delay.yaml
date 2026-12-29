@@ -1,0 +1,68 @@
+version: "1"
+kind: miner
+slug: false-green-shipment-delay
+protocol: generic
+name: "False Green: Shipment Delay Risk"
+description: "How likely a shipment comes late: a published on-time share for this kind of transport, then each factor with its size: weather at both ends, holidays, news of ports and canals. It says which numbers are its own choice."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /shipment
+    external_path: /shipment
+    method: GET
+    description: "The risk level and the probability that a shipment comes late, with each factor and its source."
+    intents: [SHIPMENT_DELAY_RISK_GENERAL]
+    params:
+      query:
+        required:
+          - name: shipment
+            type: string
+            intents: ["*"]
+            description: "The kind of transport and the lane, for example: container from Shanghai to Rotterdam, arriving next week."
+
+semantics:
+  supported_intents:
+    - SHIPMENT_DELAY_RISK_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [shipment]
+  properties:
+    shipment:
+      type: string
+      description: "The kind of transport and the lane, for example: container from Shanghai to Rotterdam, arriving next week."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    risk_level: { type: string }
+    delay_probability: { type: number }
+    factors: { type: array }
+    summary: { type: string }
+    base_rate: { type: number }
+    sources: { type: array }
+    status: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  SHIPMENT_DELAY_RISK_GENERAL:
+    endpoint: /shipment
+    input:
+      shipment: { from: shipment }
+    output:
+      risk_level: { path: risk_level }
+      delay_probability: { path: delay_probability }
+      factors: { path: factors }
+      summary: { path: summary }

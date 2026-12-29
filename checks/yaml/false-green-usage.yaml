@@ -1,0 +1,67 @@
+version: "1"
+kind: miner
+slug: false-green-usage
+protocol: generic
+name: "False Green: Cloud Usage Audit"
+description: "Calculates mean, 95th percentile and peak of measured CPU, memory or network values against their limit. It judges by the peak and never makes up a value."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /usage
+    external_path: /usage
+    method: GET
+    description: "Audit of measured resource usage of machines or containers: numbers for each resource, verdict and advice on the size."
+    intents: [CLOUD_RESOURCE_USAGE_GENERAL]
+    params:
+      query:
+        required:
+          - name: metrics
+            type: string
+            intents: ["*"]
+            description: "All measured values with their unit and limit, and the names of the machines, word for word from the question."
+
+semantics:
+  supported_intents:
+    - CLOUD_RESOURCE_USAGE_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [metrics]
+  properties:
+    metrics:
+      type: string
+      description: "All measured values with their unit and limit, and the names of the machines, word for word from the question."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    verdict: { type: [string, "null"] }
+    series: { type: [array, "null"] }
+    advice: { type: [array, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  CLOUD_RESOURCE_USAGE_GENERAL:
+    endpoint: /usage
+    input:
+      metrics: { from: metrics }
+    output:
+      status: { path: status }
+      verdict: { path: verdict }
+      series: { path: series }
+      advice: { path: advice }
+      source: { path: source }
+      answer: { path: answer }

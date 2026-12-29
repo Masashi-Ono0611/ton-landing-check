@@ -1,0 +1,135 @@
+import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
+import { list } from './get.ts';
+import { target } from './health.ts';
+
+/*
+ * What a media file says about itself: camera data, editing programs, the mark of a generator, content credentials and the tables of the last JPEG save.
+ * It reads bytes and not the picture. A file without marks is not real because of that, and the answer says so.
+ */
+const MAX = 3_000_000;
+export type Load = (url: string) => Promise<{ bytes: Uint8Array; type: string; cut: boolean } | { problem: string }>;
+/** The first link in a text. "(see https://a.com/b)" ends at the bracket that was opened outside, and "photo(1).png" does not. */
+export function linkIn(text: string): string | null {
+  const raw = /https?:\/\/[^\s<>"'\]]+/i.exec(text)?.[0] ?? ''; let deep = 0, end = 0;
+  for (; end < raw.length; end++) { if (raw[end] === '(') deep++; else if (raw[end] === ')' && --deep < 0) break; }
+  return raw.slice(0, end).replace(/[.,;:!?*]+$/, '') || null;
+}
+/** The page about a file on Wikimedia is not the file. */
+export const original = (url: string) => url.replace(/^(https:\/\/(?:commons\.wikimedia|[a-z-]{2,12}\.wikipedia)\.org\/wiki\/)File:/i, '$1Special:FilePath/');
+export const load: Load = async (url) => {
+  let u = target(original(url)); const signal = AbortSignal.timeout(15000);
+  for (let hop = 0; hop < 6; hop++) {
+    const res = await fetch(u.href, { redirect: 'manual', signal, headers: { 'user-agent': 'false-green-checks/1.0 (+https://github.com/Masashi-Ono0611/ton-landing-check)', accept: 'image/*,video/*,audio/*,*/*;q=0.5' } }), to = res.headers.get('location');
+    if (res.status >= 300 && res.status < 400 && to) { await res.body?.cancel(); u = target(new URL(to, u).href); continue; }
+    if (!res.ok || !res.body) return { problem: `the server answered ${res.status}` };
+    const reader = res.body.getReader(), parts: Uint8Array[] = []; let n = 0, cut = false;
+    for (;;) { const { done, value } = await reader.read(); if (done) break; const keep = value.subarray(0, MAX - n); parts.push(keep); n += keep.length; if (keep.length < value.length) { cut = true; await reader.cancel(); break; } }
+    const bytes = new Uint8Array(n); let at = 0; for (const p of parts) { bytes.set(p, at); at += p.length; }
+    return { bytes, type: res.headers.get('content-type') ?? '', cut };
+  }
+  return { problem: 'too many redirects' };
+};
+const latin = (b: Uint8Array, a = 0, z = b.length) => { let s = ''; for (let i = a; i < Math.min(z, b.length); i += 8192) s += String.fromCharCode(...b.subarray(i, Math.min(i + 8192, z))); return s; };
+type Facts = { format: string; size: string | null; tags: Record<string, string>; gps: boolean; exif: boolean; c2pa: boolean; ai: string | null; notes: string[]; quality: number | null };
+const TAGS: Record<number, string> = { 0x10f: 'make', 0x110: 'model', 0x131: 'software', 0x132: 'modified', 0x9003: 'taken', 0x9004: 'digitized', 0x13b: 'artist', 0x8298: 'copyright', 0x829a: 'exposure', 0x8827: 'iso', 0xa434: 'lens', 0xa002: 'width', 0xa003: 'height', 0x9010: 'offset' };
+/** The camera block (EXIF), which is a small TIFF file. */
+export function exif(b: Uint8Array, f: Facts) {
+  if (b.length < 14) return; const d = new DataView(b.buffer, b.byteOffset, b.byteLength), le = b[0] === 0x49, u16 = (i: number) => (i + 2 <= b.length ? d.getUint16(i, le) : 0), u32 = (i: number) => (i + 4 <= b.length ? d.getUint32(i, le) : 0);
+  if (u16(2) !== 42) return; f.exif = true;
+  const dir = (at: number, deep: number) => {
+    if (deep > 3 || at < 8 || at + 2 > b.length) return;
+    for (let i = 0, n = Math.min(u16(at), 200); i < n; i++) {
+      const e = at + 2 + i * 12, tag = u16(e), type = u16(e + 2), count = u32(e + 4), name = TAGS[tag];
+      if (tag === 0x8769) dir(u32(e + 8), deep + 1); else if (tag === 0x8825) f.gps = u32(e + 8) > 0 && u16(u32(e + 8)) > 1;
+      else if (name && type === 2) { const p = count > 4 ? u32(e + 8) : e + 8, v = clean(latin(b, p, p + Math.min(count, 120)).replace(/\0[\s\S]*$/, ''), 80); if (v) f.tags[name] = v; }
+      else if (name && (type === 3 || type === 4)) f.tags[name] = String(type === 3 ? u16(e + 8) : u32(e + 8));
+      else if (name && type === 5) { const p = u32(e + 8), y = u32(p + 4); if (y) f.tags[name] = String(Math.round(u32(p) / y * 1e5) / 1e5); }
+    }
+  };
+  dir(u32(4), 0);
+}
+const GEN = /\b(midjourney|dall[-· ]?e|stable diffusion|sdxl|comfyui|automatic1111|invokeai|novelai|firefly|imagen|flux(?:\.1)?(?=\b.*\b(?:dev|schnell|pro))|leonardo\.ai|ideogram|chatgpt|gpt-4o|gpt-image|sora|runway|elevenlabs|suno|udio|made with google ai|google ai|gemini)\b/i;
+const EDIT = /\b(photoshop|lightroom|gimp|darktable|rawtherapee|imagemagick|digikam|dxo|on1|photos? editor|affinity|pixelmator|snapseed|facetune|picsart|canva|paint\.net|capture one|luminar|premiere|after effects|davinci|final cut|capcut|audacity|adobe audition|krita|inkscape)\b/i;
+/** The text blocks of XMP: programs, history and the kind of source that the IPTC defines. */
+function xmp(t: string, f: Facts) {
+  const tool = /xmp:CreatorTool(?:>|=")([^<"]{2,80})/.exec(t)?.[1]; if (tool && !f.tags.software) f.tags.software = clean(tool, 80); else if (tool && tool !== f.tags.software) f.tags.creator_tool = clean(tool, 80);
+  const kind = /digitalsourcetype\/(\w+)/i.exec(t)?.[1]; if (kind) f.tags.source_type = clean(kind, 60);
+  if (kind && /trainedAlgorithmicMedia/i.test(kind)) f.ai ??= /composite/i.test(kind) ? 'the IPTC mark "composite with trained algorithmic media"' : 'the IPTC mark "trained algorithmic media", which means that an AI made it';
+  const steps = (t.match(/stEvt:action/g) ?? []).length; if (steps > 1) f.notes.push(`an editing history with ${steps} steps`);
+}
+export function read(b: Uint8Array): Facts | null {
+  const f: Facts = blank();
+  // A file that ends in the middle of a field gives what was read until there.
+  try { return parse(b, f); } catch (e) { if (!(e instanceof RangeError)) throw e; if (!f.format) return null; f.notes.push('the file is incomplete or damaged'); return f; }
+}
+const blank = (): Facts => ({ format: '', size: null, tags: {}, gps: false, exif: false, c2pa: false, ai: null, notes: [], quality: null });
+function parse(b: Uint8Array, f: Facts): Facts | null {
+  const d = new DataView(b.buffer, b.byteOffset, b.byteLength), head = latin(b, 0, 16);
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    f.format = 'JPEG';
+    for (let i = 2; i + 4 < b.length && b[i] === 0xff;) {
+      const m = b[i + 1]!, n = d.getUint16(i + 2), at = i + 4, end = Math.min(i + 2 + n, b.length); if (m === 0xda || n < 2) break;
+      const start = latin(b, at, Math.min(at + 34, end));
+      if (m === 0xe1 && start.startsWith('Exif\0\0')) exif(b.subarray(at + 6, end), f); else if (m === 0xe1 && start.startsWith('http://ns.adobe.com/')) xmp(latin(b, at, end), f);
+      else if (m === 0xeb && /jumb|JP/.test(start)) { f.c2pa ||= /c2pa/.test(latin(b, at, end)); credentials(latin(b, at, end), f); } else if (m === 0xed && start.startsWith('Photoshop')) f.notes.push('a data block that Adobe programs write');
+      else if (m === 0xfe) f.tags.comment = clean(latin(b, at, Math.min(end, at + 100)), 80);
+      else if (m === 0xdb && f.quality === null && end - at >= 65 && b[at]! >> 4 === 0) { // the first value of the standard table is 16 at quality 50
+        let sum = 0; for (let k = 1; k <= 64; k++) sum += b[at + k]!; const s = sum / 3688 * 100; f.quality = Math.max(1, Math.min(100, Math.round(s <= 100 ? (200 - s) / 2 : 5000 / s))); }
+      else if (m >= 0xc0 && m <= 0xc2) f.size = `${d.getUint16(at + 3)}x${d.getUint16(at + 1)}`;
+      i += 2 + n;
+    }
+  } else if (head.startsWith('\x89PNG')) {
+    f.format = 'PNG';
+    for (let i = 8; i + 12 <= b.length;) {
+      const n = d.getUint32(i), kind = latin(b, i + 4, i + 8), end = Math.min(i + 8 + n, b.length), at = i + 8;
+      if (kind === 'IHDR') f.size = `${d.getUint32(at)}x${d.getUint32(at + 4)}`; if (kind === 'caBX') { f.c2pa = true; credentials(latin(b, at, end), f); } if (kind === 'eXIf') exif(b.subarray(at, end), f);
+      if (kind === 'tEXt' || kind === 'iTXt') { const t = latin(b, at, end), key = t.split('\0')[0]!, v = kind === 'iTXt' ? t.slice(key.length + 3).split('\0').slice(2).join(' ') : t.slice(key.length + 1); if (/^XML:com\.adobe\.xmp/.test(key)) xmp(t, f); else if (/^(parameters|prompt|workflow|sd-metadata|invokeai_metadata|Dream)$/i.test(key)) f.ai ??= `the block "${key}", in which an image generator keeps its prompt and settings`; else if (/^(software|source|author|title|description|comment|creation time)$/i.test(key)) f.tags[key.toLowerCase().replace(' ', '_')] = clean(v, 80); }
+      if (kind === 'IEND') break; i += 12 + n;
+    }
+  } else if (head.startsWith('RIFF') && /WEBP|WAVE/.test(head)) {
+    f.format = head.includes('WEBP') ? 'WebP' : 'WAV';
+    for (let i = 12; i + 8 <= b.length;) { const kind = latin(b, i, i + 4), n = d.getUint32(i + 4, true), at = i + 8, end = Math.min(at + n, b.length);
+      if (kind === 'EXIF') exif(b.subarray(latin(b, at, at + 6) === 'Exif\0\0' ? at + 6 : at, end), f); if (kind === 'XMP ') xmp(latin(b, at, end), f); if (kind === 'C2PA') { f.c2pa = true; credentials(latin(b, at, end), f); }
+      if (kind === 'VP8X') f.size = `${1 + (d.getUint32(at + 4, true) & 0xffffff)}x${1 + (d.getUint32(at + 6, true) >>> 8)}`; if (kind === 'fmt ') f.size = `${d.getUint32(at + 4, true)} Hz, ${d.getUint16(at + 2, true)} channel`; if (kind === 'LIST') { const s = /ISFT[\s\S]{4}([\x20-\x7e]{2,60})/.exec(latin(b, at, Math.min(end, at + 2000)))?.[1]; if (s) f.tags.software = clean(s, 60); }
+      if (kind === 'bext') f.notes.push('a broadcast block of a recorder'); i = at + n + (n % 2); }
+  } else if (/^GIF8[79]a/.test(head)) { f.format = 'GIF'; f.size = `${d.getUint16(6, true)}x${d.getUint16(8, true)}`; }
+  else if (head.slice(4, 8) === 'ftyp') {
+    const brand = head.slice(8, 12).trim(), t = latin(b); f.format = /heic|heix|mif1/.test(brand) ? 'HEIC' : /avif/.test(brand) ? 'AVIF' : /M4A/.test(brand) ? 'M4A audio' : /qt/.test(brand) ? 'QuickTime video' : 'MP4 video';
+    f.c2pa = /c2pa/.test(t); credentials(f.c2pa ? t : '', f); xmp(t, f); const at = t.indexOf('mvhd'); if (at > 0) { const v = b[at + 4] === 1 ? Number(d.getBigUint64(at + 8)) : d.getUint32(at + 8); if (v > 2082844800) f.tags.created = new Date((v - 2082844800) * 1000).toISOString().slice(0, 19).replace('T', ' '); }
+    const e = /(Lavf[\d.]+|HandBrake [\d.]+)/.exec(t)?.[1]; if (e) f.tags.software ??= e; const make = /com\.apple\.quicktime\.(?:make|model)/.test(t); if (make) f.notes.push('camera fields of an Apple device'); const x = t.indexOf('Exif\0\0'); if (x > 0) exif(b.subarray(x + 6, Math.min(b.length, x + 60000)), f);
+  } else if (head.startsWith('ID3') || (b[0] === 0xff && (b[1]! & 0xe0) === 0xe0)) { f.format = 'MP3'; const e = /(Lavf[\d.]+|LAME ?[\d.]+)/.exec(latin(b, 0, 6000))?.[1]; if (e) f.tags.software = e; }
+  else if (head.startsWith('fLaC') || head.startsWith('OggS')) f.format = head.startsWith('fLaC') ? 'FLAC' : 'Ogg'; else if (head.startsWith('\x1aE\xdf\xa3')) f.format = 'WebM video'; else return null;
+  // Only a field that names the program: a photo with the title "Airport runway" is not made by Runway.
+  for (const v of [f.tags.software, f.tags.creator_tool, f.tags.credential_maker]) { const g = GEN.exec(v ?? ''); if (g) f.ai ??= `the name "${clean(g[0], 40)}" in the data of the file`; }
+  return f;
+}
+/** Content credentials (C2PA). We read who the maker says it is, and do not check the signature. */
+function credentials(t: string, f: Facts) {
+  if (!t) return; xmp(t, f); const maker = /claim_generator(?:_info)?[\s\S]{1,40}?((?:OpenAI|Adobe|Google|Microsoft|Midjourney|Leica|Nikon|Sony|Canon|Samsung|Truepic|ChatGPT|GPT|DALL)[\x20-\x7e]{0,40})/.exec(t)?.[1]; if (maker) f.tags.credential_maker = clean(maker, 50);
+  if (/c2pa\.(?:edited|color_adjustments|cropped|filtered)/.test(t)) f.notes.push('an edit in the content credentials');
+}
+/** The time in a camera block, which has no zone. A camera can write both times some seconds apart. */
+const moment = (s: string) => Date.parse(`${s.slice(0, 10).replaceAll(':', '-')}T${s.slice(11, 19)}Z`);
+const day = (s?: string) => /^(\d{4})[:-](\d\d)[:-](\d\d)/.exec(s ?? '')?.slice(1).join('-') ?? null;
+export async function media(q: { media_url: string }, get: Load = load): Promise<Answer> {
+  const said = clean(q.media_url, 2500), url = linkIn(said) ?? (/^[\w-]+(\.[\w-]+)+\/\S+$/.test(said) ? said : null), base = { as_of: new Date().toISOString(), source: 'The bytes of the file, read now by code; no look at the picture and no listening' };
+  const none = (status: string, why: string): Answer => ({ ...base, status, verdict: 'not_analysed', findings: [], confidence: null, summary: why, answer: why });
+  if (!url) return none('no_media', 'Not analysed: there is no link to an image, audio or video file. Forensics needs the file itself, best the original and not a copy from a chat.');
+  target(url); let got: Awaited<ReturnType<Load>>;
+  try { got = await get(url); } catch (e) { if (e instanceof InputError) throw e; if (e instanceof UpstreamError) throw e; got = { problem: 'the server did not answer in time' }; }
+  if ('problem' in got) return none('file_not_available', `Not analysed: we could not get the file, ${got.problem}. This says nothing about the media.`);
+  const f = got.bytes.length > 12 ? read(got.bytes) : null;
+  if (!f) return none('not_media', `Not analysed: the link gives ${clean(got.type, 40) || 'an unknown type'}, and not an image, audio or video format that we read. Give the direct link to the file.`);
+  const claimed = /\b(20\d\d|19\d\d)-(\d\d)-(\d\d)\b/.exec(said.replace(url, ''))?.[0] ?? null, taken = day(f.tags.taken ?? f.tags.created), changed = day(f.tags.modified), soft = [f.tags.software, f.tags.creator_tool].filter(Boolean).join(' '), edit = EDIT.exec(soft)?.[0] ?? null, camera = [f.tags.make, f.tags.model].filter(Boolean).join(' ') || null;
+  const gap = f.tags.taken && f.tags.modified && /^\d{4}:/.test(f.tags.taken) && moment(f.tags.modified) - moment(f.tags.taken) > 60_000, before = f.tags.taken && f.tags.modified && /^\d{4}:/.test(f.tags.modified) && f.tags.modified < f.tags.taken, off = claimed && taken && claimed !== taken, sized = f.tags.width && f.tags.height && f.size && !/Hz/.test(f.size) && ![`${f.tags.width}x${f.tags.height}`, `${f.tags.height}x${f.tags.width}`].includes(f.size);
+  const part = got.cut ? ' in the part that we read, the first 3 MB' : '';
+  const findings = [
+    `format ${f.format}${f.size ? `, ${f.size}` : ''}, ${got.cut ? 'more than ' : ''}${Math.round(got.bytes.length / 1024)} KB`, ...(f.ai ? [`mark of a generator: ${f.ai}`] : []), ...(f.c2pa ? [`content credentials (C2PA) are inside${f.tags.credential_maker ? `, made by ${f.tags.credential_maker}` : ''}; we did not check their signature`] : [`no content credentials (C2PA)${part}`]),
+    ...(camera ? [`camera ${camera}${f.tags.exposure ? `, exposure ${f.tags.exposure} s` : ''}${f.tags.iso ? `, ISO ${f.tags.iso}` : ''}${f.gps ? ', with a GPS position' : ''}`] : [f.exif ? 'a data block (EXIF), but no camera in it' : `no camera data${part}`]), ...(taken ? [`time in the file ${f.tags.taken ?? f.tags.created}`] : [`no time of capture${part}`]),
+    ...(soft ? [`last program ${clean(soft, 90)}`] : []), ...(gap ? [`saved again on ${f.tags.modified}, after the capture`] : []), ...(before ? [`the time of the last change, ${f.tags.modified}, is before the time of capture, so one of them is wrong`] : []), ...(sized ? [`the camera data says ${f.tags.width}x${f.tags.height}, but the picture is ${f.size}: cropped or made smaller`] : []), ...(off ? [`the claimed date ${claimed} is not the date in the file, ${taken}`] : claimed && taken ? [`the claimed date fits the date in the file`] : claimed ? [`the claimed date ${claimed} cannot be compared, the file has no date`] : []),
+    ...f.notes, ...(f.quality !== null ? [`last JPEG save at about quality ${f.quality}${f.quality < 80 && !camera ? ', as chat and web services do' : ''}`] : []),
+  ];
+  const verdict = f.ai ? 'ai_generated_marked' : off ? 'date_does_not_fit' : edit || sized || gap || f.notes.some((n) => /edit/.test(n)) ? 'edited_or_resaved' : camera && taken ? 'consistent_camera_file' : 'undetermined', confidence = { ai_generated_marked: 0.95, date_does_not_fit: 0.7, edited_or_resaved: 0.8, consistent_camera_file: 0.6, undetermined: 0.2 }[verdict];
+  const summary = { ai_generated_marked: `The file itself says that a generator made it: ${f.ai}.`, date_does_not_fit: `The date in the file (${taken}) is not the claimed one (${claimed}).`, edited_or_resaved: `The file was worked on or saved again after the capture${edit ? ` (${edit})` : ''}. That can be a normal crop or a change of the content; the data does not tell which.`, consistent_camera_file: `The data fits a file straight from a camera (${camera}, ${taken}). Such data can be copied into a fake, so it is a sign and not a proof.`, undetermined: `${got.cut ? 'The first 3 MB of the file have' : 'The file has'} no data that shows its origin. Most services remove it on upload, so this is neither a sign of a fake nor of an original.` }[verdict];
+  return { ...base, status: 'analysed', verdict, findings, confidence, summary, metadata: f.tags, format: f.format, bytes_read: got.bytes.length, answer: `${summary} Findings: ${list(findings)}. Confidence ${confidence}, for the data of the file only. We read the bytes and do not look at the picture or listen to the sound, so a splice or a cloned voice without a mark in the file would not be seen here.` };
+}

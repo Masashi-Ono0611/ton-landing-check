@@ -1,0 +1,87 @@
+version: "1"
+kind: miner
+slug: false-green-satellite
+protocol: generic
+name: "False Green: Satellite Change"
+description: "Reads the pixels of the newest clear Sentinel-2 pass over a place and compares them with an earlier pass: vegetation index, water, snow, bare ground and cloud. It names the class of ground that changed most, and says what 20 metre pixels cannot show."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /satellite
+    external_path: /satellite
+    method: GET
+    description: "What satellite pixels show at a place: capture date, vegetation index, water, snow and bare ground, and the change since an earlier pass."
+    intents: [SATELLITE_IMAGERY_ANALYSIS_GENERAL]
+    params:
+      query:
+        required:
+          - name: location
+            type: string
+            intents: ["*"]
+            description: "The area: a place name with its country, latitude and longitude, or a box as west, south, east, north."
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "What to look for and since when, word for word from the question, for example: has the vegetation index dropped since last month?"
+
+semantics:
+  supported_intents:
+    - SATELLITE_IMAGERY_ANALYSIS_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [location, question]
+  properties:
+    location:
+      type: string
+      description: "The area: a place name with its country, latitude and longitude, or a box as west, south, east, north."
+    question:
+      type: string
+      description: "What to look for and since when, word for word from the question, for example: has the vegetation index dropped since last month?"
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    location: { type: [string, "null"] }
+    findings: { type: [array, "null"] }
+    capture_date: { type: [string, "null"] }
+    vegetation_index: { type: [number, "null"] }
+    change: { type: [number, "null"] }
+    compared_with: { type: [object, "null"] }
+    water_percent: { type: [number, "null"] }
+    summary: { type: [string, "null"] }
+    brief: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  SATELLITE_IMAGERY_ANALYSIS_GENERAL:
+    endpoint: /satellite
+    input:
+      location: { from: location }
+      question: { from: question }
+    output:
+      status: { path: status }
+      location: { path: location }
+      findings: { path: findings }
+      capture_date: { path: capture_date }
+      vegetation_index: { path: vegetation_index }
+      change: { path: change }
+      compared_with: { path: compared_with }
+      water_percent: { path: water_percent }
+      summary: { path: summary }
+      brief: { path: brief }
+      source: { path: source }
+      answer: { path: answer }

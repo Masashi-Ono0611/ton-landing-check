@@ -1,0 +1,67 @@
+version: "1"
+kind: miner
+slug: false-green-keywords
+protocol: generic
+name: "False Green: Keyword Extraction"
+description: "Chooses the keywords of a text. Each one stands in the text word for word, with a count of how often."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /keywords
+    external_path: /keywords
+    method: GET
+    description: "Keywords and key phrases of a text, the most important first, with how often each stands in the text."
+    intents: [KEYWORD_EXTRACTION_GENERAL]
+    params:
+      query:
+        required:
+          - name: text
+            type: string
+            intents: ["*"]
+            description: "The complete text, word for word, with the number of keywords if the question names one."
+
+semantics:
+  supported_intents:
+    - KEYWORD_EXTRACTION_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [text]
+  properties:
+    text:
+      type: string
+      description: "The complete text, word for word, with the number of keywords if the question names one."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    keywords: { type: [array, "null"] }
+    details: { type: [array, "null"] }
+    topic: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  KEYWORD_EXTRACTION_GENERAL:
+    endpoint: /keywords
+    input:
+      text: { from: text }
+    output:
+      status: { path: status }
+      keywords: { path: keywords }
+      details: { path: details }
+      topic: { path: topic }
+      source: { path: source }
+      answer: { path: answer }

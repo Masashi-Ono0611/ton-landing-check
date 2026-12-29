@@ -179,12 +179,16 @@ describe('transaction risk', () => {
     const a = await go(`0x${'12'.repeat(32)}`, 'ethereum'); expect(a).toMatchObject({ risk_level: 'CRITICAL', transaction_state: 'confirmed', chain: 'ethereum' }); expect(a.answer).toMatch(/1 ETH to the wallet/);
   });
   it('grades a calm payment low', async () => expect(await go('Monthly payroll of $4,200 to a known recurring recipient, not sanctioned')).toMatchObject({ risk_level: 'LOW' }));
-  it('refuses a question with nothing in it', async () => { await expect(go('is it risky')).rejects.toThrow(/nothing to grade/); });
+  it('gives no grade to a question with nothing in it', async () => { expect(await go('is it risky')).toMatchObject({ status: 'not_enough', risk_level: 'UNKNOWN', risk_score: null }); });
 });
 
 describe('books', () => {
   const po = (order_: string, o: Partial<Record<'invoice' | 'received' | 'limit', string>> = {}) => order({ po_number: '', vendor: '', order: order_, invoice: '', received: '', limit: '', ...o }, NOW);
   const led = (invoice: string, l = '', tolerance = '') => ledger({ invoice, ledger: l, tolerance }, NOW);
+  it('takes the size of a pack for no quantity', async () => {
+    for (const x of ['24 x coffee beans, 1 kg at 14.11, total 338.64 EUR', '24 x coffee beans, 1.5kg @ 14.11; total EUR 338.64']) expect((await led(x, 'total 338.64 EUR')).answer, x).toMatch(/^Reconciled/);
+    expect((await led('2 x tea, 1 kg sugar at 3.00', '')).answer).not.toContain('338');
+  });
   it('does not read an order number, a date or an account as an amount', () => {
     expect(read('Purchase order PO-4521 lists 200 units of valves at $15.50 each for a total of $3,100.00.')).toMatchObject({ lines: [{ item: 'valves', qty: 200, price: 155_000 }], total: 31_000_000 });
     expect(read('Ledger entry 2026-11-05 account 2100 credit $1,980.00').total).toBe(19_800_000);

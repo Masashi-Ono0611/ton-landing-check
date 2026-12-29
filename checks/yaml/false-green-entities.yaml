@@ -1,0 +1,65 @@
+version: "1"
+kind: miner
+slug: false-green-entities
+protocol: generic
+name: "False Green: Entity Extraction"
+description: "Finds people, organizations, places, dates and amounts in a text, with the exact position of each, counted by code. Short names are tied to the full name."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /entities
+    external_path: /entities
+    method: GET
+    description: "Named entities of a text with type, start and end position, and the full name behind a short one."
+    intents: [ENTITY_EXTRACTION_GENERAL]
+    params:
+      query:
+        required:
+          - name: text
+            type: string
+            intents: ["*"]
+            description: "The complete text, word for word, with the types of entities that are wanted if the question names some."
+
+semantics:
+  supported_intents:
+    - ENTITY_EXTRACTION_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [text]
+  properties:
+    text:
+      type: string
+      description: "The complete text, word for word, with the types of entities that are wanted if the question names some."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    entities: { type: [array, "null"] }
+    count: { type: [number, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  ENTITY_EXTRACTION_GENERAL:
+    endpoint: /entities
+    input:
+      text: { from: text }
+    output:
+      status: { path: status }
+      entities: { path: entities }
+      count: { path: count }
+      source: { path: source }
+      answer: { path: answer }

@@ -1,0 +1,67 @@
+version: "1"
+kind: miner
+slug: false-green-ai-text
+protocol: generic
+name: "False Green: AI Text Estimate"
+description: "Estimates if an AI or a human wrote a text, with quoted cues for both sides. It never claims to be sure, because nobody can prove it from the text."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /ai-text
+    external_path: /ai-text
+    method: GET
+    description: "Was a text written by an AI: verdict, likelihood from 0 to 1, and the cues with the words that show them."
+    intents: [AI_TEXT_DETECTION_GENERAL]
+    params:
+      query:
+        required:
+          - name: text
+            type: string
+            intents: ["*"]
+            description: "The complete text to check, word for word. Without the request around it."
+
+semantics:
+  supported_intents:
+    - AI_TEXT_DETECTION_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [text]
+  properties:
+    text:
+      type: string
+      description: "The complete text to check, word for word. Without the request around it."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    verdict: { type: [string, "null"] }
+    ai_likelihood: { type: [number, "null"] }
+    cues: { type: [array, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  AI_TEXT_DETECTION_GENERAL:
+    endpoint: /ai-text
+    input:
+      text: { from: text }
+    output:
+      status: { path: status }
+      verdict: { path: verdict }
+      ai_likelihood: { path: ai_likelihood }
+      cues: { path: cues }
+      source: { path: source }
+      answer: { path: answer }

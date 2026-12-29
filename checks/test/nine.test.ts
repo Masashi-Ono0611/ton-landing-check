@@ -70,6 +70,9 @@ describe('place', () => {
     expect(await locate('Outer Banks, North Carolina', cities)).toMatchObject({ name: 'Outer Banks, US', country: 'US', region: 'NC', lat: 35.566, note: expect.stringContaining('OpenStreetMap') });
     web([['nominatim', [spot({ boundingbox: ['5', '22', '78', '94'], address: {}, display_name: 'Bay of Bengal' })]]]);
     expect((await locate('Bay of Bengal', cities)).note).toContain('is large');
+    // a village with a name that only looks alike
+    web([['nominatim', [spot({ importance: 0.147, display_name: 'Gagza, Chatang town, China' })]]]); await expect(locate('Xanadu Bay Town', cities)).rejects.toThrow('No place');
+    web([['nominatim', [spot({ category: 'water', type: 'reservoir', display_name: 'Lake Mead, Nevada' })]]]); expect((await locate('Lake Mead, Zzyx', cities)).name).toContain('Lake Mead');
     web([['nominatim', [spot({ category: 'amenity' })]]]);
     await expect(locate('Gulf Church Region', cities)).rejects.toThrow(/No place/);
     expect(web([])).toEqual([]);

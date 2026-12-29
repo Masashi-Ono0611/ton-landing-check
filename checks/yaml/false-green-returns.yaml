@@ -1,0 +1,68 @@
+version: "1"
+kind: miner
+slug: false-green-returns
+protocol: generic
+name: "False Green: Return Policy"
+description: "The return window and conditions of a shop, from its own page, with the link and the day it was read. It names the kind of goods with a shorter window. For a shop that we did not read, it gives no number."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /returns
+    external_path: /returns
+    method: GET
+    description: "The return window, conditions and holiday rule of one shop, and if a purchase is still inside the window."
+    intents: [RETURN_POLICY_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: retailer
+            type: string
+            intents: ["*"]
+            description: "The shop, and what you know about the purchase, for example: Best Buy, a TV bought 20 days ago."
+
+semantics:
+  supported_intents:
+    - RETURN_POLICY_VERIFY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [retailer]
+  properties:
+    retailer:
+      type: string
+      description: "The shop, and what you know about the purchase, for example: Best Buy, a TV bought 20 days ago."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    retailer: { type: string }
+    return_window_days: { type: [number, "null"] }
+    conditions: { type: array }
+    verified: { type: boolean }
+    sources: { type: array }
+    status: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  RETURN_POLICY_VERIFY_GENERAL:
+    endpoint: /returns
+    input:
+      retailer: { from: retailer }
+    output:
+      retailer: { path: retailer }
+      return_window_days: { path: return_window_days }
+      conditions: { path: conditions }
+      verified: { path: verified }
+      sources: { path: sources }

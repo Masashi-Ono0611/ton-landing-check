@@ -1,0 +1,80 @@
+version: "1"
+kind: miner
+slug: false-green-overlap
+protocol: generic
+name: "False Green: Text Overlap"
+description: "Shows each passage that a text shares with its source, found by code, and says if it stands in quotation marks and if the source is named."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /overlap
+    external_path: /overlap
+    method: GET
+    description: "Plagiarism check of a text against a given source: equal passages with their place, sentences in other words, and the copied share."
+    intents: [PLAGIARISM_DETECTION_GENERAL]
+    params:
+      query:
+        required:
+          - name: text
+            type: string
+            intents: ["*"]
+            description: "The text to check, complete, word for word. If the question gives both texts, put the later one here."
+        optional:
+          - name: source
+            type: string
+            intents: ["*"]
+            description: "The original or the possible source, complete, word for word, if the question gives one."
+
+semantics:
+  supported_intents:
+    - PLAGIARISM_DETECTION_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [text]
+  properties:
+    text:
+      type: string
+      description: "The text to check, complete, word for word. If the question gives both texts, put the later one here."
+    source:
+      type: string
+      description: "The original or the possible source, complete, word for word, if the question gives one."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    verdict: { type: [string, "null"] }
+    copied_share: { type: [number, "null"] }
+    passages: { type: [array, "null"] }
+    paraphrases: { type: [array, "null"] }
+    credit: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  PLAGIARISM_DETECTION_GENERAL:
+    endpoint: /overlap
+    input:
+      text: { from: text }
+      source: { from: source }
+    output:
+      status: { path: status }
+      verdict: { path: verdict }
+      copied_share: { path: copied_share }
+      passages: { path: passages }
+      paraphrases: { path: paraphrases }
+      credit: { path: credit }
+      source: { path: source }
+      answer: { path: answer }

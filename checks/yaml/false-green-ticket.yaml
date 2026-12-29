@@ -1,0 +1,75 @@
+version: "1"
+kind: miner
+slug: false-green-ticket
+protocol: generic
+name: "False Green: Ticket Closed Is Not Solved"
+description: "Reads a support conversation and tells for each problem if the customer confirms the solution, or if only the agent called it done."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /ticket
+    external_path: /ticket
+    method: GET
+    description: "Was the issue of a support ticket solved: each problem, the fix, the words of the customer, the policy and the steps."
+    intents: [CUSTOMER_TICKET_RESOLUTION_GENERAL]
+    params:
+      query:
+        required:
+          - name: ticket
+            type: string
+            intents: ["*"]
+            description: "The complete support conversation or ticket, word for word, with the question about it."
+
+semantics:
+  supported_intents:
+    - CUSTOMER_TICKET_RESOLUTION_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [ticket]
+  properties:
+    ticket:
+      type: string
+      description: "The complete support conversation or ticket, word for word, with the question about it."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    resolved: { type: [boolean, "null"] }
+    resolution: { type: [string, "null"] }
+    steps: { type: [array, "null"] }
+    brief: { type: [string, "null"] }
+    problems: { type: [array, "null"] }
+    policy: { type: [string, "null"] }
+    satisfaction: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  CUSTOMER_TICKET_RESOLUTION_GENERAL:
+    endpoint: /ticket
+    input:
+      ticket: { from: ticket }
+    output:
+      status: { path: status }
+      resolved: { path: resolved }
+      resolution: { path: resolution }
+      steps: { path: steps }
+      brief: { path: brief }
+      problems: { path: problems }
+      policy: { path: policy }
+      satisfaction: { path: satisfaction }
+      source: { path: source }
+      answer: { path: answer }

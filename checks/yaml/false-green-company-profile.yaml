@@ -1,0 +1,85 @@
+version: "1"
+kind: miner
+slug: false-green-company-profile
+protocol: generic
+name: "False Green: Company Profile"
+description: "Fills out a company record from two open registers, with the year of the number of employees. A field without open data stays empty and is named."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /profile
+    external_path: /profile
+    method: GET
+    description: "Company data from a name, web domain or work e-mail: legal name, LEI, address, employees, industry, chief executive."
+    intents: [B2B_IDENTITY_ENRICHMENT_GENERAL]
+    params:
+      query:
+        required:
+          - name: company
+            type: string
+            intents: ["*"]
+            description: "The company name, web domain or work e-mail address, alone, without the request around it."
+
+semantics:
+  supported_intents:
+    - B2B_IDENTITY_ENRICHMENT_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [company]
+  properties:
+    company:
+      type: string
+      description: "The company name, web domain or work e-mail address, alone, without the request around it."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    company: { type: [string, "null"] }
+    domain: { type: [string, "null"] }
+    employee_count: { type: [number, "null"] }
+    industry: { type: [string, "null"] }
+    headquarters: { type: [string, "null"] }
+    legal_name: { type: [string, "null"] }
+    lei: { type: [string, "null"] }
+    tax_id: { type: [string, "null"] }
+    ceo: { type: [string, "null"] }
+    registration_id: { type: [string, "null"] }
+    founded: { type: [string, "null"] }
+    not_found: { type: [array, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  B2B_IDENTITY_ENRICHMENT_GENERAL:
+    endpoint: /profile
+    input:
+      company: { from: company }
+    output:
+      status: { path: status }
+      company: { path: company }
+      domain: { path: domain }
+      employee_count: { path: employee_count }
+      industry: { path: industry }
+      headquarters: { path: headquarters }
+      legal_name: { path: legal_name }
+      lei: { path: lei }
+      tax_id: { path: tax_id }
+      ceo: { path: ceo }
+      registration_id: { path: registration_id }
+      founded: { path: founded }
+      not_found: { path: not_found }
+      source: { path: source }
+      answer: { path: answer }

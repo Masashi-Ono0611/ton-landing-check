@@ -1,0 +1,79 @@
+version: "1"
+kind: miner
+slug: false-green-answer-check
+protocol: generic
+name: "False Green: AI Answer Check"
+description: "Examines the answer of an AI model: solves the task on its own, quotes each error, and counts the score by a published rule."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /rate
+    external_path: /rate
+    method: GET
+    description: "Evaluation of a model output against its task: rating, score from 0 to 1, the errors with the wrong words, and the strengths."
+    intents: [LLM_OUTPUT_EVALUATION_GENERAL]
+    params:
+      query:
+        required:
+          - name: task
+            type: string
+            intents: ["*"]
+            description: "The task or the question that the model got, complete."
+          - name: output
+            type: string
+            intents: ["*"]
+            description: "The output of the model that is evaluated, complete, word for word."
+
+semantics:
+  supported_intents:
+    - LLM_OUTPUT_EVALUATION_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [task, output]
+  properties:
+    task:
+      type: string
+      description: "The task or the question that the model got, complete."
+    output:
+      type: string
+      description: "The output of the model that is evaluated, complete, word for word."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    rating: { type: [string, "null"] }
+    score: { type: [number, "null"] }
+    strengths: { type: [array, "null"] }
+    errors: { type: [array, "null"] }
+    correct: { type: [boolean, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  LLM_OUTPUT_EVALUATION_GENERAL:
+    endpoint: /rate
+    input:
+      task: { from: task }
+      output: { from: output }
+    output:
+      status: { path: status }
+      rating: { path: rating }
+      score: { path: score }
+      strengths: { path: strengths }
+      errors: { path: errors }
+      correct: { path: correct }
+      source: { path: source }
+      answer: { path: answer }

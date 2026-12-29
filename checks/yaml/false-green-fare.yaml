@@ -1,0 +1,67 @@
+version: "1"
+kind: miner
+slug: false-green-fare
+protocol: generic
+name: "False Green: Fare Rules"
+description: "What an airline fare permits: refund, change fee and bags, from the page of the airline, with the link and the day it was read. For a fare that we did not read, it says so and gives no fee."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /fare
+    external_path: /fare
+    method: GET
+    description: "Refund, change fee, bags and rules of one named fare, with the page of the airline and the day."
+    intents: [FARE_RULE_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: fare
+            type: string
+            intents: ["*"]
+            description: "The airline and the name of the fare, for example JetBlue Main."
+
+semantics:
+  supported_intents:
+    - FARE_RULE_VERIFY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [fare]
+  properties:
+    fare:
+      type: string
+      description: "The airline and the name of the fare, for example JetBlue Main."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    fare: { type: string }
+    refundable: { type: [boolean, "null"] }
+    change_fee: { type: [number, "null"] }
+    rules: { type: array }
+    sources: { type: array }
+    status: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  FARE_RULE_VERIFY_GENERAL:
+    endpoint: /fare
+    input:
+      fare: { from: fare }
+    output:
+      fare: { path: fare }
+      refundable: { path: refundable }
+      change_fee: { path: change_fee }
+      rules: { path: rules }

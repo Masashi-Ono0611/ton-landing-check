@@ -1,0 +1,77 @@
+version: "1"
+kind: miner
+slug: false-green-wash-trading
+protocol: generic
+name: "False Green: Wash Trading Check"
+description: "Reads the last transfers of a token or a pool from a public node and counts the volume that goes back and forth between the same wallets."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /wash
+    external_path: /wash
+    method: GET
+    description: "Share of circular volume of a token or pool: transfers back, rings of three, self transfers and concentration of wallets."
+    intents: [WASH_TRADING_DETECTION_GENERAL]
+    params:
+      query:
+        required:
+          - name: subject
+            type: string
+            intents: ["*"]
+            description: "The contract address of the token or the pool, together with the name of the chain."
+
+semantics:
+  supported_intents:
+    - WASH_TRADING_DETECTION_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [subject]
+  properties:
+    subject:
+      type: string
+      description: "The contract address of the token or the pool, together with the name of the chain."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    subject: { type: [string, "null"] }
+    verdict: { type: [string, "null"] }
+    wash_volume_pct: { type: [number, "null"] }
+    round_trips_pct: { type: [number, "null"] }
+    signals: { type: [array, "null"] }
+    summary: { type: [string, "null"] }
+    transactions: { type: [number, "null"] }
+    blocks: { type: [number, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  WASH_TRADING_DETECTION_GENERAL:
+    endpoint: /wash
+    input:
+      subject: { from: subject }
+    output:
+      status: { path: status }
+      subject: { path: subject }
+      verdict: { path: verdict }
+      wash_volume_pct: { path: wash_volume_pct }
+      round_trips_pct: { path: round_trips_pct }
+      signals: { path: signals }
+      summary: { path: summary }
+      transactions: { path: transactions }
+      blocks: { path: blocks }
+      source: { path: source }
+      answer: { path: answer }

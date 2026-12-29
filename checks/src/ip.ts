@@ -22,7 +22,7 @@ export function inside(ip: { bits: number; n: bigint }, cidr: string): boolean {
   if (!b || b.bits !== ip.bits || !(size >= 0 && size <= b.bits)) return false;
   const shift = BigInt(b.bits - size); return ip.n >> shift === b.n >> shift;
 }
-const SPECIAL: [string, string][] = [['10.0.0.0/8', 'a private network address'], ['172.16.0.0/12', 'a private network address'], ['192.168.0.0/16', 'a private network address'], ['127.0.0.0/8', 'a loopback address, which means "this computer"'], ['169.254.0.0/16', 'a link-local address'], ['100.64.0.0/10', 'an address inside the network of a provider'], ['192.0.2.0/24', 'an address for examples in documents'], ['198.51.100.0/24', 'an address for examples in documents'], ['203.0.113.0/24', 'an address for examples in documents'], ['224.0.0.0/4', 'a multicast address'], ['240.0.0.0/4', 'a reserved address'], ['0.0.0.0/8', 'a reserved address'], ['::1/128', 'a loopback address, which means "this computer"'], ['fc00::/7', 'a private network address'], ['fe80::/10', 'a link-local address'], ['2001:db8::/32', 'an address for examples in documents']];
+const SPECIAL: [string, string][] = [['10.0.0.0/8', 'a private network address'], ['172.16.0.0/12', 'a private network address'], ['192.168.0.0/16', 'a private network address'], ['127.0.0.0/8', 'a loopback address, which means "this computer"'], ['169.254.0.0/16', 'a link-local address'], ['ff00::/8', 'a multicast address, which stands for a group of machines'], ['::/128', 'the empty address, which stands for no machine'], ['100.64.0.0/10', 'an address inside the network of a provider'], ['192.0.2.0/24', 'an address for examples in documents'], ['198.51.100.0/24', 'an address for examples in documents'], ['203.0.113.0/24', 'an address for examples in documents'], ['224.0.0.0/4', 'a multicast address'], ['240.0.0.0/4', 'a reserved address'], ['0.0.0.0/8', 'a reserved address'], ['::1/128', 'a loopback address, which means "this computer"'], ['fc00::/7', 'a private network address'], ['fe80::/10', 'a link-local address'], ['2001:db8::/32', 'an address for examples in documents']];
 /** Big public services. Attack reports name them, because people send bad traffic through them or forge their address. */
 const SHARED: [string, string][] = [['8.8.8.8', 'Google Public DNS'], ['8.8.4.4', 'Google Public DNS'], ['1.1.1.1', 'the public DNS of Cloudflare'], ['1.0.0.1', 'the public DNS of Cloudflare'], ['9.9.9.9', 'the public DNS of Quad9'], ['208.67.222.222', 'OpenDNS'], ['208.67.220.220', 'OpenDNS']];
 
@@ -42,15 +42,20 @@ export const FEEDS: Feed[] = [
   { name: 'Tor exit list', says: 'it is an exit of the Tor network, so many strangers share it', weight: 'none', bits: [32], url: 'https://check.torproject.org/torbulkexitlist', read: flat },
 ];
 
-export async function ip(q: { ip: string }, open: Open = new Map(), now = Date.now()): Promise<Answer> {
-  const text = clean(q.ip, 300).replace(/\[\.\]|\(\.\)/g, '.').replace(/(\d+\.\d+\.\d+\.\d+):\d{1,5}(?!\d)/g, '$1'), as_of = new Date(now).toISOString();
+/** The one address in a text. */
+export function address(raw: string): { at: { bits: 32 | 128; n: bigint }; plain: string; special: string | null } {
+  const text = clean(raw, 300).replace(/\[\.\]|\(\.\)/g, '.').replace(/(\d+\.\d+\.\d+\.\d+):\d{1,5}(?!\d)/g, '$1');
   if (!text) throw new InputError('Give "ip": one IPv4 or IPv6 address.');
   const found = [...new Set((text.match(/[0-9a-f:.]+/gi) ?? []).map((x) => x.replace(/\.+$/, '').replace(/(?<!:):$/, '')).filter((x) => num(x)))];
   if (found.length > 1) throw new InputError('More than one address was named. Ask for one at a time.');
   if (!found.length) throw new InputError('No IP address was found in "ip". Give one, for example 185.220.101.1.');
   const at = num(found[0]!)!, plain = at.bits === 32 ? [24n, 16n, 8n, 0n].map((b) => (at.n >> b) & 255n).join('.') : found[0]!.toLowerCase();
-  const special = SPECIAL.find(([c]) => inside(at, c));
-  if (special) return { status: 'not_public', ip: plain, verdict: 'not applicable', malicious: false, risk_score: 0, listed_on: [], lists_read: 0, network: null, operator: null, source: 'the IANA registry of special addresses', as_of, answer: `${plain} is ${special[1]}. It cannot be reached from the internet, so it has no public reputation, and no blocklist can say anything about it. If it shows up in a log, the traffic came from inside, or the entry is wrong.` };
+  return { at, plain, special: SPECIAL.find(([c]) => inside(at, c))?.[1] ?? null };
+}
+
+export async function ip(q: { ip: string }, open: Open = new Map(), now = Date.now()): Promise<Answer> {
+  const { at, plain, special } = address(q.ip), as_of = new Date(now).toISOString();
+  if (special) return { status: 'not_public', ip: plain, verdict: 'not applicable', malicious: false, risk_score: 0, listed_on: [], lists_read: 0, network: null, operator: null, source: 'the IANA registry of special addresses', as_of, answer: `${plain} is ${special}. It cannot be reached from the internet, so it has no public reputation, and no blocklist can say anything about it. If it shows up in a log, the traffic came from inside, or the entry is wrong.` };
   // Team Cymru answers over DNS: the network of an address, then the name of its operator.
   const txt = async (name: string) => { const r = await grabJson<{ Status: number; Answer?: { type: number; data: string }[] }>(`https://cloudflare-dns.com/dns-query?name=${name}&type=TXT`, { headers: { accept: 'application/dns-json' } }, 6, 2); if (!r || ![0, 3].includes(r.Status)) throw new UpstreamError('no DNS answer'); return r.Answer?.find((a) => a.type === 16)?.data.replace(/"/g, '').split('|').map((x) => x.trim()) ?? null; };
   const back = at.bits === 32 ? plain.split('.').reverse().join('.') : at.n.toString(16).padStart(32, '0').split('').reverse().join('.');

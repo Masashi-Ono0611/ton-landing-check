@@ -29,7 +29,7 @@ const RR: Record<string, number> = { A: 1, NS: 2, CNAME: 5, SOA: 6, PTR: 12, MX:
 const DNS_WORD: Record<number, string> = { 0: 'NOERROR', 1: 'FORMERR', 2: 'SERVFAIL', 3: 'NXDOMAIN', 4: 'NOTIMP', 5: 'REFUSED' };
 export type Look = (name: string, type: string) => Promise<{ status: number; count: number; plain: string[] }>;
 /** One lookup, exactly as it was asked for. A refusal of the name servers is an answer here, not a failure of this service. */
-const look: Look = async (name, type) => {
+export const look: Look = async (name, type) => {
   let bad: number | null = null;
   for (const server of SERVERS) {
     try {

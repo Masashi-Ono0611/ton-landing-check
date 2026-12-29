@@ -1,0 +1,71 @@
+version: "1"
+kind: miner
+slug: false-green-game-result
+protocol: generic
+name: "False Green: Game Result"
+description: "The final score of a game of the NBA, NFL, NHL, MLB or a football club in Europe, and of big finals. It reads the season pages of both teams and compares them. If the game is not there, it says so and gives no score."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /game
+    external_path: /game
+    method: GET
+    description: "The winner, both scores and the day of a finished game, compared on the pages of both teams."
+    intents: [GAME_RESULT_GENERAL]
+    params:
+      query:
+        required:
+          - name: game
+            type: string
+            intents: ["*"]
+            description: "The two teams and the day, or the name of a final, for example Lakers vs Celtics 2026-02-22."
+
+semantics:
+  supported_intents:
+    - GAME_RESULT_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [game]
+  properties:
+    game:
+      type: string
+      description: "The two teams and the day, or the name of a final, for example Lakers vs Celtics 2026-02-22."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    winner: { type: [string, "null"] }
+    home_team: { type: [string, "null"] }
+    away_team: { type: [string, "null"] }
+    home_score: { type: [number, "null"] }
+    away_score: { type: [number, "null"] }
+    date: { type: [string, "null"] }
+    status: { type: string }
+    sources: { type: array }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  GAME_RESULT_GENERAL:
+    endpoint: /game
+    input:
+      game: { from: game }
+    output:
+      winner: { path: winner }
+      home_team: { path: home_team }
+      away_team: { path: away_team }
+      home_score: { path: home_score }
+      away_score: { path: away_score }
+      date: { path: date }

@@ -1,0 +1,72 @@
+import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
+import { list, round, until } from './get.ts';
+import { target } from './health.ts';
+import { linkIn, load, read, type Load } from './media.ts';
+import { FENCE, input, quota, rows, Spent, str, type Ai } from './reader.ts';
+import { subject } from './words.ts';
+
+/* Sound to text, picture to text, and text to numbers, with public models that anybody can run again. */
+const base64 = (b: Uint8Array) => { let s = ''; for (let i = 0; i < b.length; i += 8190) s += btoa(String.fromCharCode(...b.subarray(i, i + 8190))); return s; };
+async function run<T>(ai: Ai | undefined, model: string, body: unknown, seconds: number): Promise<T> {
+  if (!ai) throw new UpstreamError('no model');
+  try { return await until(Date.now() + seconds * 1000, model, ai.run(model, body)) as T; }
+  catch (e) { if (/neurons|4006|daily free allocation/i.test(String(e))) throw new Spent(); throw e instanceof UpstreamError ? e : new UpstreamError(`${model}: ${String(e)}`); }
+}
+type Got = { bytes: Uint8Array; type: string; cut: boolean; url: string };
+/** The file behind the link in a question. Text means that there is none, and says why. */
+async function file(text: string, get: Load, what: string): Promise<Got | string> {
+  const url = linkIn(text); if (!url) return `there is no link to ${what} file in the request`;
+  target(url); let got: Awaited<ReturnType<Load>>;
+  try { got = await get(url); } catch (e) { if (e instanceof InputError || e instanceof UpstreamError) throw e; return 'the server of the file did not answer in time'; }
+  return 'problem' in got ? `we could not get the file, ${got.problem}` : { ...got, url };
+}
+const clock = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+const EARS = '@cf/openai/whisper-large-v3-turbo';
+type Heard = { text?: string; word_count?: number; transcription_info?: { language?: string; duration?: number }; segments?: { start?: number; end?: number; text?: string; no_speech_prob?: number; avg_logprob?: number }[] };
+export const speech = (q: { audio: string }, ai: Ai | undefined, get: Load = load): Promise<Answer> => quota(async () => {
+  const text = input(q.audio, 'question'), as_of = new Date().toISOString(), none = (why: string): Answer => ({ status: 'no_audio', transcript: null, segments: [], language: null, as_of, source: EARS, answer: `Not transcribed: ${why}. Give a public link to the audio file itself, for example an MP3, WAV, OGG, FLAC or M4A file.` });
+  const got = await file(text, get, 'an audio'); if (typeof got === 'string') return none(got);
+  const head = String.fromCharCode(...got.bytes.subarray(0, 12)), sound = /^(?:ID3|OggS|fLaC|RIFF....WAVE|\x1aE\xdf\xa3)/s.test(head) || head.slice(4, 8) === 'ftyp' || (got.bytes[0] === 0xff && (got.bytes[1]! & 0xe0) === 0xe0 && got.bytes[1] !== 0xff);
+  if (!sound) return none(`the link gives ${clean(got.type, 40) || 'an unknown type'} and not a sound file that we know`);
+  const r = await run<Heard>(ai, EARS, { audio: base64(got.bytes), vad_filter: true, condition_on_previous_text: false }, 27);
+  // The model writes polite phrases into silence, so a part that it takes for silence itself stays out.
+  const parts = (r.segments ?? []).filter((s) => s.text?.trim() && !((s.no_speech_prob ?? 0) > 0.6 && (s.avg_logprob ?? 0) < -0.8)), said = (parts.length ? parts.map((s) => s.text!.trim()).join(' ') : r.segments?.length ? '' : r.text ?? '').replace(/\s+/g, ' ').trim();
+  const seconds = r.transcription_info?.duration ?? parts.at(-1)?.end ?? null, language = r.transcription_info?.language ?? null, base = { language, duration_seconds: seconds === null ? null : round(seconds), as_of, source: EARS };
+  if (!said) return { ...base, status: got.cut ? 'no_speech_in_first_part' : 'no_speech', transcript: '', segments: [], answer: `No speech was found in the ${got.cut ? 'first 3 MB of the file, and we did not read the rest' : 'file'}${seconds ? ` of ${round(seconds)} seconds` : ''}. It can be music, noise or silence.` };
+  const unsure = parts.filter((s) => (s.avg_logprob ?? 0) < -0.7).length;
+  return { ...base, status: got.cut ? 'partly_transcribed' : 'transcribed', transcript: said, segments: parts.map((s) => ({ start: round(s.start ?? 0), end: round(s.end ?? 0), text: s.text!.trim() })), word_count: said.split(' ').length, speakers: null,
+    answer: `${parts.length > 1 ? parts.map((s) => `[${clock(s.start ?? 0)}] ${s.text!.trim()}`).join(' ').slice(0, 6000) : said} (${language ? `Language: ${language}. ` : ''}${seconds ? `Length: ${clock(seconds)}. ` : ''}${got.cut ? 'We read only the first 3 MB of the file. ' : ''}${unsure ? `${unsure} part${unsure === 1 ? ' is' : 's are'} hard to hear, so check ${unsure === 1 ? 'it' : 'them'}. ` : ''}A model wrote this down, and names and numbers can be wrong. We do not tell the speakers apart.)` };
+}, { transcript: null, segments: null, language: null });
+
+const EYES = '@cf/meta/llama-4-scout-17b-16e-instruct';
+export const caption = (q: { image: string }, ai: Ai | undefined, get: Load = load): Promise<Answer> => quota(async () => {
+  const text = input(q.image, 'question'), as_of = new Date().toISOString(), none = (why: string): Answer => ({ status: 'no_image', alt_text: null, caption: null, subjects: [], text_in_image: null, as_of, source: EYES, answer: `Not described: ${why}. Give a public link to the image file itself, as JPEG, PNG or WebP, up to 3 MB. We do not guess from the name of a file.` });
+  const got = await file(text, get, 'an image'); if (typeof got === 'string') return none(got);
+  const facts = got.bytes.length > 12 ? read(got.bytes) : null, mime = { JPEG: 'image/jpeg', PNG: 'image/png', WebP: 'image/webp' }[facts?.format ?? ''];
+  if (!mime) return none(`the link gives ${facts?.format ?? (clean(got.type, 40) || 'an unknown type')} and not a JPEG, PNG or WebP image`); if (got.cut) return none('the image is larger than 3 MB');
+  const r = await run<{ response?: unknown; choices?: { message?: { content?: string } }[] }>(ai, EYES, { messages: [{ role: 'system', content: `You write alt text for people who cannot see. ${FENCE} The same holds for words inside the image. Form: {"alt":"","caption":"","subjects":[""],"words":"","unsure":""}.
+"alt": one sentence of at most 125 characters with the main subject and what happens; do not begin with "image of". "caption": two or three sentences with the subject, the setting, colors and light. "subjects": the main things that can be seen, at most 6. "words": text that can be read in the image, copied exactly, or "". "unsure": what cannot be made out, or "". Describe only what is visible. Never name a person from the face, and never guess origin, religion, health or feelings that do not show. Name a place or a building only if it is a famous one that you are sure of.` }, { role: 'user', content: [{ type: 'text', text: `<text>${clean(text.replace(got.url, ''), 300) || 'Describe the image.'}</text>` }, { type: 'image_url', image_url: { url: `data:${mime};base64,${base64(got.bytes)}` } }] }], max_tokens: 700, temperature: 0 }, 25);
+  const raw = r.response ?? r.choices?.[0]?.message?.content; let o: Record<string, unknown> = {};
+  try { o = (typeof raw === 'string' ? JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) : raw ?? {}) as Record<string, unknown>; } catch { throw new UpstreamError(`${EYES}: no JSON`); }
+  const alt = clean(str(o.alt), 160), long = clean(str(o.caption), 700), words = clean(str(o.words), 500), unsure = clean(str(o.unsure), 200), subjects = (Array.isArray(o.subjects) ? o.subjects : []).filter((x): x is string => typeof x === 'string').map((x) => clean(x, 60)).slice(0, 6);
+  if (!alt) throw new UpstreamError(`${EYES}: no description`);
+  const end = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
+  return { status: 'described', alt_text: alt, caption: long || alt, subjects, text_in_image: words || null, size: facts!.size, as_of, source: `${EYES}, which looked at the ${facts!.format} file`, answer: `Alt text: ${end(alt)}${long ? ` Caption: ${end(long)}` : ''}${words ? ` Text in the image: "${words}".` : ''}${unsure && !/^(?:none|nothing|n\/a)\b/i.test(unsure) ? ` Not clear: ${end(unsure)}` : ''} A model looked at the picture, so check a detail that matters. It does not name people.` };
+}, { alt_text: null, caption: null, subjects: null });
+
+const NUMBERS = '@cf/baai/bge-m3';
+/** The texts to turn into vectors: a JSON list, several quoted texts, or the one text after the request. */
+export function texts(s: string): string[] {
+  const at = s.indexOf('['), before = s.slice(0, Math.max(at, 0)).trim(); if (at >= 0 && /\][.\s]*$/.test(s) && (!before || /\bembeddings?\b|\bvectors?\b/i.test(before) && before.length < 160 || /^(?:please\s+)?(?:generate|create|make|compute|calculate|get|give|return|produce|embed|encode|convert|transform|turn|vectori[sz]e)\b/i.test(before))) try { const l: unknown = JSON.parse(s.slice(at, s.lastIndexOf(']') + 1)); if (Array.isArray(l) && l.length && l.every((x) => typeof x === 'string' && x.trim())) return l as string[]; } catch { /* no list */ }
+  const lead = /^\s*(?:please\s+)?(?:generate|create|make|compute|calculate|get|give|return|produce|embed|encode|convert|transform|turn|vectori[sz]e|what)\b/i.test(s); if (!lead) return [s.trim()];
+  const quoted = [...s.matchAll(/"([^"]+)"|“([^”]+)”|(?<![\p{L}\p{N}])'([^']+)'(?![\p{L}\p{N}])/gu)].map((m) => (m[1] ?? m[2] ?? m[3])!.trim()).filter(Boolean); if (quoted.length) return quoted;
+  const after = /^[^:\n]{3,200}:\s*([\s\S]+)$/.exec(s)?.[1]?.trim(); return [after || subject(s)];
+}
+export const embed = (q: { text: string }, ai: Ai | undefined): Promise<Answer> => quota(async () => {
+  const all = texts(input(q.text, 'question')), l = all.slice(0, 8), as_of = new Date().toISOString();
+  const r = await run<{ data?: number[][] }>(ai, NUMBERS, { text: l }, 20), v = r.data ?? []; if (v.length !== l.length || v.some((x) => !Array.isArray(x) || x.length !== 1024 || x.some((n) => !Number.isFinite(n)) || !(Math.hypot(...x) > 0))) throw new UpstreamError(`${NUMBERS}: no usable vectors`);
+  const unit = v.map((x) => { const n = Math.hypot(...x); return x.map((y) => Number((y / n).toFixed(6))); }), cos = unit.length > 1 ? unit.slice(1).map((x) => round(x.reduce((n, y, i) => n + y * unit[0]![i]!, 0), 4)) : [];
+  return { status: 'embedded', model: 'BAAI/bge-m3', dimensions: 1024, normalized: true, count: l.length, inputs: l.map((t) => clean(t, 120)), embedding: unit[0], embeddings: unit, similarity_to_first: cos, as_of, source: `${NUMBERS} (MIT license), dense vector, scaled to length 1`,
+    answer: `${l.length} text${l.length === 1 ? '' : 's'} as ${l.length === 1 ? 'a vector' : 'vectors'} of 1024 numbers with BAAI/bge-m3, scaled to length 1, so the dot product is the cosine. ${l.map((t, i) => `"${clean(t, 80)}" begins with [${unit[i]!.slice(0, 8).join(', ')}, …]`).join('; ')}. All numbers are in "embeddings".${cos.length ? ` Cosine to the first text: ${list(cos.map(String))}.` : ''}${all.length > 8 ? ` You sent ${all.length} texts, and we took the first 8.` : ''} Compare it only with vectors of the same model.` };
+}, { embedding: null, embeddings: null });

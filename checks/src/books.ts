@@ -25,7 +25,9 @@ const bare = (t: string) => t.replace(/[^\S\n]+/g, ' ').replace(/\b[A-Z0-9][A-Z0
 /** Reads one paper: "10 x Widget @ 25.00 = 250.00; subtotal 250; tax 8%; total 270", or a table with | between the cells. */
 export function read(text: string): Paper {
   // "100 + 18% GST (18) = 118" is a net amount, its tax and a total.
-  const t = west(text).replace(/[–—−]/g, '-').replace(/[×✕]/g, 'x').replace(new RegExp(`(?<![\\d.,(-]|-\\s)(${CUR}?\\s?(?<![\\d.,(-])(?:${D}))\\s?\\+\\s?(\\d{1,2}(?:\\.\\d+)?)\\s?%\\s?(GST|VAT|tax)\\b(?:\\s?\\(?=?\\s?(${CUR}?\\s?(?:${D}))\\)?)?\\s?=\\s?(${CUR}?\\s?(?:${D}))`, 'gi'), (_, n, r, w, x, a) => `; subtotal ${n}; ${w} ${r}%${x ? `; ${w} ${x}` : ''}; total ${a}`);
+  const t = west(text).replace(/[–—−]/g, '-').replace(/[×✕]/g, 'x')
+    // In "24 x coffee beans, 1 kg at 14.11" the kilogram is the size of a pack, and 24 is the quantity.
+    .replace(/(\d\s*x\s+[A-Za-z][^,;|@\n\d]{1,60}),\s*(\d+(?:\.\d+)?\s?(?:kg|g|lbs?|oz|ml|cl|l|lit(?:er|re)s?|m|cm|mm|inch|pack)\b)(?=\s*(?:@|at\b|for\b))/gi, '$1 $2').replace(new RegExp(`(?<![\\d.,(-]|-\\s)(${CUR}?\\s?(?<![\\d.,(-])(?:${D}))\\s?\\+\\s?(\\d{1,2}(?:\\.\\d+)?)\\s?%\\s?(GST|VAT|tax)\\b(?:\\s?\\(?=?\\s?(${CUR}?\\s?(?:${D}))\\)?)?\\s?=\\s?(${CUR}?\\s?(?:${D}))`, 'gi'), (_, n, r, w, x, a) => `; subtotal ${n}; ${w} ${r}%${x ? `; ${w} ${x}` : ''}; total ${a}`);
   const p: Paper = { id: /\b((?:PO|INV|GRN|SO|CN|BILL|LEDGER|GL)[-#\s]?[A-Z]*-?\d[\w-]*)\b/i.exec(t)?.[1] ?? null, vendor: clean(/\b(?:vendor|supplier|seller|from)\s*[:=]?\s+([A-Z][\w&.' -]{1,50}?)(?=[,;\n|]|\s(?:for|with|total|PO|invoice)\b|$)/.exec(t)?.[1] ?? '', 60) || null, currency: null, lines: [], subtotal: null, tax: null, rate: null, shipping: null, discount: null, total: null };
   const c = new RegExp(CUR).exec(t)?.[0]; p.currency = c ? SIGNS[c] ?? c : null;
   const loose: Line[] = [];

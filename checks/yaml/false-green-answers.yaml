@@ -1,0 +1,71 @@
+version: "1"
+kind: miner
+slug: false-green-answers
+protocol: generic
+name: "False Green: Answers With a Source"
+description: "Answers from the text of the question or from a public page, with the exact words that carry the answer. If neither has it, it says so."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /answer
+    external_path: /answer
+    method: GET
+    description: "Answer to a question with quotes: from a given context, from Wikipedia, or by calculation, and it says which one."
+    intents: [QUESTION_ANSWERING_GENERAL]
+    params:
+      query:
+        required:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The complete question, word for word, with the context or passage if one is given."
+
+semantics:
+  supported_intents:
+    - QUESTION_ANSWERING_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [question]
+  properties:
+    question:
+      type: string
+      description: "The complete question, word for word, with the context or passage if one is given."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    brief: { type: [string, "null"] }
+    basis: { type: [string, "null"] }
+    quotes: { type: [array, "null"] }
+    sources: { type: [array, "null"] }
+    not_answered: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  QUESTION_ANSWERING_GENERAL:
+    endpoint: /answer
+    input:
+      question: { from: question }
+    output:
+      status: { path: status }
+      brief: { path: brief }
+      basis: { path: basis }
+      quotes: { path: quotes }
+      sources: { path: sources }
+      not_answered: { path: not_answered }
+      source: { path: source }
+      answer: { path: answer }

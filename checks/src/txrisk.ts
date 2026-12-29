@@ -77,7 +77,8 @@ export async function txrisk(q: { transaction: string; chain: string }, lists: L
   const listed = [...parties].filter((p) => wallets.has(p));
   if (listed.length) found.unshift({ why: `${listed[0]} is a wallet of ${wallets.get(listed[0]!)} on a US sanctions list`, weight: 100 });
   const facts = !!what || parties.size > 0 || /\d/.test(rest) || found.length > 0;
-  if (!hash && !facts) throw new InputError('There is nothing to grade. Give a hash, call data, or a description with the amount and the parties.');
+  // A question without a transaction gets the same plain "unknown", and no error.
+  if (!hash && !facts) return { status: 'not_enough', risk_level: 'UNKNOWN', risk_score: null, verdict: 'cannot be graded', signals: [], transaction_state: null, chain: null, action: null, sanctions_match: false, addresses_checked: 0, source: 'fixed rules', as_of: new Date(now).toISOString(), answer: `The risk cannot be graded: there is nothing to grade in "${clean(text, 100)}", no hash, no amount and no party. Unknown is not low risk. Send the hash with its chain, or the amount, the parties and what is unusual.` };
   // "TX-677264" is a number inside a company. A low grade for it would be a false "yes".
   if (!hash && !data && !found.length && !parties.size && !/[$€£¥₹]|\b(usd|eur|gbp|usdc|usdt|eth|btc|ton)\b/i.test(text) && (text.match(/[A-Za-z]{3,}/g) ?? []).length < 4)
     return { status: 'not_enough', risk_level: 'UNKNOWN', risk_score: null, verdict: 'cannot be graded', signals: [], transaction_state: null, chain: null, action: null, sanctions_match: false, addresses_checked: 0, source: 'fixed rules', as_of: new Date(now).toISOString(), answer: `The risk cannot be graded: "${clean(text, 60)}" is only a number, and it is no hash of a public chain. Only the system that gave it can look it up. Unknown is not low risk. Send the hash with its chain, or the amount, the parties, the place and what is unusual.` };

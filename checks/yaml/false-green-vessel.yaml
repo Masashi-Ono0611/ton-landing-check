@@ -1,0 +1,70 @@
+version: "1"
+kind: miner
+slug: false-green-vessel
+protocol: generic
+name: "False Green: Ship Position"
+description: "The AIS position, speed, course and draught of a ship, with the age of the report, from the open feed of Finland. Ships outside the northern Baltic Sea get their identity and no guessed position."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /vessel
+    external_path: /vessel
+    method: GET
+    description: "Position, speed, course, heading, draught and destination of one ship, with the time of the report."
+    intents: [VESSEL_TELEMETRY_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: vessel
+            type: string
+            intents: ["*"]
+            description: "The name, the 9-digit MMSI or the 7-digit IMO number of the ship."
+
+semantics:
+  supported_intents:
+    - VESSEL_TELEMETRY_VERIFY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [vessel]
+  properties:
+    vessel:
+      type: string
+      description: "The name, the 9-digit MMSI or the 7-digit IMO number of the ship."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    vessel: { type: string }
+    speed_knots: { type: [number, "null"] }
+    latitude: { type: [number, "null"] }
+    longitude: { type: [number, "null"] }
+    course_deg: { type: [number, "null"] }
+    observed_at: { type: [string, "null"] }
+    status: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  VESSEL_TELEMETRY_VERIFY_GENERAL:
+    endpoint: /vessel
+    input:
+      vessel: { from: vessel }
+    output:
+      vessel: { path: vessel }
+      speed_knots: { path: speed_knots }
+      latitude: { path: latitude }
+      longitude: { path: longitude }
+      course_deg: { path: course_deg }
+      observed_at: { path: observed_at }

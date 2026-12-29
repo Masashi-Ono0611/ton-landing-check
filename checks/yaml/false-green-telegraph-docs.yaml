@@ -1,0 +1,69 @@
+version: "1"
+kind: miner
+slug: false-green-telegraph-docs
+protocol: generic
+name: "False Green: Telegraph Docs"
+description: "Answers questions on the Telegraph protocol from its public documentation as it is now, with the exact lines and the link to the page."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /telegraph
+    external_path: /telegraph
+    method: GET
+    description: "Answer about the Telegraph protocol with quotes from the public documentation."
+    intents: [TELEGRAPH_KNOWLEDGE_GENERAL]
+    params:
+      query:
+        required:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The complete question about the Telegraph protocol, word for word."
+
+semantics:
+  supported_intents:
+    - TELEGRAPH_KNOWLEDGE_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [question]
+  properties:
+    question:
+      type: string
+      description: "The complete question about the Telegraph protocol, word for word."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    brief: { type: [string, "null"] }
+    quotes: { type: [array, "null"] }
+    sources: { type: [array, "null"] }
+    not_answered: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  TELEGRAPH_KNOWLEDGE_GENERAL:
+    endpoint: /telegraph
+    input:
+      question: { from: question }
+    output:
+      status: { path: status }
+      brief: { path: brief }
+      quotes: { path: quotes }
+      sources: { path: sources }
+      not_answered: { path: not_answered }
+      source: { path: source }
+      answer: { path: answer }

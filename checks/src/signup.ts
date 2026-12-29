@@ -1,0 +1,87 @@
+import { InputError, clean, type Answer } from './errors.ts';
+import { list } from './get.ts';
+import { ip as reputation, num } from './ip.ts';
+import { host, look, parent, type Look } from './mail.ts';
+
+/*
+ * The risk that somebody who signs up or logs in is a fraud. It is a guess about a person, so each point has a visible reason,
+ * the weights are fixed, and what could be looked up (the address, the mail domain) is looked up and not guessed.
+ */
+type Sign = { sign: string; words: string; weight: number; checked: boolean };
+const MANY = '(?:[2-9]|\\d{2,}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|many|several|multiple|dozens? of|hundreds of|thousands of)';
+/** Each rule: what it means, how much it adds, and the words for it. */
+const RULES: [string, number, RegExp][] = [
+  ['an automated browser', 0.55, /\bheadless(?:[ -]?(?:chrome|browser|firefox))?(?: (?:fingerprint|browser|ua|user[ -]agent))?\b|\b(?:puppeteer|playwright|selenium|phantomjs|webdriver|automation framework|bot[- ]like|scripted (?:input|form|behaviou?r))\b/i],
+  ['a throwaway mail address', 0.4, /\b(?:disposable|temporary|throwaway|burner|temp)[ -](?:e-?mail|mail|inbox|domain|address)(?: (?:domain|address|provider))?\b/i],
+  ['a hidden origin', 0.25, /\b(?:vpn|proxy|proxies|tor(?: exit)?(?: node)?|anonymi[sz](?:er|ing)|residential proxy)\b/i],
+  ['an address in a data center', 0.25, /\b(?:data ?cent(?:er|re)|hosting provider|cloud (?:ip|host|provider)|vps)\b/i],
+  ['many accounts or attempts from one source', 0.45, new RegExp([
+    // "six accounts from one device", "5 sign-ups in 10 minutes"; "one in London" is no source
+    `\\b${MANY} (?:other |new )?(?:accounts?|sign-?ups?|registrations?|profiles|log-?ins?|cards?|attempts?)\\b[^.;\\n]{0,40}\\b(?:(?:same|this|one|single) (?:\\w+[ -]){0,2}(?:ip|address|device|phone|browser|fingerprint|machine|computer|person|user|source|network|household|card|e-?mail|number|location)|per (?:ip|device|minute|hour|day)|in (?:the )?(?:last |past )?(?:\\d+ )?(?:minutes?|hours?|min|h)|within)\\b`,
+    `\\b(?:shared (?:with|by)|match(?:es|ing)?|linked to|seen (?:on|in|with))\\s+(?:\\w+ )?${MANY} (?:other )?(?:accounts?|sign-?ups?|registrations?|profiles|users|devices)\\b`,
+    '\\bvelocity (?:alert|spike|anomal\\w+)\\b',
+    `\\b(?:device|fingerprint|ip)\\b[^.;\\n]{0,30}\\b(?:shared|seen|used|linked)\\b[^.;\\n]{0,25}\\b${MANY}(?![\\w.])`,
+  ].join('|'), 'i')],
+  ['a stolen or reused identity', 0.6, /\b(?:(?:synthetic|frankenstein) identit(?:y|ies)|(?:deceased|dead) (?:person|people|individual|holder|man|woman|child)|(?:fabricated|fictitious|made-?up|invented|fake) (?:name|person|address|identity|persona)|(?:breached?|leaked|stolen)[- ](?:data|database|records?|details|list)|data breach|account takeover|stolen (?:card|identity|credentials)|credential stuffing|leaked (?:password|credentials)|identity (?:mismatch|does not match)|fake (?:id|document|identity)|blacklisted|previously banned|known fraud(?:ster)?)\b/i],
+  ['trial of card numbers', 0.6, /\b(?:incrementing|sequential|consecutive|enumerat(?:ed|ing)|generated) (?:card|bin|pan)s?\b(?: numbers?)?|\b(?:card testing|carding|bin attack|card enumeration)\b|\b(?:rapid|repeated|(?:[2-9]|\d{2,3}) (?:rapid|failed|quick))\b[^.;\n]{0,20}\b(?:checkout|payment|card)\b[^.;\n]{0,15}\b(?:retries|attempts|tries|declines)\b/i],
+  ['value that cannot be called back', 0.25, /\b(?:gift ?cards?|prepaid (?:\w+ )?(?:card|bin)s?|anonymous (?:\w+ )?(?:card|bin|wallet)s?|privacy coins?|crypto(?:currency)? (?:mixer|tumbler))\b/i],
+  ['places that do not fit together', 0.35, /\b(?:impossible travel|geo(?:location)?[ -]?mismatch|(?:country|location|time ?zone|billing|shipping|language|locale|address)\b[^.;\n]{0,30}\b(?:mismatch(?:es)?|does(?: not|n't) match|differs?(?: from)?|inconsistent))\b|\b(?:third|different|another|other) country\b/i],
+  ['a changed or spoofed device', 0.4, /\b(?:spoofed|emulator|rooted|jailbroken|tampered|anti-?detect(?: browser)?|canvas (?:noise|blocked)|virtual machine|cloned device)\b/i],
+  ['speed that no person has', 0.35, /\b(?:form|fields?|sign-?up|registration|checkout|session)\b[^.;\n]{0,40}\b(?:in|within|under|completed in|took)\s+(?:only |just )?(?:0?\.\d+|[0-4](?:\.\d+)?)\s*(?:s|sec|seconds?)\b|\b(?:password|details|fields|form|data)\b(?:(?!\b(?:not|never|without)\b)[^.;\n]){0,12}\b(?:pasted|auto-?filled by a script)\b|\bno (?:mouse|cursor) (?:movements?|events?|activity)\b/i],
+  ['a number that anybody can rent', 0.25, /\b(?:voip|virtual) (?:phone|number)(?: number)?\b/i],
+  ['failed proofs', 0.35, /\b(?:failed|fails?|declined|rejected)\b[^.;\n]{0,25}\b(?:kyc|captcha|verification|3-?d ?s(?:ecure)?|cvv|avs|otp|payments?|cards?)\b|\b(?:kyc|captcha|verification|cvv|avs|otp)\b[^.;\n]{0,15}\b(?:failed|fails?|mismatch)\b/i],
+  ['a very new account', 0.15, /\b(?:account (?:age|created)|created|opened|registered)\b[^.;\n]{0,20}\b(?:today|minutes? ago|hours? ago|[0-6] days?(?: ago| old)?|<\s*1 day)\b|\bnewly (?:minted|created|registered|opened|made)\b[^.;\n]{0,20}\b(?:accounts?|profiles?|e-?mails?|phones?|numbers?|domains?|address(?:es)?|wallets?|cards?|users?)\b|\bbrand[- ]new account\b/i],
+  ['a large first order or withdrawal', 0.25, /\bfirst (?:order|purchase|transaction|payment|withdrawal|deposit)\b[^.;\n]{0,40}[$€£]\s?(?:[1-9]\d{3,}|\d{1,3}(?:,\d{3})+)|\b(?:immediate|instant) (?:withdrawal|cash-?out)\b/i],
+];
+const CALM: [string, RegExp][] = [
+  ['the identity was verified', /\b(?:kyc|id(?:entity)?|passport|document)\b[^.;\n]{0,20}\b(?:passed|verified|approved|complete[d]?)\b|\bverified (?:id|identity|phone|customer)\b/i],
+  ['a long history without trouble', /\b(?:[2-9]|\d\d)[ -]years?(?:[ -]old)?\b[^.;\n]{0,30}\b(?:account|customer|history|member)\b|\b(?:account|customer|member)\b[^.;\n]{0,25}\b(?:for |since |age:? ?)?(?:[2-9]|\d\d) years\b|\bno (?:prior |previous |past )?(?:chargebacks?|disputes?|fraud)\b/i],
+  ['a known device and place', /\b(?:known|usual|recogni[sz]ed|familiar|same) (?:device|location|browser|ip)(?: (?:as|like) (?:before|always|usual))\b|\b(?:known|usual|recogni[sz]ed|familiar) (?:device|location|browser|ip)\b/i],
+  ['a second proof at log-in', /\b(?:mfa|2fa|passkey|two-factor)\b[^.;\n]{0,15}\b(?:passed|enabled|used|ok|on|completed)\b/i],
+];
+/** "no VPN", "VPN: false", "not a headless browser" are the opposite of a sign. */
+const denied = (text: string, at: number, end: number) => /(?:\b(?:no|not|without|never|isn't|is not|non|neither|nor|zero|0)\b(?: \w+){0,3}[ -]*|\b(?:clean|absent)\s+)$/i.test(text.slice(Math.max(0, at - 32), at).replace(/^.*[.;,\n]/s, '')) || /^["']?\s*(?:detected|used|flag|check)?\s*["']?\s*[:=]\s*["']?(?:no|none|false|0|negative|absent)\b|^\s+(?:not detected|undetected|is not|was not)\b/i.test(text.slice(end, end + 28));
+export function signs(text: string, rules: [string, number, RegExp][] = RULES): Sign[] {
+  const all = rules.flatMap(([sign, weight, re]) => {
+    for (const m of text.matchAll(new RegExp(re.source, 'gi'))) { const end = m.index + m[0].length; if (!denied(text, m.index, end) && !/^\s+(?:protection|prevention|insurance|training|policy)\b/i.test(text.slice(end))) return [{ sign, words: clean(m[0], 90), weight, checked: false, at: m.index, end }]; }
+    return [];
+  });
+  // The same words count once, for the heavier sign.
+  return all.filter((a) => !all.some((b) => b.weight > a.weight && b.at < a.end && a.at < b.end)).map(({ at: _, end: __, ...x }) => x);
+}
+const grade = (n: number) => (n >= 0.8 ? 'critical' as const : n >= 0.55 ? 'high' as const : n >= 0.25 ? 'medium' as const : 'low' as const);
+type Reputation = (q: { ip: string }) => Promise<Answer>;
+export async function signup(q: { subject: string }, throwaway: (domain: string) => Promise<boolean>, rep: Reputation = reputation, ask: Look = look): Promise<Answer> {
+  const text = clean(q.subject, 4000), as_of = new Date().toISOString(); if (!text) throw new InputError('Give "subject": what is known about the account: the address, the mail, the device and what it did.');
+  let found = signs(text); const facts: string[] = [], open: string[] = [], calm = CALM.filter(([, re]) => { const m = re.exec(text); return m && !denied(text, m.index, m.index + m[0].length); }).map(([w]) => w);
+  const ips = [...new Set((text.match(/(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])|(?<![\w:])(?=[0-9a-f:]*::|(?:[0-9a-f]{1,4}:){7})[0-9a-f:]{3,39}(?![\w:])/gi) ?? []).filter((x) => num(x)))].slice(0, 2);
+  // "mail a@b.com" and "mail domain b.com"
+  const mails = [...new Set([...text.matchAll(/[\w.+%-]+@((?:[a-z0-9-]+\.)+[a-z]{2,})|\b(?:(?:e-?)?mail|inbox)(?: address)?(?: domain| provider)?[\s:=("']{1,3}(?:is |from |at |on )?(?![\w.+%-]+@)((?:[a-z0-9-]+\.)+[a-z]{2,})\b/gi)].map((m) => (m[1] ?? m[2])!.toLowerCase()))].slice(0, 2);
+  const masked = /\b\d{1,3}\.\d{1,3}\.(?:\d{1,3}|x+|\*+)\.(?:x+|\*+)/i.exec(text)?.[0];
+  await Promise.all([
+    ...ips.map(async (x) => {
+      const r = await rep({ ip: x }).catch(() => null); if (!r) { open.push(`the lists for ${x} could not be read`); return; }
+      if (r.status === 'not_public') { open.push(`${x} is not a public address, so no list can say anything about it`); return; }
+      const w = { malicious: 0.6, suspicious: 0.4, anonymous: 0.35, 'reported before': 0.15 }[String(r.verdict)] ?? 0;
+      if (w) found.push({ sign: r.tor_exit ? 'an exit of the Tor network' : 'an address on public blocklists', words: `${x} is on ${list(r.listed_on as string[])}`, weight: w, checked: true }); else facts.push(`${x} is on none of ${r.lists_read} blocklists${r.operator ? `, operator ${r.operator}` : ''}`);
+    }),
+    ...mails.map(async (d) => {
+      const name = host(d) || d, bad = await throwaway(name).then((b) => b || throwaway(parent(name))).catch(() => null);
+      if (bad) { found.push({ sign: 'a throwaway mail address', words: `${name} is on the public list of disposable domains`, weight: 0.45, checked: true }); return; }
+      const got = await ask(name, 'MX').catch(() => null), mx = got && [0, 3].includes(got.status) ? got : null; // any other status is a failure of the resolver
+      if (mx && (mx.status === 3 || mx.count === 0 || mx.plain.every((x) => /^0 \.$/.test(x)))) found.push({ sign: 'a mail domain without a mail server', words: name, weight: 0.45, checked: true });
+      else if (bad === false || mx) facts.push(`${name}${bad === false ? ' is no known throwaway domain' : ''}${bad === false && mx ? ' and' : ''}${mx ? ' has a mail server' : ''}`);
+      if (bad === null) open.push('the list of disposable domains could not be read'); if (!mx) open.push(`the mail server of ${name} could not be looked up`);
+    }),
+  ]);
+  // One thing counts once: the looked up fact stays and the claim about it goes. A Tor exit is also the hidden origin.
+  found = found.filter((f) => f.checked || !found.some((o) => o.checked && (o.sign === f.sign || (f.sign === 'a hidden origin' && /Tor/.test(o.sign))))).sort((a, b) => b.weight - a.weight);
+  if (masked) open.push(`${masked} is not a complete address, so we could not look it up`);
+  const base = { subject: clean(text, 300), as_of, source: 'Fixed rules on the given facts; blocklists for addresses, the CC0 list of disposable mail domains and DNS, read now' };
+  if (!found.length && !facts.length && !calm.length) return { ...base, status: 'not_enough', risk_level: 'unknown', risk_score: null, signals: [], summary: 'The risk cannot be graded: no fact about the account was given.', answer: `The risk cannot be graded: we found no fact about an address, a mail, a device or a behavior in the text.${open.length ? ` ${open.map((o) => o[0]!.toUpperCase() + o.slice(1)).join('. ')}.` : ''} Unknown is not low risk. Give the IP address, the mail address or its domain, the device and what the account did.` };
+  const raw = 1 - found.reduce((n, f) => n * (1 - f.weight), 1), score = Math.round(Math.max(0.03, raw - calm.length * 0.1) * 100) / 100, level = grade(score);
+  const advice = { low: 'Let it through and keep watching', medium: 'Ask for one more proof, such as a code to a phone', high: 'Hold it and ask for a proof of identity before anything of value moves', critical: 'Stop it and let a person look at it' }[level];
+  const summary = `Fraud risk ${level}, ${score} of 1${found.length ? `, from ${found.length} sign${found.length === 1 ? '' : 's'}: ${list(found.slice(0, 4).map((f) => f.sign))}` : ', no sign of fraud in the facts'}.`;
+  return { ...base, status: 'graded', risk_level: level, risk_score: score, signals: found.map((f) => `${f.sign} (+${f.weight}, ${f.checked ? 'looked up' : 'as you say'}): ${f.words}`), good_signs: calm, not_checked: open, recommendation: advice, summary,
+    answer: `${summary} ${found.map((f) => `${f.sign[0]!.toUpperCase()}${f.sign.slice(1)}: "${f.words}" (${f.checked ? 'we looked it up' : 'from your text'}, weight ${f.weight})`).join('. ')}${found.length ? '. ' : ''}${facts.length ? `${facts.map((f) => f[0]!.toUpperCase() + f.slice(1)).join('. ')}. ` : ''}${calm.length ? `In its favor: ${list(calm)}. ` : ''}${open.length ? `Not checked: ${list(open)}. ` : ''}Next step: ${advice}. The score adds up fixed weights. It is an estimate and no proof, and nobody should lose an account through it alone.` };
+}
