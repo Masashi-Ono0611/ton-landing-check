@@ -1,0 +1,67 @@
+version: "1"
+kind: miner
+slug: false-green-us-stock
+protocol: generic
+name: "False Green: US Share Price"
+description: "The price of a US share now, from Chainlink feeds on chain, with its age and the state of the exchange. Another class of the same company and an unknown ticker get no price."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /stock
+    external_path: /stock
+    method: GET
+    description: "Price in US dollars of one of 24 well-known US shares, when it was written, if the exchange is open, and how far two chains differ."
+    intents: [STOCK_PRICE_US_EQUITY]
+    params:
+      query:
+        required:
+          - name: ticker
+            type: string
+            intents: ["*"]
+            description: "The ticker or the company, for example AAPL, NVDA, TSLA, MSFT, AMZN or SPY."
+
+semantics:
+  supported_intents:
+    - STOCK_PRICE_US_EQUITY
+  signal_mapping:
+    label_field: price_usd
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [ticker]
+  properties:
+    ticker:
+      type: string
+      description: "The ticker or the company, for example AAPL, NVDA, TSLA, MSFT, AMZN or SPY."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    ticker: { type: [string, "null"] }
+    status: { type: string }
+    price_usd: { type: [number, "null"] }
+    last_price_usd: { type: [number, "null"] }
+    price_at: { type: [string, "null"] }
+    age_seconds: { type: [number, "null"] }
+    basis: { type: string }
+    market: { type: string }
+    spread_percent: { type: [number, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  STOCK_PRICE_US_EQUITY:
+    endpoint: /stock
+    input:
+      ticker: { from: ticker }
+    output:
+      price_usd: { path: price_usd }

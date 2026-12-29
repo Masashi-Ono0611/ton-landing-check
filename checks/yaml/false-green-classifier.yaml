@@ -1,0 +1,80 @@
+version: "1"
+kind: miner
+slug: false-green-classifier
+protocol: generic
+name: "False Green: Text Classification"
+description: "Sorts a text into one of your own categories, with the words that speak for it. Says when two categories are close, or when none fits."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /classify
+    external_path: /classify
+    method: GET
+    description: "The best of the given categories for a text, with the reason, the fit from 0 to 1 and the second choice."
+    intents: [TEXT_CLASSIFICATION_GENERAL]
+    params:
+      query:
+        required:
+          - name: text
+            type: string
+            intents: ["*"]
+            description: "The complete text to classify, word for word."
+        optional:
+          - name: categories
+            type: string
+            intents: ["*"]
+            description: "The allowed categories, separated by commas."
+
+semantics:
+  supported_intents:
+    - TEXT_CLASSIFICATION_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [text]
+  properties:
+    text:
+      type: string
+      description: "The complete text to classify, word for word."
+    categories:
+      type: string
+      description: "The allowed categories, separated by commas."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    category: { type: [string, "null"] }
+    confidence: { type: [number, "null"] }
+    reason: { type: [string, "null"] }
+    second: { type: [string, "null"] }
+    evidence: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  TEXT_CLASSIFICATION_GENERAL:
+    endpoint: /classify
+    input:
+      text: { from: text }
+      categories: { from: categories }
+    output:
+      status: { path: status }
+      category: { path: category }
+      confidence: { path: confidence }
+      reason: { path: reason }
+      second: { path: second }
+      evidence: { path: evidence }
+      source: { path: source }
+      answer: { path: answer }

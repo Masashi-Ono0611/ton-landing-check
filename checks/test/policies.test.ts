@@ -1,0 +1,34 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { amount, carrier, delivery, fare, returns, weight } from '../src/policies.ts';
+const C = JSON.parse(readFileSync(new URL('../yaml/cities.json', import.meta.url), 'utf8')), now = Date.UTC(2026, 11, 30);
+
+describe('/fare', () => {
+  it('takes the longest name of a fare and gives its page', () => {
+    expect(fare({ fare: 'Delta Main Classic, refundable?' }, now)).toMatchObject({ status: 'found', fare: 'Delta Air Lines Main Classic', refundable: false, sources: [expect.stringContaining('delta.com'), expect.any(String)] });
+    expect(fare({ fare: 'JetBlue Main Base' }, now)).toMatchObject({ refundable: false, change_fee: 150 }); expect(fare({ fare: 'JetBlue Main' }, now)).toMatchObject({ change_fee: 0 });
+  });
+  it('gives no fee for a fare or an airline that we did not read', () => {
+    expect(fare({ fare: 'Southwest' }, now)).toMatchObject({ status: 'several_fares', refundable: null }); expect(fare({ fare: 'fare basis QLX7NR' }, now)).toMatchObject({ status: 'not_known', change_fee: null });
+    const r = fare({ fare: 'Ryanair Regular' }, now); expect(r).toMatchObject({ status: 'page_not_read', change_fee: null }); expect(r.answer).not.toContain('By law');
+    expect(amount('EUR 75 per person')).toBe(75); expect(amount('Fee plus fare difference')).toBeNull();
+  });
+});
+describe('/returns', () => {
+  it('takes the window of the goods, and not the one for members', () => {
+    expect(returns({ retailer: 'Best Buy, a TV bought 40 days ago' }, now)).toMatchObject({ return_window_days: 15, returnable: null, status: 'holiday_rule_decides' }); expect(returns({ retailer: 'LEGO set bought 1001 days ago' }, now)).toMatchObject({ returnable: false }); expect(returns({ retailer: 'Apple Gift Cards bought 2 days ago' }, now)).toMatchObject({ status: 'maybe_excluded', returnable: null }); expect(returns({ retailer: 'Costco TV, 80 days ago' }, now)).toMatchObject({ return_window_days: 90, returnable: true });
+    expect(returns({ retailer: 'Can I return an Apple Watch to Target after 20 days?' }, now)).toMatchObject({ retailer: 'Target (US)', return_window_days: 14, returnable: null }); expect(returns({ retailer: 'IKEA UK' }, now)).toMatchObject({ retailer: 'IKEA (GB)' });
+  });
+  it('gives no number for a shop that we did not read', () => expect(returns({ retailer: 'Amazon' }, now)).toMatchObject({ verified: false, return_window_days: null }));
+});
+describe('/carrier and /delivery', () => {
+  it('checks the country, the weight and the goods', () => {
+    const at = (c: string, a: string) => carrier({ carrier: c, area: a }, C, now); expect(at('USPS', 'Anchorage, AK 99501')).toMatchObject({ serviceable: true }); expect(at('Evri', 'Paris, France')).toMatchObject({ serviceable: false });
+    expect(at('Canada Post', 'M5V 3L9, 35 kg')).toMatchObject({ serviceable: false }); expect(at('USPS', 'lithium battery to Denver, Colorado')).toMatchObject({ serviceable: null }); expect(at('UPS', '90210')).toMatchObject({ status: 'page_not_read', serviceable: null });
+    expect(weight('a 10 lb box')).toBeCloseTo(4.536, 3); expect(at('USPS Ground Advantage 70.05 lb', '10001')).toMatchObject({ serviceable: false }); expect(at('AcmeXYZ', '10001')).toMatchObject({ status: 'carrier_not_known', serviceable: null }); expect(at('USPS Priority Mail', 'France to United States')).toMatchObject({ serviceable: false }); expect(at('any carrier', '10001')).toMatchObject({ serviceable: true });
+  });
+  it('gives the published days, and never the slot of one order', () => {
+    const at = (c: string, r: string) => delivery({ carrier: c, route: r }, C, now); expect(at('USPS Priority Mail', 'New York to Los Angeles')).toMatchObject({ transit_days_min: 2, transit_days_max: 3, is_estimate: true });
+    expect(at('USPS Priority Mail', '10001 to Unknownville')).toMatchObject({ status: 'place_not_found', transit_days_max: null }); expect(at('Japan Post EMS', 'Tokyo to New York')).toMatchObject({ transit_days_max: 4 }); expect(at('FedEx Ground', 'Dallas to Miami')).toMatchObject({ transit_days_max: null }); expect(at('any', 'delivery window for order #48213')).toMatchObject({ status: 'private_order', transit_days_max: null });
+  });
+});

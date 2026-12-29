@@ -127,5 +127,5 @@ it('reports what differs from the claim', () => {
 
 it('allows a second payment only when the first one is known to have failed', () => {
   expect(['landed', 'succeeded', 'returned', 'failed', 'pending', 'undetermined', 'mismatch', 'partly_landed', 'no_transfer'].map((v) => payAgain(v).pay_again))
-    .toEqual(['no', 'no', 'yes', 'yes', 'wait', 'ask_a_person', 'ask_a_person', 'ask_a_person', 'ask_a_person']);
+    .toEqual(['no', 'ask_a_person', 'yes', 'yes', 'wait', 'ask_a_person', 'ask_a_person', 'ask_a_person', 'ask_a_person']);
 });

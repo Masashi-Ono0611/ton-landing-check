@@ -1,0 +1,71 @@
+version: "1"
+kind: miner
+slug: false-green-embedding
+protocol: generic
+name: "False Green: Text Embedding"
+description: "Turns texts into vectors of 1024 numbers with the open model BAAI/bge-m3, scaled to length 1, so that anybody can repeat them."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /embed
+    external_path: /embed
+    method: GET
+    description: "Vector of a text, or one vector for each text of a list, with the model, the number of dimensions and the cosine between them."
+    intents: [EMBEDDING_GENERATION_GENERAL]
+    params:
+      query:
+        required:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The text to embed, or the request with the text in quotation marks. A JSON list gives one vector for each text."
+
+semantics:
+  supported_intents:
+    - EMBEDDING_GENERATION_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [question]
+  properties:
+    question:
+      type: string
+      description: "The text to embed, or the request with the text in quotation marks. A JSON list gives one vector for each text."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    model: { type: [string, "null"] }
+    dimensions: { type: [number, "null"] }
+    normalized: { type: [boolean, "null"] }
+    embedding: { type: [array, "null"] }
+    embeddings: { type: [array, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  EMBEDDING_GENERATION_GENERAL:
+    endpoint: /embed
+    input:
+      question: { from: question }
+    output:
+      status: { path: status }
+      model: { path: model }
+      dimensions: { path: dimensions }
+      normalized: { path: normalized }
+      embedding: { path: embedding }
+      embeddings: { path: embeddings }
+      source: { path: source }
+      answer: { path: answer }

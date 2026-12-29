@@ -1,0 +1,71 @@
+version: "1"
+kind: miner
+slug: false-green-alt-text
+protocol: generic
+name: "False Green: Image Alt Text"
+description: "Describes a public image for people who cannot see it: alt text, a longer caption, the subjects and the text in the image. It looks at the file and never guesses from its name."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /caption
+    external_path: /caption
+    method: GET
+    description: "Alt text and caption of an image, with its subjects and the text that can be read in it."
+    intents: [IMAGE_CAPTIONING_GENERAL]
+    params:
+      query:
+        required:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The question with the public link to the image file (JPEG, PNG or WebP)."
+
+semantics:
+  supported_intents:
+    - IMAGE_CAPTIONING_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [question]
+  properties:
+    question:
+      type: string
+      description: "The question with the public link to the image file (JPEG, PNG or WebP)."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    alt_text: { type: [string, "null"] }
+    caption: { type: [string, "null"] }
+    subjects: { type: [array, "null"] }
+    text_in_image: { type: [string, "null"] }
+    size: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  IMAGE_CAPTIONING_GENERAL:
+    endpoint: /caption
+    input:
+      question: { from: question }
+    output:
+      status: { path: status }
+      alt_text: { path: alt_text }
+      caption: { path: caption }
+      subjects: { path: subjects }
+      text_in_image: { path: text_in_image }
+      size: { path: size }
+      source: { path: source }
+      answer: { path: answer }

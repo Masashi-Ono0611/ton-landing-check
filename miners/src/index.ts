@@ -48,7 +48,7 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
     const a = await dns({ name: q.get('name') ?? '', type: q.get('record_type') ?? q.get('type') ?? '' });
     return { ...a, has_record: a.exists === null ? null : a.network === 'dns' ? (a.records as unknown[]).length > 0 : a.exists };
   },
-  '/authentic': async (q) => { const product = q.get('product')?.trim() ?? '', code = q.get('code')?.trim() || codeIn(product); const a = !code && product ? unproven(product) : await authentic({ code, brand: [q.get('brand'), product].filter(Boolean).join(' ') }); return { ...a, ...inWords(a.verdict, a.authentic, 'Likely counterfeit'), evidence: a.answer }; },
+  '/authentic': async (q) => { const product = q.get('product')?.trim() ?? '', code = q.get('code')?.trim() || codeIn(product); const a = !code && product ? unproven(product) : await authentic({ code, brand: [q.get('brand'), product].filter(Boolean).join(' ') }); return { ...a, ...inWords(a.verdict, a.authentic, 'Likely counterfeit'), ...(a.verdict === 'invalid_number' ? { verdict: 'Invalid number, item not proven' } : {}), evidence: a.answer }; },
   '/tx': (q) => lookupTx({ tx_hash: q.get('tx_hash') ?? '', chain: q.get('chain'), account: q.get('account') ?? '' }),
   '/crossing': (q) => crossing({ reference: q.get('reference') ?? '', chains: q.get('chains') ?? '' }),
   '/route': (q) => route({ from: q.get('from') ?? '', to: q.get('to') ?? '', amount: q.get('amount') ?? '', chain: q.get('chain') }),

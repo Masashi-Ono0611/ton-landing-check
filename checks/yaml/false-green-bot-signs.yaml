@@ -1,0 +1,66 @@
+version: "1"
+kind: miner
+slug: false-green-bot-signs
+protocol: generic
+name: "False Green: Bot Signs"
+description: "Measures if an account looks automated from its public posts on Bluesky or Hacker News: posts per day, equal pauses, hours of sleep and repeated texts. It shows each number, and never judges an account that it could not read."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /bot
+    external_path: /bot
+    method: GET
+    description: "Signs of automation in the public posts of one account, with the measured numbers and a score."
+    intents: [SOCIAL_BOT_DETECTION_GENERAL]
+    params:
+      query:
+        required:
+          - name: account
+            type: string
+            intents: ["*"]
+            description: "The account and its platform, for example nytimes.com on Bluesky, or dang on Hacker News."
+
+semantics:
+  supported_intents:
+    - SOCIAL_BOT_DETECTION_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [account]
+  properties:
+    account:
+      type: string
+      description: "The account and its platform, for example nytimes.com on Bluesky, or dang on Hacker News."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    account: { type: string }
+    verdict: { type: string }
+    bot_score: { type: [number, "null"] }
+    signals: { type: array }
+    status: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  SOCIAL_BOT_DETECTION_GENERAL:
+    endpoint: /bot
+    input:
+      account: { from: account }
+    output:
+      account: { path: account }
+      verdict: { path: verdict }
+      bot_score: { path: bot_score }
+      signals: { path: signals }

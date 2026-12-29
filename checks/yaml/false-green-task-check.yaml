@@ -1,0 +1,77 @@
+version: "1"
+kind: miner
+slug: false-green-task-check
+protocol: generic
+name: "False Green: Task Result Check"
+description: "Compares a report of finished work with what was asked, part by part. \"Done\" counts only half until the report shows it."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /fulfilled
+    external_path: /fulfilled
+    method: GET
+    description: "How well a result fulfils its task: verdict, score from 0 to 1, and the state of each part that was asked for."
+    intents: [TASK_EXECUTION_QUALITY_GENERAL]
+    params:
+      query:
+        required:
+          - name: task
+            type: string
+            intents: ["*"]
+            description: "The task as it was given, complete, with all limits and numbers."
+          - name: result
+            type: string
+            intents: ["*"]
+            description: "The result or the report of the work, complete, word for word."
+
+semantics:
+  supported_intents:
+    - TASK_EXECUTION_QUALITY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [task, result]
+  properties:
+    task:
+      type: string
+      description: "The task as it was given, complete, with all limits and numbers."
+    result:
+      type: string
+      description: "The result or the report of the work, complete, word for word."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    verdict: { type: [string, "null"] }
+    reason: { type: [string, "null"] }
+    score: { type: [number, "null"] }
+    parts: { type: [array, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  TASK_EXECUTION_QUALITY_GENERAL:
+    endpoint: /fulfilled
+    input:
+      task: { from: task }
+      result: { from: result }
+    output:
+      status: { path: status }
+      verdict: { path: verdict }
+      reason: { path: reason }
+      score: { path: score }
+      parts: { path: parts }
+      source: { path: source }
+      answer: { path: answer }

@@ -1,0 +1,66 @@
+version: "1"
+kind: miner
+slug: false-green-credit-numbers
+protocol: generic
+name: "False Green: Credit Numbers"
+description: "Checks numbers about US consumer credit: is a score possible on its scale, is the debt to income ratio calculated right, and which limits and adverse action rules exist. It never claims to have seen a credit file."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /credit
+    external_path: /credit
+    method: GET
+    description: "A check of a credit score range, a debt to income ratio or the use of cards, and the rules for adverse factors."
+    intents: [CREDIT_SCORE_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "A score with its model, monthly debt and gross income, or a question about factors and limits."
+
+semantics:
+  supported_intents:
+    - CREDIT_SCORE_VERIFY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [question]
+  properties:
+    question:
+      type: string
+      description: "A score with its model, monthly debt and gross income, or a question about factors and limits."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    valid: { type: [boolean, "null"] }
+    debt_to_income_percent: { type: [number, "null"] }
+    factors: { type: array }
+    range: { type: array }
+    status: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  CREDIT_SCORE_VERIFY_GENERAL:
+    endpoint: /credit
+    input:
+      question: { from: question }
+    output:
+      valid: { path: valid }
+      debt_to_income_percent: { path: debt_to_income_percent }
+      factors: { path: factors }
+      status: { path: status }

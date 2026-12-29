@@ -1,0 +1,77 @@
+version: "1"
+kind: miner
+slug: false-green-sensor
+protocol: generic
+name: "False Green: Sensor Reading"
+description: "Reads public gauges (USGS, NOAA tide stations and buoys) and says how old the reading is. For a private device it checks the given numbers: range, age and HMAC. It never says that a device is live without proof."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /sensor
+    external_path: /sensor
+    method: GET
+    description: "The last reading of a public station with its age, or a check of the reading, range, interval and HMAC that you send."
+    intents: [SENSOR_TELEMETRY_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: sensor
+            type: string
+            intents: ["*"]
+            description: "A public station, for example USGS 01646500, buoy 46042 or NOAA 8518750, or what is known about a private device."
+          - name: metric
+            type: string
+            intents: ["*"]
+            description: "The quantity, for example water temperature, wave height or flow."
+
+semantics:
+  supported_intents:
+    - SENSOR_TELEMETRY_VERIFY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [sensor, metric]
+  properties:
+    sensor:
+      type: string
+      description: "A public station, for example USGS 01646500, buoy 46042 or NOAA 8518750, or what is known about a private device."
+    metric:
+      type: string
+      description: "The quantity, for example water temperature, wave height or flow."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    sensor: { type: string }
+    metric: { type: [string, "null"] }
+    value: { type: [number, "null"] }
+    unit: { type: [string, "null"] }
+    observed_at: { type: [string, "null"] }
+    live: { type: [boolean, "null"] }
+    status: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  SENSOR_TELEMETRY_VERIFY_GENERAL:
+    endpoint: /sensor
+    input:
+      sensor: { from: sensor }
+      metric: { from: metric }
+    output:
+      sensor: { path: sensor }
+      metric: { path: metric }
+      value: { path: value }
+      unit: { path: unit }
+      observed_at: { path: observed_at }

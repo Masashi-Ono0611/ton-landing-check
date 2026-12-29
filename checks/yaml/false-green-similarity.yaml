@@ -1,0 +1,79 @@
+version: "1"
+kind: miner
+slug: false-green-similarity
+protocol: generic
+name: "False Green: Semantic Similarity"
+description: "Measures how close two texts are, and warns when close words have the opposite meaning or another number."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /similar
+    external_path: /similar
+    method: GET
+    description: "How near two texts are in meaning, from 0 to 1, with the cosine of a public model, the relation, and the places where they differ."
+    intents: [SEMANTIC_SIMILARITY_GENERAL]
+    params:
+      query:
+        required:
+          - name: text1
+            type: string
+            intents: ["*"]
+            description: "The first text, complete, word for word."
+          - name: text2
+            type: string
+            intents: ["*"]
+            description: "The second text, complete, word for word."
+
+semantics:
+  supported_intents:
+    - SEMANTIC_SIMILARITY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [text1, text2]
+  properties:
+    text1:
+      type: string
+      description: "The first text, complete, word for word."
+    text2:
+      type: string
+      description: "The second text, complete, word for word."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    similarity: { type: [number, "null"] }
+    distance: { type: [number, "null"] }
+    cosine: { type: [number, "null"] }
+    relation: { type: [string, "null"] }
+    differences: { type: [array, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  SEMANTIC_SIMILARITY_GENERAL:
+    endpoint: /similar
+    input:
+      text1: { from: text1 }
+      text2: { from: text2 }
+    output:
+      status: { path: status }
+      similarity: { path: similarity }
+      distance: { path: distance }
+      cosine: { path: cosine }
+      relation: { path: relation }
+      differences: { path: differences }
+      source: { path: source }
+      answer: { path: answer }

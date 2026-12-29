@@ -4,7 +4,7 @@ import { conflicts, describesTx, succeeded } from '../src/verify';
 import { describe, expect, it, vi } from 'vitest';
 import { findChain, findTonAddress, resolveChain } from '../src/chains';
 import { units } from '../src/num';
-import { blockIn, rangeIn, gas, nextBaseFee, readGasPrice, sqrtToPrice, valueMany, valuePool } from '../src/services';
+import { blockIn, rangeIn, gas, gasUnits, nextBaseFee, readGasPrice, sqrtToPrice, valueMany, valuePool } from '../src/services';
 import { isStable, tokenBySymbol } from '../src/tokens';
 
 const TON = 'EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs';
@@ -153,6 +153,10 @@ it('refuses an amount whose unit names another token', () => {
   expect(conflicts('ethereum', 'USDC', '')).toBe(false);
 });
 
+it('reads the amount of gas in a question', async () => {
+  for (const [t, n] of [['cost for an Aave v3 supply transaction (190,000 gas)?', 190000n], ['gas limit 250000', 250000n], ['a 150k gas swap', 150000n], ['gas price now', null], ['block 20000000', null], ['gas price of block 20000000', null], ['5000 gas', null], ['gas: 21000 gwei', null], ['gas is 25000 wei', null], ['-21000 gas', null], ['gas limit 190k', 190000n], ['190,000 gas', 190000n]] as const) expect(gasUnits(t), t).toBe(n);
+  await expect(gas({ chain: 'ethereum', block: 'What did 190000 gas cost yesterday?' })).rejects.toThrow();
+});
 it('refuses a malformed block instead of using the latest one', async () => {
   for (const block of ['#', '20#23', '1,2', 'abc']) await expect(gas({ chain: 'ethereum', block })).rejects.toThrow(/not a block number/);
 });

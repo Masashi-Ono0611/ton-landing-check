@@ -1,0 +1,71 @@
+version: "1"
+kind: miner
+slug: false-green-fraud
+protocol: generic
+name: "False Green: Fraud Signs"
+description: "Finds the signs of fraud in a message or a payment, quotes the words for each, and adds up fixed weights. A name or a number alone gets no score."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /fraud
+    external_path: /fraud
+    method: GET
+    description: "Fraud check of a message, payment or offer: verdict, score from 0 to 1, and the signs with the words that show them."
+    intents: [FRAUD_DETECTION_GENERAL]
+    params:
+      query:
+        required:
+          - name: subject
+            type: string
+            intents: ["*"]
+            description: "The complete message or the description of the payment, entity or action, word for word, with all facts from the question."
+
+semantics:
+  supported_intents:
+    - FRAUD_DETECTION_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [subject]
+  properties:
+    subject:
+      type: string
+      description: "The complete message or the description of the payment, entity or action, word for word, with all facts from the question."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    subject: { type: [string, "null"] }
+    verdict: { type: [string, "null"] }
+    risk_score: { type: [number, "null"] }
+    signals: { type: [array, "null"] }
+    summary: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  FRAUD_DETECTION_GENERAL:
+    endpoint: /fraud
+    input:
+      subject: { from: subject }
+    output:
+      status: { path: status }
+      subject: { path: subject }
+      verdict: { path: verdict }
+      risk_score: { path: risk_score }
+      signals: { path: signals }
+      summary: { path: summary }
+      source: { path: source }
+      answer: { path: answer }

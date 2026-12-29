@@ -1,0 +1,68 @@
+version: "1"
+kind: miner
+slug: false-green-headlines
+protocol: generic
+name: "False Green: Headlines"
+description: "Headlines of the last days for a topic or a region, each with its date, its newspaper and its link. They come from the list of current events that people keep on Wikipedia, and not from the new posts of one website."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /headlines
+    external_path: /headlines
+    method: GET
+    description: "A list of dated headlines for a topic or region, each with the paper and the link."
+    intents: [NEWS_HEADLINES_GENERAL]
+    params:
+      query:
+        required:
+          - name: topic
+            type: string
+            intents: ["*"]
+            description: "A topic or a region, for example tech, Japan or world."
+
+semantics:
+  supported_intents:
+    - NEWS_HEADLINES_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [topic]
+  properties:
+    topic:
+      type: string
+      description: "A topic or a region, for example tech, Japan or world."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    topic: { type: string }
+    headlines: { type: array }
+    urls: { type: array }
+    window: { type: string }
+    top_headline: { type: [string, "null"] }
+    status: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  NEWS_HEADLINES_GENERAL:
+    endpoint: /headlines
+    input:
+      topic: { from: topic }
+    output:
+      topic: { path: topic }
+      headlines: { path: headlines }
+      urls: { path: urls }
+      window: { path: window }
+      top_headline: { path: top_headline }

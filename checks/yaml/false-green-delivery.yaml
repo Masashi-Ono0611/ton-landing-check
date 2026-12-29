@@ -1,0 +1,77 @@
+version: "1"
+kind: miner
+slug: false-green-delivery
+protocol: generic
+name: "False Green: Delivery Window"
+description: "The published transit days of a parcel service, with the page and the day, and if they are an estimate or a guarantee. The time slot of one order is private, and it never makes one up."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /delivery
+    external_path: /delivery
+    method: GET
+    description: "The lowest and highest transit days of a carrier service for a route, and if it is an estimate."
+    intents: [DELIVERY_WINDOW_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: carrier
+            type: string
+            intents: ["*"]
+            description: "The carrier and the service, for example USPS Priority Mail."
+          - name: route
+            type: string
+            intents: ["*"]
+            description: "The origin and the destination, for example New York to Los Angeles."
+
+semantics:
+  supported_intents:
+    - DELIVERY_WINDOW_VERIFY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [carrier, route]
+  properties:
+    carrier:
+      type: string
+      description: "The carrier and the service, for example USPS Priority Mail."
+    route:
+      type: string
+      description: "The origin and the destination, for example New York to Los Angeles."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    carrier: { type: string }
+    transit_days_max: { type: [number, "null"] }
+    transit_days_min: { type: [number, "null"] }
+    route: { type: string }
+    is_estimate: { type: [boolean, "null"] }
+    sources: { type: array }
+    status: { type: string }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  DELIVERY_WINDOW_VERIFY_GENERAL:
+    endpoint: /delivery
+    input:
+      carrier: { from: carrier }
+      route: { from: route }
+    output:
+      carrier: { path: carrier }
+      transit_days_max: { path: transit_days_max }
+      transit_days_min: { path: transit_days_min }
+      route: { path: route }
+      is_estimate: { path: is_estimate }

@@ -27,6 +27,13 @@ export async function grabJson<T>(url: string, init: RequestInit = {}, seconds =
   if (value === null || typeof value !== 'object' || Array.isArray(value) !== many) throw new UpstreamError(`${new URL(url).host}: not JSON`);
   return value as T;
 }
+/** Wikidata and Wikipedia. When they are busy, they answer with HTTP 200 and an "error". That is not the same as "nothing found". */
+export async function grabWiki<T>(url: string, seconds = 8, pause = 900): Promise<T | null> {
+  for (let turn = 0; ; turn++) {
+    const r = await grabJson<T & { error?: unknown }>(url, {}, seconds); if (!r?.error) return r;
+    if (turn) throw new UpstreamError(`${new URL(url).host}: an error in place of an answer`); await new Promise((go) => setTimeout(go, pause));
+  }
+}
 /** Stops waiting at a time on the clock. The caller must answer before the network gives up on it. */
 export async function until<T>(end: number, what: string, work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;

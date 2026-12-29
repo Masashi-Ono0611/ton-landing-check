@@ -42,6 +42,49 @@ It comes from our [TON miners](../miners/README.md). There, a red light ("aborte
 | `/grammar` | `GRAMMAR_SPELL_CHECK_GENERAL` | "Here is the corrected text" | Did the model change only the errors? Code makes the changes, so nothing else can move. |
 | `/extract` | `CONTENT_EXTRACTION_GENERAL` | "Total: $18" | Does this value stand in the text, and next to this label? Or is it the subtotal, or invented? |
 | `/review` | `CODE_REVIEW_GENERAL` | "Looks good to me" | Which line is meant? A finding without a real line is left out, and then the verdict is not "no problem". |
+| `/moderate` | `CONTENT_MODERATION_GENERAL` | "Harmful words found" | Does the author say it, or report it? A victim who quotes an insult is not flagged. |
+| `/sentiment` | `SENTIMENT_ANALYSIS_GENERAL` | "Positive" | Positive about what? The other side is named, and so is irony. |
+| `/classify` | `TEXT_CLASSIFICATION_GENERAL` | "Category: billing" | Is it one of your categories, and was it a close call? |
+| `/entities` | `ENTITY_EXTRACTION_GENERAL` | "Location: York" | Where exactly does it stand? York inside New York is not a second place. |
+| `/keywords` | `KEYWORD_EXTRACTION_GENERAL` | "Main topics" | Does each keyword really stand in the text, and how often? |
+| `/translate` | `LANGUAGE_TRANSLATION_GENERAL` | "Here is the translation" | Is every number, link and placeholder still there? If one is lost, it tries again, then warns. |
+| `/rate` | `LLM_OUTPUT_EVALUATION_GENERAL` | "A confident answer" | Is it right? Each error quotes the output, and a published rule counts the score. |
+| `/fulfilled` | `TASK_EXECUTION_QUALITY_GENERAL` | "Done!" | Which part does the report show, and which does it only claim? |
+| `/similar` | `SEMANTIC_SIMILARITY_GENERAL` | "86% similar" | "Approved" and "not approved" are close in words. Is the meaning the opposite? |
+| `/obligations` | `CONTRACT_OBLIGATION_AUDIT_GENERAL` | "The contract is in order" | Which date has passed without a word on delivery? Which duty has no deadline at all? |
+| `/ticket` | `CUSTOMER_TICKET_RESOLUTION_GENERAL` | "Ticket closed" | Who says that it is solved: the agent, or the customer? |
+| `/fraud` | `FRAUD_DETECTION_GENERAL` | "Low risk" | Which signs stand in the text? A bare number gets no score. |
+| `/ai-text` | `AI_TEXT_DETECTION_GENERAL` | "99% AI" | Nobody can prove it from the text. The estimate stays between 0.1 and 0.9 and shows cues for both sides. |
+| `/overlap` | `PLAGIARISM_DETECTION_GENERAL` | "Original" | Compared with what? Code finds each equal passage and looks for quotation marks. |
+| `/regression` | `REGRESSION_VERIFY_GENERAL` | "Nothing broke" | Did the check run again, and was it green before? |
+| `/factcheck` | `FACT_CHECK_GENERAL` | "True", from the memory of a model | Which sentence of which page decides it? |
+| `/answer` | `QUESTION_ANSWERING_GENERAL` | A fluent answer | Where does it stand, in the given text or on a page? |
+| `/summary` | `TEXT_SUMMARIZATION_GENERAL` | A smooth summary | Is each number and name in the text? What was left out? |
+| `/usage` | `CLOUD_RESOURCE_USAGE_GENERAL` | "Mean CPU 24%" | What is the peak against the limit? |
+| `/telegraph` | `TELEGRAPH_KNOWLEDGE_GENERAL` | An answer about the protocol | Does the documentation say it today? |
+| `/profile` | `B2B_IDENTITY_ENRICHMENT_GENERAL` | A full company record | From which year is the number, and which fields have no open data? |
+| `/wash` | `WASH_TRADING_DETECTION_GENERAL` | High volume | How much of it only goes back and forth? |
+| `/signup` | `FRAUD_RISK_GENERAL` | A new account | What speaks against it, and what did we look up? |
+| `/stock` | `STOCK_PRICE_US_EQUITY` | A US share | What is it worth now, and how old is that price? |
+| `/geo` | `IP_GEOLOCATION_GENERAL` | An IP address | Where is it, and how much does that place mean? |
+| `/event` | `EVENT_OUTCOME_RESOLUTION_GENERAL` | "YES" without a record | Which record settles it, and can anybody read the same one? |
+| `/game` | `GAME_RESULT_GENERAL` | A score from one page | Do the pages of both teams give the same score? |
+| `/headlines` | `NEWS_HEADLINES_GENERAL` | A list of new posts | Which paper reported it, and on which day? |
+| `/news` | `NEWS_SEARCH_GENERAL` | Ten links | Do the names of the question stand in the report? |
+| `/bot` | `SOCIAL_BOT_DETECTION_GENERAL` | "Surely a bot" | What do the times and texts of its posts show? |
+| `/credit` | `CREDIT_SCORE_VERIFY_GENERAL` | A score and a ratio | Is the score possible, and is the ratio calculated right? |
+| `/fare` | `FARE_RULE_VERIFY_GENERAL` | "Your ticket is flexible" | What does the page of the airline say today? |
+| `/returns` | `RETURN_POLICY_VERIFY_GENERAL` | "30 days, as always" | Which window counts for these goods, and from which day? |
+| `/carrier` | `CARRIER_SERVICEABILITY_GENERAL` | "We ship everywhere" | Do the country, the weight and the goods fit? |
+| `/delivery` | `DELIVERY_WINDOW_VERIFY_GENERAL` | "Arrives in 2 days" | Is it an estimate or a guarantee, and which days count? |
+| `/shipment` | `SHIPMENT_DELAY_RISK_GENERAL` | "92% on time" | Where does the number start, and what does each factor add? |
+| `/vessel` | `VESSEL_TELEMETRY_VERIFY_GENERAL` | A dot on a map | How old is the report, and does it fit the status that the crew typed? |
+| `/sensor` | `SENSOR_TELEMETRY_VERIFY_GENERAL` | A sensor that answers | When was the value measured, is it in range, and is the message signed? |
+| `/satellite` | `SATELLITE_IMAGERY_ANALYSIS_GENERAL` | A place | What do the newest clear pixels show, and what changed? |
+| `/speech` | `SPEECH_TO_TEXT_GENERAL` | A sound file | What is said, when, and what is hard to hear? |
+| `/caption` | `IMAGE_CAPTIONING_GENERAL` | A picture | What does it show to a person who cannot see it? |
+| `/embed` | `EMBEDDING_GENERATION_GENERAL` | A text | Which vector does an open model give for it? |
+| `/media` | `MEDIA_FORENSIC_VERIFY_GENERAL` | A real looking picture | What does the file say about itself, and what can it not say? |
 
 ## Try it
 
@@ -101,6 +144,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 - **A valid VAT number can belong to somebody else.** A false invoice can carry the real number of a real company. `/vendor` compares the names. Germany does not show the name, so there we say "valid, owner not confirmed".
 - **Term SOFR is not SOFR**, and LIBOR has ended. `/rates` does not give a similar rate in place of the one that was asked for.
 - **"DD" is also called Germany.** Our country list first took the old code of East Germany, and every German company was "not found". A test of 16 real companies showed it before release.
+- **The answer to a text is kept for up to 24 hours** (3 hours when it reads a page), under a hash of the question, so that the same question does not use up the free allowance. An answer can quote your text, for example a corrected sentence. A timer empties the whole store at most about a day after the first entry. So do not send secrets.
 - **We do not repeat a card number**, and we do not write it to our own error log.
 
 ## Limits
@@ -147,7 +191,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 | [AirNow](https://www.airnow.gov/), US EPA and partner agencies. Preliminary data | Air quality in North America |
 | [Sensor.Community](https://sensor.community/), ODbL | Air quality in other places |
 | [FAA National Airspace System status](https://nasstatus.faa.gov/) | Airport delays |
-| [Wikidata](https://www.wikidata.org/), CC0 | Well-known names of companies |
+| [Wikidata](https://www.wikidata.org/), CC0 | Well-known names of companies, and the record for `/profile` |
 | [GLEIF](https://www.gleif.org/), CC0 | Company records |
 | [VIES](https://ec.europa.eu/taxation_customs/vies/), European Commission | VAT numbers |
 | [Crossref](https://www.crossref.org/), with the Retraction Watch data | Papers and retractions |
@@ -156,13 +200,27 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 | [California ISO](https://oasis.caiso.com/), [New York ISO](https://www.nyiso.com/), and SMARD.de of the Bundesnetzagentur, directly or through [Energy-Charts](https://www.energy-charts.info/), CC BY 4.0 | Power prices |
 | [Elexon](https://www.elexon.co.uk/bsc/data/balancing-mechanism-reporting-agent/copyright-licence-bmrs-data/): contains BMRS data © Elexon Limited copyright and database right 2026 | Power prices of Great Britain |
 | [New York Fed](https://www.newyorkfed.org/markets/reference-rates), [ECB](https://data.ecb.europa.eu/), [Bank of England](https://www.bankofengland.co.uk/boeapps/database/) (Open Government Licence v3.0), [Federal Reserve H.15](https://www.federalreserve.gov/releases/h15/) | Interest rates |
-| [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/) (`gpt-oss-20b`, else `llama-4-scout`) | Reads the text for `/grammar`, `/extract` and `/review`. Code then looks up each quote. On the free allowance of the day; when it is used up, the answer is "not checked" |
+| [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/) (`gpt-oss-20b` and `gpt-oss-120b`, else `llama-4-scout`; `bge-m3` for `/similar`) | Reads the text for `/grammar`, `/extract`, `/review` and the checks of texts after them, except `/regression` on a repository, `/profile`, `/wash` and `/media`. Code then looks up each quote. On the free allowance of the day; when it is used up, the answer is "not checked" |
 | Public status pages of each company, [Google Cloud](https://status.cloud.google.com/summary) and [AWS Health](https://health.aws.amazon.com/health/status). Targets from the SLA page of each company | Outages and SLA targets |
 | [BIN list of venelinkochev](https://github.com/venelinkochev/bin-list-data) (CC BY 4.0; we use 5 of its 10 columns) | Bank, country and type of a card BIN |
-| [GitHub API](https://docs.github.com/en/rest) | Results of CI |
+| [GitHub API](https://docs.github.com/en/rest) | Results of CI for `/patch` and `/regression` |
+| Transfer events from public nodes | `/wash` |
+| [Earth Search](https://earth-search.aws.element84.com/v1) and the open [Sentinel-2 archive](https://registry.opendata.aws/sentinel-2-l2a-cogs/) on AWS; contains modified Copernicus Sentinel data | `/satellite` |
+| [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains), CC0 | Throwaway mail domains for `/signup` |
+| Cloudflare Workers AI: `whisper-large-v3-turbo`, `llama-4-scout`, `bge-m3` | `/speech`, `/caption`, `/embed` |
+| [Wikipedia](https://en.wikipedia.org/w/api.php) (CC BY-SA 4.0) | Pages for `/factcheck` and `/answer`, quoted with their link |
+| [Telegraph documentation](https://anjoman.ai/docs) | Pages for `/telegraph`, quoted with their link |
 | Cloudflare and Google public DNS | Mail records |
+| [IP Geolocation by DB-IP](https://db-ip.com), CC BY 4.0. Not in git: run `node scripts/geo.ts` with the two free files before a deploy | Places and networks of IP addresses |
+| [Current events on Wikipedia](https://en.wikipedia.org/wiki/Portal:Current_events) (CC BY-SA 4.0), and the [GDELT Project](https://www.gdeltproject.org/) | News |
+| Published on-time figures: [Sea-Intelligence](https://www.sea-intelligence.com/press-room/432-global-schedule-reliability-improves-marginally-in-nov-2026) (container ships, November 2026), [ShipMatrix, in FreightWaves](https://www.freightwaves.com/?p=569371) (US parcels, December 2025), [AirportPace](https://airportpace.com/reports/october-2026-flights/) (US flights, October 2026) | The start of the delay risk. Only the figures, each with its link |
+| Season pages of teams, and pages of finals, on Wikipedia (CC BY-SA 4.0) | Results of games |
+| Public API of [Bluesky](https://docs.bsky.app/), and of [Hacker News](https://github.com/HackerNews/API) with its [search](https://hn.algolia.com/api) | Posts of one account |
+| Official pages of 14 airlines, 15 parcel services and 20 shops, read on 2026-12-30 (`src/policies.json`, each row with its link) | Fares, coverage, transit days and returns |
+| [Fintraffic / digitraffic.fi](https://www.digitraffic.fi/en/marine-traffic/), license CC 4.0 BY | Reports of ships near Finland |
+| [USGS water services](https://waterservices.usgs.gov/), [NOAA tide stations](https://tidesandcurrents.noaa.gov/) and [NOAA buoys](https://www.ndbc.noaa.gov/), public domain | Gauges and buoys |
 | Chainlink proof-of-reserve feeds and the token contracts, from public nodes | Reserves and supply |
-| Chainlink price feeds on BNB Chain, Arbitrum, Ethereum and Base, from public nodes. Addresses from the [Chainlink directory](https://data.chain.link/) | Prices of coins and currencies |
+| Chainlink price feeds on BNB Chain, Arbitrum, Ethereum and Base, from public nodes. Addresses from the [Chainlink directory](https://data.chain.link/) | Prices of coins, currencies and US shares |
 | [ECB euro reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html), European Central Bank, free of charge there | Currencies |
 | [World Bank](https://data.worldbank.org/), World Development Indicators, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Unemployment, inflation and GDP growth |
 | [CVE Program](https://www.cve.org/), © The MITRE Corporation, under the [CVE terms of use](https://www.cve.org/Legal/TermsOfUse) | CVE records |

@@ -1,0 +1,79 @@
+version: "1"
+kind: miner
+slug: false-green-translation
+protocol: generic
+name: "False Green: Translation"
+description: "Translates a text, then compares both sides by code: every number, link and placeholder of the original must be in the translation."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /translate
+    external_path: /translate
+    method: GET
+    description: "Translation of a text into a named language, with a check that no number, link or placeholder was lost."
+    intents: [LANGUAGE_TRANSLATION_GENERAL]
+    params:
+      query:
+        required:
+          - name: text
+            type: string
+            intents: ["*"]
+            description: "The text to translate, word for word. Only the text itself."
+          - name: target_language
+            type: string
+            intents: ["*"]
+            description: "The language to translate into, in English, for example French."
+
+semantics:
+  supported_intents:
+    - LANGUAGE_TRANSLATION_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [text, target_language]
+  properties:
+    text:
+      type: string
+      description: "The text to translate, word for word. Only the text itself."
+    target_language:
+      type: string
+      description: "The language to translate into, in English, for example French."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    translation: { type: [string, "null"] }
+    target_language: { type: [string, "null"] }
+    source_language: { type: [string, "null"] }
+    brief: { type: [string, "null"] }
+    missing: { type: [array, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  LANGUAGE_TRANSLATION_GENERAL:
+    endpoint: /translate
+    input:
+      text: { from: text }
+      target_language: { from: target_language }
+    output:
+      status: { path: status }
+      translation: { path: translation }
+      target_language: { path: target_language }
+      source_language: { path: source_language }
+      brief: { path: brief }
+      missing: { path: missing }
+      source: { path: source }
+      answer: { path: answer }

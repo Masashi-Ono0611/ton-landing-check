@@ -1,0 +1,71 @@
+import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
+import { list, plain, round } from './get.ts';
+import { load, type Item } from './news.ts';
+import { countryOf, locate, type Cities, type Place } from './place.ts';
+import type { Open } from './price.ts';
+import { BASE, CARRIERS, HOLIDAYS, MODES, type Base, type Mode } from './shipment-data.ts';
+import { storm } from './weather.ts';
+
+/*
+ * The chance that a shipment comes late. It starts from a published share of late arrivals for this kind of transport, and then each
+ * factor moves it by a fixed step that the answer shows. The steps are our own choice, and the answer says so.
+ */
+type Factor = { name: string; step: number; why: string; url?: string };
+const DAY = 86_400_000, logit = (p: number) => Math.log(p / (1 - p)), back = (x: number) => 1 / (1 + Math.exp(-x));
+export const modeOf = (t: string): Mode => MODES.find(([, re]) => re.test(t))?.[0] ?? 'unknown';
+const KIND = 'Container|Shipment|Vessel|Freight|Ocean|Air|Parcel|Package|Truckload|Truck|Pallets?|Cargo|Order|UPS|FedEx|DHL|USPS|Maersk|MSC|Express|Lane|Route|Is|Will|From|LTL|FTL|FCL|LCL|PO';
+/** The ends of a lane: "from X to Y", "supplier in X, delivery to Y", "arriving Y", "at the port of Y". */
+export function lane(text: string): string[] {
+  const t = ` ${text.replace(/[?.!]+\s*$/, '')}`, stop = '(?=\\s*(?:$|[;:?!(|]|\\.(?:\\s|$)|,|\\s\\p{Ll}|\\s-|\\s\\d))', name = `((?:[Tt]he\\s+)?(?:[Pp]ort\\s+of\\s+)?(?!(?:${KIND})\\b)\\p{Lu}[\\p{L}.'-]*(?:\\s+(?!(?:${KIND})\\b)\\p{Lu}[\\p{L}.'-]*){0,3}(?:,\\s*\\p{Lu}[\\p{L}.'-]*(?:\\s+\\p{Lu}[\\p{L}.'-]*){0,2})?)`, tidy = (x: string) => x.replace(/^(?:the\s+)?port of\s+/i, '').trim();
+  const via = new RegExp(`(?<![\\p{L}])${name}\\s+via\\s+.{2,60}?\\s(?:to|->)\\s+${name}${stop}`, 'u').exec(t); if (via) return [via[1]!, via[2]!].map(tidy);
+  const two = new RegExp(`(?<![\\p{L}])${name}\\s*(?:->|→|–|—|\\s-\\s|\\s(?:[Tt]o|TO)\\s)\\s*${name}${stop}`, 'u').exec(t); if (two) return [two[1]!, two[2]!].map(tidy);
+  const from = new RegExp(`\\b(?:from|in|leaving|departing|origin:?)\\s+${name}${stop}`, 'u').exec(t)?.[1], to = new RegExp(`\\b(?:to|into|at|through|via|for|arriving|arriving in|destination:?|bound for)\\s+${name}${stop}`, 'u').exec(t)?.[1];
+  return [...new Set([from, to].filter((x): x is string => !!x).map(tidy))].filter((x) => !/^(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b/.test(x));
+}
+/** The canals that ships use between these two places. We know it only when both ends are known. */
+export function canals(p: { lat: number; lon: number }[]): string[] {
+  if (p.length !== 2) return [];
+  const side = (x: { lat: number; lon: number }) => x.lon < -100 || (x.lat < 8 && x.lon < -69) || (x.lat < 18 && x.lon < -94) ? 'west' : x.lon < -30 ? 'east' : x.lon < 42 ? 'europe' : 'asia', s = p.map(side).sort().join(' ');
+  return s === 'asia europe' ? ['Suez', 'Red Sea'] : ['asia east', 'east west', 'europe west'].includes(s) ? ['Panama Canal'] : [];
+}
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+/** The first day that the text names, if it is one. */
+export function dayIn(text: string, now: number): number | null {
+  const found: { at: number; t: number }[] = [], add = (at: number, y: number, m: number, d: number) => { const x = new Date(Date.UTC(y, m, d)); if (x.getUTCMonth() === m && x.getUTCDate() === d) found.push({ at, t: x.getTime() }); }, names = '(jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\\.?', year = (y: string | undefined, m: number, d: number) => { const n = new Date(now).getUTCFullYear(); return y ? +y : Date.UTC(n, m, d) < now - 60 * DAY ? n + 1 : n; }, month = (x: string) => MONTHS.indexOf(x.slice(0, 3).toLowerCase());
+  for (const m of text.matchAll(/\b(20\d\d)-(\d\d)-(\d\d)\b/g)) add(m.index, +m[1]!, +m[2]! - 1, +m[3]!);
+  for (const m of text.matchAll(new RegExp(`\\b${names}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(20\\d\\d))?`, 'gi'))) add(m.index, year(m[3], month(m[1]!), +m[2]!), month(m[1]!), +m[2]!);
+  for (const m of text.matchAll(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+${names}(?:,?\\s+(20\\d\\d))?\\b`, 'gi'))) add(m.index, year(m[3], month(m[2]!), +m[1]!), month(m[2]!), +m[1]!);
+  return found.sort((x, y) => x.at - y.at)[0]?.t ?? null;
+}
+/** The share of the named carrier, or else of the whole kind of transport. */
+export function baseOf(mode: Mode, text: string): Base {
+  const b = BASE[mode], c = CARRIERS.filter((x) => x.mode === mode && x.re.test(text));
+  return c.length === 1 ? { ...b, late: round(1 - c[0]!.ok / 100, 3), what: `${c[0]!.name}`, say: `${b.say.replace(/, so about.*$/, '.')} ${c[0]!.name} alone: ${c[0]!.ok}% on time, so ${round(100 - c[0]!.ok, 1)}% late.` } : b;
+}
+/** What the question itself says. It is told, not checked. */
+const TOLD: [RegExp, string, number][] = [[/\b(?:customs (?:hold|backlog|delay|inspection|exam)|held (?:at|by|in) customs|missing (?:documents?|paperwork))\b/i, 'customs problem', 2.5], [/\b(?:port )?congest(?:ion|ed)|(?<!customs )\bbacklog\b|\bqueue of (?:ships|vessels)\b/i, 'congestion', 0.7], [/\b(?:strike|walkout|lockout|industrial action)\b/i, 'strike', 1.6], [/\b(?:blizzard|hurricane|typhoon|snowstorm|winter storm|storm|flood(?:ing)?)\b/i, 'bad weather', 1.2], [/\b(?:rolled|missed (?:the )?(?:connection|vessel|cutoff)|transship?ment)\b/i, 'missed or changed connection', 1.4], [/\b(?:already (?:late|delayed)|behind schedule|no (?:scan|update) (?:for|in|since))\b/i, 'already behind', 3.5], [/\b(?:peak season|holiday season|christmas rush)\b/i, 'peak season', 0.4]];
+
+export async function shipment(q: { shipment: string }, cities: Cities, now = Date.now(), open: Open = new Map()): Promise<Answer> {
+  const text = clean(q.shipment, 700); if (!text.replace(/\W/g, '')) throw new InputError('Give "shipment": the kind of transport and the lane, for example "container from Shanghai to Rotterdam, arriving next week".');
+  const mode = modeOf(text), base = baseOf(mode, text), ends = lane(text), places = (await Promise.all(ends.map((e) => locate(e, cities, open).catch((x) => { if (x instanceof InputError || x instanceof UpstreamError) return null; throw x; })))).filter((p): p is Place => !!p), factors: Factor[] = [], notes: string[] = [];
+  const named = dayIn(text, now), when = named !== null && named > now ? named : now, soon = when - now < 5 * DAY;
+  for (const [re, name, step] of TOLD) { const m = re.exec(text); if (m && !new RegExp(`\\b(?:no|without|not)\\s+(?:\\w+\\s+){0,2}${m[0].replace(/[^\w ]/g, '.')}`, 'i').test(text)) factors.push({ name, step, why: `your question says "${m[0]}"; we did not check it` }); }
+  const lands = [...new Set([...places.map((p) => p.country), ...ends.map((e) => countryOf(e))].filter((c): c is string => !!c))];
+  if (new Set(places.map((p) => p.country)).size > 1 && mode !== 'ocean') factors.push({ name: 'border', step: 0.3, why: 'the lane crosses a border, so customs can stop it' });
+  for (const h of HOLIDAYS) if (when >= Date.parse(h.from) && when < Date.parse(h.to) + DAY && (!h.lands || h.lands.some((l) => lands.includes(l))) && (!h.modes || h.modes.includes(mode))) factors.push({ name: h.name, step: h.step, why: h.why, url: h.url });
+  const today = Math.floor(now / DAY) * DAY, news = load(today - 20 * DAY, today, now).catch((x) => { if (x instanceof UpstreamError) return null; throw x; });
+  const winds = await Promise.all((soon ? places : []).map((p) => storm({ location: `${p.lat}, ${p.lon}`, window_hours: '72' }, cities, now, open).catch((x) => { if (x instanceof InputError || x instanceof UpstreamError) return null; throw x; })));
+  winds.forEach((w, i) => { const n = places[i]!.name; if (!w) { notes.push(`the weather of ${n} could not be read`); return; } const r = Number(w.risk_score), alerts = (w.official_alerts as string[] | null) ?? []; if (r >= 0.35) factors.push({ name: `weather at ${n}`, step: r >= 0.6 ? 0.8 : 0.4, why: `storm risk ${w.risk_level} in the next 72 hours${alerts.length ? `, official alerts: ${list(alerts.slice(0, 3))}` : ''}` }); else notes.push(`weather at ${n}: storm risk ${w.risk_level} in the next 72 hours`); });
+  if (!soon && places.length) notes.push(`the weather: ${new Date(when).toISOString().slice(0, 10)} is too far ahead for a forecast`);
+  // News of the last three weeks: a strike, a closure or an attack that names an end of the lane or a canal on the way.
+  const ways = mode === 'ocean' ? canals(places) : [], where = [...new Set([...places.map((p) => p.name.split(',')[0]!), ...ways])], items = places.length ? await news : [];
+  if (!items) notes.push('the news of the last three weeks could not be read');
+  const of = (w: string, x: Item) => ` ${plain(`${x.story} ${x.text}`)} `.includes(` ${plain(w)} `) && /\b(?:strikes?|walkout|port|shipping|vessels?|ships?|canal|containers?|blockade|freight|cargo|tankers?|customs|airport|railway)\b/i.test(x.text) && /\b(?:strikes?|walkout|clos(?:e[sd]?|ure)|suspend\w*|halt\w*|disrupt\w*|delay\w*|block\w*|attack\w*|sinks?|sank|sinking|colli\w+|collaps\w+|fire|explo\w+|seiz\w+|congest\w+|cancel\w*|ground(?:ed|ing)|derail\w*)\b/i.test(x.text) && !/\b(?:air|missile|drone) ?strikes?\b/i.test(x.text), used = new Set<Item>();
+  for (const w of where) { const x = (items ?? []).filter((i) => of(w, i) && !used.has(i)).sort((a, b) => b.day.localeCompare(a.day))[0]; if (x) { used.add(x); factors.push({ name: `news about ${w}`, step: 0.3, why: `${x.day}, ${x.paper}: ${clean(x.text, 200)}`, url: x.url }); } }
+  if (items && where.length && !used.size) notes.push(`news of the last three weeks: nothing about ports, ships or strikes for ${list(where)}`);
+  const p = round(back(logit(base.late) + factors.reduce((n, f) => n + f.step, 0)), 2), risk = p >= 0.7 ? 'severe' : p >= 0.5 ? 'high' : p >= 0.2 ? 'moderate' : 'low', sources = [...new Set([base.url, ...factors.map((f) => f.url)].filter((x): x is string => !!x))], code = /\b(?=[A-Z0-9]*\d)[A-Z]{3}[UJZ]\d{6,7}\b|\b1Z[0-9A-Z]{16}\b|\b\d{12,22}\b/.exec(text)?.[0];
+  const gain = (n: number) => { const x = round((back(logit(base.late) + n) - base.late) * 100, 0); return `${x} point${x === 1 ? '' : 's'}`; };
+  const told = factors.map((f) => `${f.name} (+${gain(f.step)} alone): ${f.why}${f.url ? ` ${f.url}` : ''}`), summary = `${risk[0]!.toUpperCase()}${risk.slice(1)} risk: about ${Math.round(p * 100)}% to come late${ends.length ? ` on ${ends.join(' to ')}` : ''}. ${factors.length ? `Main reason beside the usual share of ${Math.round(base.late * 100)}%: ${[...factors].sort((a, b) => b.step - a.step)[0]!.name}` : `This is the usual share for ${base.what}, and nothing that we read adds to it`}.`;
+  return { status: 'estimated', risk_level: risk, delay_probability: p, factors: factors.map((f) => `${f.name}: ${f.why}`), summary, base_rate: base.late, mode, lane: ends, sources, source: 'Published on-time figures, MET Norway and US National Weather Service, current events on Wikipedia', as_of: new Date(now).toISOString(),
+    answer: `${summary} Start: ${base.say}${base.url ? ` ${base.url} .` : ''} ${told.length ? `Added: ${told.join('; ')}. ` : ''}${notes.length ? `Read, and nothing added: ${notes.join('; ')}. ` : ''}${ends.length > places.length ? 'Not each end of the lane was found on our map. ' : ''}${code ? `We cannot see the tracking of ${code}, so its real position is not in this number. ` : ''}The size of each step is our own choice, and not a measured effect. We call it low under 20%, moderate from 20%, high from 50% and severe from 70%. Use it to rank shipments, and not as a promise. ${base.advice}` };
+}

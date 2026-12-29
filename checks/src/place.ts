@@ -107,6 +107,9 @@ export function resolve(text: string, cities: Cities): Place {
     if (Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new InputError('This is not a latitude and a longitude.');
     return { name: `${lat}, ${lon}`, lat, lon, country: '', region: '', zone: nearZone(lat, lon, cities), also: null };
   }
+  // "40.9, -97.6 (fields near York, Nebraska)": an exact point is better than the words around it. Two points, or a box, are not one place.
+  const points = [...t.matchAll(/(?<![\d.,-]\s?)(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)(?!\d|\s*°|\s*,\s*-?\d|\s*[NSEW]\b)/gi)], pairs = t.match(/(?<![\d.])-?\d{1,3}(?:\.\d+)?\s*,\s*-?\d{1,3}(?:\.\d+)?(?![\d.])/g) ?? [];
+  if (points.length === 1 && pairs.length === 1 && Math.abs(Number(points[0]![1])) <= 90 && Math.abs(Number(points[0]![2])) <= 180) { const lat = Number(points[0]![1]), lon = Number(points[0]![2]); return { name: `${lat}, ${lon}`, lat, lon, country: '', region: '', zone: nearZone(lat, lon, cities), also: null }; }
   const wide = regionIn(t);
   if (wide) { const p = resolve(wide.cities[0], cities); return { ...p, also: null, note: `${wide.name} is a large region, and this is only for one city in it, ${p.name}. Other parts can be very different.` }; }
   const whole = [t];
@@ -126,7 +129,7 @@ export function resolve(text: string, cities: Cities): Place {
   const b = book(cities);
   const find = (name: string, rest: string[]) => {
     const k = plain(name);
-    let rows = b.get(ALIAS[k] ?? k) ?? b.get(k) ?? b.get(`${k} city`) ?? b.get(k.replace(/^st /, 'saint ')) ?? [];
+    let rows = b.get(ALIAS[k] ?? k) ?? b.get(k) ?? b.get(`${k} city`) ?? b.get(k.replace(/^st /, 'saint ')) ?? b.get(k.replace(/ city$/, '')) ?? [];
     for (const word of rest) {
       const state = stateOf(word), country = countryOf(word), nation = NATION[plain(word)];
       if (nation) { rows = rows.filter((r) => r[3] === 'GB' && r[4] === nation); continue; }
@@ -185,8 +188,13 @@ export async function locate(text: string, cities: Cities, open: Open = new Map(
     const q = clean(e.asked, 120);
     const found = await cached(open, `osm ${q}`, 86_400, async () => (await grabJson<Spot[]>(`https://nominatim.openstreetmap.org/search?${new URLSearchParams({ q, format: 'jsonv2', limit: '3', addressdetails: '1', 'accept-language': 'en' })}`, {}, 12, 2, 1200, true)) ?? []);
     // A church or a shop can have the name of a region. Only a place on the map counts.
-    const s = found.find((x) => ['place', 'boundary', 'natural', 'aeroway'].includes(x.category) && x.importance >= 0.1);
-    if (!s) throw e;
+    // The map also returns names that only look alike: "Gaza City" gave a village in Tibet. Another name of a place counts only when the place is well known.
+    const first = plain(q).split(' ').find((w) => w.length > 2 && !/^(?:the|mount|lake|river|saint|city|north|south|east|west|new)$/.test(w)) ?? plain(q);
+    const s = found.find((x) => (['place', 'boundary', 'natural', 'aeroway'].includes(x.category) ? x.importance >= 0.1 : ['water', 'waterway', 'leisure', 'landuse'].includes(x.category) && x.importance >= 0.3) && (x.importance >= 0.3 || plain(x.display_name).includes(first)));
+    if (!s) {
+      const near = /\b(?:near|outside|close to|next to|around)\s+(?:the\s+)?(\S.*)$/i.exec(e.asked)?.[1]; if (!near) throw e;
+      const p = await locate(near, cities, open); return { ...p, note: `We did not find "${clean(e.asked, 60)}" on the map, so this is for ${p.name}.${p.note ? ` ${p.note}` : ''}` };
+    }
     const lat = round(Number(s.lat), 3), lon = round(Number(s.lon), 3), [south, north, west, east] = s.boundingbox.map(Number);
     if (![lat, lon].every(Number.isFinite)) throw e;
     const cc = (s.address?.country_code ?? '').toUpperCase(), name = clean(s.display_name.split(',')[0], 60);

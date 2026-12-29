@@ -219,12 +219,18 @@ async function gasOver(chain: Exclude<ReturnType<typeof resolveChain>, 'ton'>, [
     answer: `Over the ${count} ${span} the base fee was ${text(mean)} gwei on average, with a median of ${text(mid)} gwei. The lowest was ${formatGwei(low)} gwei in block ${where(low)}, the highest ${formatGwei(high)} gwei in block ${where(high)}. It began at ${formatGwei(fees[0]!)} and ended at ${formatGwei(fees[count - 1]!)}. Tips are not included, and each block counts the same.` };
 }
 
+/** The amount of gas that a question names: "190,000 gas", "gas limit 190000" or "190k gas". */
+export function gasUnits(s: string): bigint | null {
+  const m = /(?<![\d.,-])(\d{1,3}(?:,\d{3})+|\d{4,9}|\d{2,4}(?=\s?k\b))\s?(k)?\s*(?:units? of )?gas\b(?!\s*price)/i.exec(s) ?? /\bgas(?:\s*(?:limit|used|units?)\s*(?:of|is|=|:)?|\s*(?:of|is|=|:))\s*(\d{1,3}(?:,\d{3})+|\d{5,9}|\d{2,4}(?=\s?k\b))(?![\d.,]*\d)\s?(k\b)?(?!\s*[gm]?wei)/i.exec(s); if (!m) return null;
+  const n = BigInt(m[1]!.replace(/,/g, '')) * (m[2] ? 1000n : 1n); return n >= 21_000n && n <= 100_000_000n ? n : null;
+}
+
 export async function gas(q: { chain: string; block?: string }): Promise<Answer> {
   if (!q.chain.trim()) throw new InputError('Missing "chain".');
   const chain = resolveChain(q.chain, '');
   const range = rangeIn(q.block ?? '');
   if (range && range[0] !== range[1] && chain !== 'ton') return gasOver(chain, range);
-  const named = range ? String(range[0]) : blockIn(q.block ?? '');
+  const units = range ? null : gasUnits(q.block ?? ''), named = range ? String(range[0]) : units !== null && (q.block ?? '').trim().split(/\s+/).length < 3 ? '' : blockIn(q.block ?? '');
   if (named && !/^#?(\d+|\d{1,3}(,\d{3})+)$/.test(named)) throw new InputError(`"${q.block}" is not a block number.`);
   const wanted = named.replace(/[,#]/g, '');
   if (chain === 'ton') {
@@ -249,8 +255,9 @@ export async function gas(q: { chain: string; block?: string }): Promise<Answer>
     if (b.baseFeePerGas == null) throw new InputError(`Block ${wanted} on ${chain} has no base fee.`);
     const full = Number((b.gasUsed * 10000n) / b.gasLimit) / 100;
     const at = new Date(Number(b.timestamp) * 1000).toISOString();
-    return { gas_price_gwei: gwei(b.baseFeePerGas), base_fee_gwei: gwei(b.baseFeePerGas), unit: 'gwei', gas_used: Number(b.gasUsed), gas_limit: Number(b.gasLimit), chain, block: Number(b.number), source: evmSource(chain), as_of: at,
-      answer: `In block ${b.number} on ${chain} (${at}) the base fee was ${formatGwei(b.baseFeePerGas)} gwei. The block used ${b.gasUsed} of its ${b.gasLimit} gas limit (${full}%). This is the price in that block, not the current one.` };
+    const then = units === null ? null : formatUnits(b.baseFeePerGas * units, 18);
+    return { gas_price_gwei: gwei(b.baseFeePerGas), ...(units === null ? {} : { gas_units: Number(units), transaction_cost_native: then }), base_fee_gwei: gwei(b.baseFeePerGas), unit: 'gwei', gas_used: Number(b.gasUsed), gas_limit: Number(b.gasLimit), chain, block: Number(b.number), source: evmSource(chain), as_of: at,
+      answer: `In block ${b.number} on ${chain} (${at}) the base fee was ${formatGwei(b.baseFeePerGas)} gwei.${units === null ? '' : ` At that price ${Number(units).toLocaleString('en-US')} gas cost ${then} ${symbol}, without a tip.`} The block used ${b.gasUsed} of its ${b.gasLimit} gas limit (${full}%). This is the price in that block, not the current one.` };
   }
   const [b, price, history, usd] = await Promise.all([
     client.getBlock(),
@@ -268,9 +275,10 @@ export async function gas(q: { chain: string; block?: string }): Promise<Answer>
   const inUsd = (coins: string) => (usd === null ? null : Number((Number(coins) * usd).toPrecision(3)));
   const all = posted === null ? null : formatUnits(posted, 18);
   const dollars = usd === null ? null : Number((Number(cost) * usd).toPrecision(3));
-  return { gas_price_gwei: gwei(price), base_fee_gwei: base === null ? null : gwei(base), next_base_fee_gwei: next === null ? null : gwei(next), priority_fee_gwei: tip === null ? null : gwei(tip), ...(rollup ? (all ? { transfer_cost_native: all } : {}) : { transfer_cost_native: cost }), execution_cost_native: cost, transfer_fee_usd: rollup ? (all ? inUsd(all) : null) : dollars, execution_fee_usd: dollars, posting_fee_included: !rollup || all !== null, unit: 'gwei',
+  const asked = units === null ? null : formatUnits(price * units, 18), askedUsd = asked === null ? null : inUsd(asked);
+  return { gas_price_gwei: gwei(price), ...(units === null ? {} : { gas_units: Number(units), transaction_cost_native: asked, transaction_cost_usd: askedUsd }), base_fee_gwei: base === null ? null : gwei(base), next_base_fee_gwei: next === null ? null : gwei(next), priority_fee_gwei: tip === null ? null : gwei(tip), ...(rollup ? (all ? { transfer_cost_native: all } : {}) : { transfer_cost_native: cost }), execution_cost_native: cost, transfer_fee_usd: rollup ? (all ? inUsd(all) : null) : dollars, execution_fee_usd: dollars, posting_fee_included: !rollup || all !== null, unit: 'gwei',
     chain, block: Number(b.number), source: evmSource(chain), as_of: new Date(Number(b.timestamp) * 1000).toISOString(),
-    answer: `The current gas price on ${chain} is ${formatGwei(price)} gwei. The latest block is ${b.number} (${new Date(Number(b.timestamp) * 1000).toISOString()}).${base === null ? '' : ` Its base fee is ${formatGwei(base)} gwei${next === null ? '' : ` and the next block's will be ${formatGwei(next)} gwei`}.`}${tip === null ? '' : ` The usual priority fee (tip) is ${formatGwei(tip)} gwei, the middle of the medians of the last 5 blocks.`} A plain ${symbol} transfer (21,000 gas) costs about ${cost} ${symbol}${dollars === null ? '' : ` (${smallUsd(dollars)})`} at this price${!rollup ? '' : all ? `. With the cost of posting its data to Ethereum it is at most about ${all} ${symbol}${usd === null ? '' : ` (${smallUsd(inUsd(all)!)})`}` : ', plus a small charge for posting data to Ethereum'}.` };
+    answer: `The current gas price on ${chain} is ${formatGwei(price)} gwei.${units === null ? '' : ` A transaction that uses ${Number(units).toLocaleString('en-US')} gas costs about ${asked} ${symbol}${askedUsd === null ? '' : ` (${smallUsd(askedUsd)})`} now${rollup ? ', without the share for posting its data to Ethereum' : ''}. The gas that a contract call uses can differ, and you pay for what it uses.`} The latest block is ${b.number} (${new Date(Number(b.timestamp) * 1000).toISOString()}).${base === null ? '' : ` Its base fee is ${formatGwei(base)} gwei${next === null ? '' : ` and the next block's will be ${formatGwei(next)} gwei`}.`}${tip === null ? '' : ` The usual priority fee (tip) is ${formatGwei(tip)} gwei, the middle of the medians of the last 5 blocks.`} A plain ${symbol} transfer (21,000 gas) costs about ${cost} ${symbol}${dollars === null ? '' : ` (${smallUsd(dollars)})`} at this price${!rollup ? '' : all ? `. With the cost of posting its data to Ethereum it is at most about ${all} ${symbol}${usd === null ? '' : ` (${smallUsd(inUsd(all)!)})`}` : ', plus a small charge for posting data to Ethereum'}.` };
 }
 
 /** gas_flat_pfx#d1 flat_gas_limit:uint64 flat_gas_price:uint64 other:GasLimitsPrices; gas_prices_ext#de gas_price:uint64 */

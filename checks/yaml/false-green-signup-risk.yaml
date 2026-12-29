@@ -1,0 +1,73 @@
+version: "1"
+kind: miner
+slug: false-green-signup-risk
+protocol: generic
+name: "False Green: Sign-up Risk"
+description: "Scores the fraud risk of a sign-up, a log-in or an account. It looks up the IP address and the mail domain, and shows the weight of each sign."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /signup
+    external_path: /signup
+    method: GET
+    description: "Fraud risk of an account or a visitor: level, score from 0 to 1, each sign with its weight, what we looked up, and the next step."
+    intents: [FRAUD_RISK_GENERAL]
+    params:
+      query:
+        required:
+          - name: subject
+            type: string
+            intents: ["*"]
+            description: "All facts about the account or visitor from the question, word for word: IP address, mail address, device, behavior and history."
+
+semantics:
+  supported_intents:
+    - FRAUD_RISK_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [subject]
+  properties:
+    subject:
+      type: string
+      description: "All facts about the account or visitor from the question, word for word: IP address, mail address, device, behavior and history."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    subject: { type: [string, "null"] }
+    risk_level: { type: [string, "null"] }
+    risk_score: { type: [number, "null"] }
+    signals: { type: [array, "null"] }
+    recommendation: { type: [string, "null"] }
+    summary: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  FRAUD_RISK_GENERAL:
+    endpoint: /signup
+    input:
+      subject: { from: subject }
+    output:
+      status: { path: status }
+      subject: { path: subject }
+      risk_level: { path: risk_level }
+      risk_score: { path: risk_score }
+      signals: { path: signals }
+      recommendation: { path: recommendation }
+      summary: { path: summary }
+      source: { path: source }
+      answer: { path: answer }

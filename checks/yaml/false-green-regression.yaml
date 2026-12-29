@@ -1,0 +1,73 @@
+version: "1"
+kind: miner
+slug: false-green-regression
+protocol: generic
+name: "False Green: Regression Check"
+description: "Compares each CI check of a change with its own last result before it. A check that was red before is no regression, and a check that did not run is no pass."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /regression
+    external_path: /regression
+    method: GET
+    description: "Which checks passed before a change and fail after it, from the public CI of a GitHub repository or from given test results."
+    intents: [REGRESSION_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: change
+            type: string
+            intents: ["*"]
+            description: "The GitHub repository with the commit, branch, pull request or run, or the test results before and after the change, word for word."
+
+semantics:
+  supported_intents:
+    - REGRESSION_VERIFY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [change]
+  properties:
+    change:
+      type: string
+      description: "The GitHub repository with the commit, branch, pull request or run, or the test results before and after the change, word for word."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    regression_found: { type: [boolean, "null"] }
+    verdict: { type: [string, "null"] }
+    failing_tests: { type: [array, "null"] }
+    summary: { type: [string, "null"] }
+    commit: { type: [string, "null"] }
+    baseline: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  REGRESSION_VERIFY_GENERAL:
+    endpoint: /regression
+    input:
+      change: { from: change }
+    output:
+      status: { path: status }
+      regression_found: { path: regression_found }
+      verdict: { path: verdict }
+      failing_tests: { path: failing_tests }
+      summary: { path: summary }
+      commit: { path: commit }
+      baseline: { path: baseline }
+      source: { path: source }
+      answer: { path: answer }

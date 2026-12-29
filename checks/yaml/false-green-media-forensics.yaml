@@ -1,0 +1,69 @@
+version: "1"
+kind: miner
+slug: false-green-media-forensics
+protocol: generic
+name: "False Green: Media File Forensics"
+description: "Reads what an image, audio or video file says about itself: camera, dates, programs, the mark of a generator and content credentials."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /media
+    external_path: /media
+    method: GET
+    description: "Forensic reading of the bytes of a media file: metadata, editing history, marks of AI generators, last compression."
+    intents: [MEDIA_FORENSIC_VERIFY_GENERAL]
+    params:
+      query:
+        required:
+          - name: media_url
+            type: string
+            intents: ["*"]
+            description: "The direct link to the image, audio or video file, followed by the claimed date (YYYY-MM-DD) if the question names one."
+
+semantics:
+  supported_intents:
+    - MEDIA_FORENSIC_VERIFY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [media_url]
+  properties:
+    media_url:
+      type: string
+      description: "The direct link to the image, audio or video file, followed by the claimed date (YYYY-MM-DD) if the question names one."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    verdict: { type: [string, "null"] }
+    findings: { type: [array, "null"] }
+    confidence: { type: [number, "null"] }
+    summary: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  MEDIA_FORENSIC_VERIFY_GENERAL:
+    endpoint: /media
+    input:
+      media_url: { from: media_url }
+    output:
+      status: { path: status }
+      verdict: { path: verdict }
+      findings: { path: findings }
+      confidence: { path: confidence }
+      summary: { path: summary }
+      source: { path: source }
+      answer: { path: answer }

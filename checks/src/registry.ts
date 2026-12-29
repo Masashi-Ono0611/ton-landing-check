@@ -1,5 +1,5 @@
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
-import { grabJson, plain, list } from './get.ts';
+import { grabJson, grabWiki, plain, list } from './get.ts';
 import { countryOf, stateOf } from './place.ts';
 
 type Address = { addressLines: string[]; city: string | null; region: string | null; country: string; postalCode: string | null };
@@ -43,12 +43,12 @@ type Claims = { entities?: Record<string, { claims?: { P1278?: { rank?: string; 
 /** The LEI that Wikidata (CC0) gives for a well-known name. It counts only when one single item has exactly this name, as its label or as an alias. */
 async function known(name: string): Promise<string | null> {
   const api = 'https://www.wikidata.org/w/api.php?format=json&';
-  const s = await grabJson<{ 'search-continue'?: number; search?: { id: string; match?: { text?: string } }[] }>(`${api}${new URLSearchParams({ action: 'wbsearchentities', search: name, language: 'en', type: 'item', limit: '50' })}`);
+  const s = await grabWiki<{ 'search-continue'?: number; search?: { id: string; match?: { text?: string } }[] }>(`${api}${new URLSearchParams({ action: 'wbsearchentities', search: name, language: 'en', type: 'item', limit: '50' })}`);
   if (!Array.isArray(s?.search)) throw new UpstreamError('Wikidata: no list');
   const ids = [...new Set(s.search.filter((x) => /^Q\d+$/.test(x.id) && whole(x.match?.text ?? '') === whole(name)).map((x) => x.id))];
   // Another item with this name can be on the next page.
   if (ids.length !== 1 || s['search-continue'] !== undefined) return null;
-  const e = await grabJson<Claims>(`${api}${new URLSearchParams({ action: 'wbgetentities', ids: ids.join('|'), props: 'claims' })}`);
+  const e = await grabWiki<Claims>(`${api}${new URLSearchParams({ action: 'wbgetentities', ids: ids.join('|'), props: 'claims' })}`);
   const fit = ids.flatMap((id) => (e?.entities?.[id]?.claims?.P1278 ?? []).filter((c) => c.rank !== 'deprecated').map((c) => c.mainsnak?.datavalue?.value ?? '').filter((v) => /^[A-Z0-9]{18}\d{2}$/.test(v)));
   return new Set(fit).size === 1 ? fit[0] : null;
 }

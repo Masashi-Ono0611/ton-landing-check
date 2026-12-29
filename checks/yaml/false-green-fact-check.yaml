@@ -1,0 +1,71 @@
+version: "1"
+kind: miner
+slug: false-green-fact-check
+protocol: generic
+name: "False Green: Fact Check With Quotes"
+description: "Says true, false, partly true or not proven only when a sentence of a public page decides it, and shows this sentence with its link."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /factcheck
+    external_path: /factcheck
+    method: GET
+    description: "Checks one claim against pages of Wikipedia that are read now: verdict, reason, the deciding sentences and their links."
+    intents: [FACT_CHECK_GENERAL]
+    params:
+      query:
+        required:
+          - name: claim
+            type: string
+            intents: ["*"]
+            description: "The one statement to check, word for word, without the request around it."
+
+semantics:
+  supported_intents:
+    - FACT_CHECK_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [claim]
+  properties:
+    claim:
+      type: string
+      description: "The one statement to check, word for word, without the request around it."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    claim: { type: [string, "null"] }
+    verdict: { type: [string, "null"] }
+    reasoning: { type: [string, "null"] }
+    sources: { type: [array, "null"] }
+    evidence: { type: [array, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  FACT_CHECK_GENERAL:
+    endpoint: /factcheck
+    input:
+      claim: { from: claim }
+    output:
+      status: { path: status }
+      claim: { path: claim }
+      verdict: { path: verdict }
+      reasoning: { path: reasoning }
+      sources: { path: sources }
+      evidence: { path: evidence }
+      source: { path: source }
+      answer: { path: answer }

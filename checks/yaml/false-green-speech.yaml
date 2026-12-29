@@ -1,0 +1,71 @@
+version: "1"
+kind: miner
+slug: false-green-speech
+protocol: generic
+name: "False Green: Speech to Text"
+description: "Writes down the speech of a public audio file, with times and punctuation. It says when a part is hard to hear, and it leaves silence empty."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /speech
+    external_path: /speech
+    method: GET
+    description: "Transcript of an audio file: text, parts with start and end, language and length."
+    intents: [SPEECH_TO_TEXT_GENERAL]
+    params:
+      query:
+        required:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The question with the public link to the audio file, for example an MP3, WAV, OGG, FLAC or M4A."
+
+semantics:
+  supported_intents:
+    - SPEECH_TO_TEXT_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [question]
+  properties:
+    question:
+      type: string
+      description: "The question with the public link to the audio file, for example an MP3, WAV, OGG, FLAC or M4A."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    transcript: { type: [string, "null"] }
+    segments: { type: [array, "null"] }
+    language: { type: [string, "null"] }
+    duration_seconds: { type: [number, "null"] }
+    word_count: { type: [number, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  SPEECH_TO_TEXT_GENERAL:
+    endpoint: /speech
+    input:
+      question: { from: question }
+    output:
+      status: { path: status }
+      transcript: { path: transcript }
+      segments: { path: segments }
+      language: { path: language }
+      duration_seconds: { path: duration_seconds }
+      word_count: { path: word_count }
+      source: { path: source }
+      answer: { path: answer }

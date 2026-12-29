@@ -12,7 +12,7 @@ On TON, one transfer is a chain of messages between accounts, and each account h
 | `partly_landed` | A batch in which only some transfers landed |
 | `pending` | A later message is not processed yet |
 | `mismatch` | A transfer exists, but its sender, recipient, amount or token differs from the claim |
-| `succeeded` | EVM only. The transaction succeeded, but it sent no coins and recorded no ERC-20 transfer, for example an approval. Also when the named recipient is the contract that was called and the tokens went elsewhere |
+| `succeeded` | EVM only. The transaction succeeded, but it sent no coins and recorded no ERC-20 transfer, for example an approval. This is not proof of a payment, so `verified` is false and we do not advise on a second payment. Also when the named recipient is the contract that was called and the tokens went elsewhere |
 | `no_transfer` | The transaction succeeded, but there is no transfer to compare with the claimed payment |
 | `undetermined` | The history could not be read far enough. It never guesses |
 

@@ -32,3 +32,20 @@ export async function node<T = string>(chain: string, method: string, params: un
   throw new UpstreamError(`${chain}: ${last}`);
 }
 export const addressIn = (word: string | null) => (word && /^0x0{24}[0-9a-f]{40}$/i.test(word) && !/^0x0+$/.test(word) ? `0x${word.slice(26)}`.toLowerCase() : null);
+
+/** The code of many addresses in a few calls: one run of a Worker may make 50 calls to the outside. An address without an answer is an error, and not a wallet. */
+export async function codesOf(chain: string, addresses: string[]): Promise<string[]> {
+  const parts = Array.from({ length: Math.ceil(addresses.length / 15) }, (_, i) => addresses.slice(i * 15, i * 15 + 15));
+  return (await Promise.all(parts.map(async (part) => {
+    let last = '';
+    for (const url of CHAINS[chain]!.urls) {
+      try {
+        const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(part.map((a, id) => ({ jsonrpc: '2.0', id, method: 'eth_getCode', params: [a, 'latest'] }))), signal: AbortSignal.timeout(8000) });
+        const got = await res.json() as { id: number; result?: string }[], by = new Map((Array.isArray(got) ? got : []).map((g) => [g.id, g.result]));
+        if (res.ok && part.every((_, i) => /^0x(?:[0-9a-f]{2})*$/i.test(by.get(i) ?? ''))) return part.map((_, i) => by.get(i)!);
+        last = `HTTP ${res.status}, not every address has an answer`;
+      } catch (e) { last = String(e); }
+    }
+    throw new UpstreamError(`${chain}: ${last}`);
+  }))).flat();
+}

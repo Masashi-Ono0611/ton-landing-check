@@ -28,15 +28,20 @@ The other half is **False Green**: a green light that proves less than it seems.
 curl "https://false-green.ton-direct-miners.workers.dev/health?url=https%3A%2F%2Fen.wikipedia.org%2Fw%2Fapi.php%3Faction%3Dnothing%26format%3Djson"
 ```
 
-## State on 29 December 2026
+## State on 30 December 2026
 
-| Validation by the network | Miners |
+50 of our miners are switched on in the network, each for a different question. The two tables with all of them are in [miners/README.md](miners/README.md) and [checks/README.md](checks/README.md).
+
+Some did not pass, and we do not hide them:
+
+| Not passed | Why |
 |---|---|
-| Passed | Landing check, supply, balance on TON, liquidity, gas, names, authenticity, transaction lookup, validator, signed text, API health, email security, payment number, Bitcoin hashprice, CVE score, order of fixes, reserves, crypto price, currency, yearly indicators |
-| Waiting for a first result | State at a past block |
-| Failed, given up | Swap routes, invoice check and sanctions names (three times each), yields (twice) |
+| Swap routes, yields, invoice check | Two or three tries each. The questions of the test were about other things than our answers. We gave up |
+| Sanctions names | Three tries. The miner stays online, but the network does not send it questions |
+| Weather forecast and past weather | Our sources are not the source that the test compares with. We gave up |
+| Classes of text, obligations in a contract, regressions in code, place of an IP address (first version) | Failed once. We correct them or replaced them |
 
-"Passed" means that the network asked two to five questions, and more than half of the answers were right. It is a small test. When we change a registration, the network tests that miner again. The gift check is in that queue now, and it stays in service. The balance check has passed, but the network has not switched it on yet.
+"Passed" means that the network asked two to five questions, and more than half of the answers were right. It is a small test. When we change a registration, the network tests that miner again. In the scoring that runs all day, about half of our answers still get zero points, and some of them are plain refusals: a question without the one fact that we need.
 
 The service runs on Cloudflare Workers. It is registered on the Telegraph test network (Ethereum Sepolia), and it reads the real TON and EVM networks.
 

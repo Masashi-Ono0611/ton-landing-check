@@ -1,0 +1,116 @@
+import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
+import { grabJson, grabWiki, plain } from './get.ts';
+
+/*
+ * News with a source for each line. The list of current events on Wikipedia is written by people, and each line links the paper that
+ * reported it. A list of new posts on one website is not the news of the day. When it has too little, GDELT finds more articles.
+ */
+export type Item = { day: string; category: string; story: string; text: string; url: string; paper: string };
+const DAY = 86_400_000, iso = (ms: number) => new Date(ms).toISOString().slice(0, 10), MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const title = (ms: number) => { const d = new Date(ms); return `Portal:Current events/${d.getUTCFullYear()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`; };
+/** Wikitext to plain words. */
+const words = (s: string) => clean(s.replace(/<ref[\s\S]*?(?:<\/ref>|\/>)|<!--[\s\S]*?-->|\{\{[^{}]*\}\}/g, '').replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/'{2,}|<[^>]+>/g, ''), 700);
+export function parse(text: string, day: string): Item[] {
+  const out: Item[] = [], path: string[] = []; let category = '';
+  for (const line of text.split('\n')) {
+    const head = /^(?:'''(.+?)'''|;\s*(.+?))\s*$/.exec(line.trim()); if (head) { category = words(head[1] ?? head[2]!); path.length = 0; continue; }
+    const m = /^(\*+)\s*(.*)$/.exec(line.trim()); if (!m) continue;
+    const links = [...m[2]!.matchAll(/\[(https?:\/\/[^\s\]]+)\s*([^\]]*)\]/g)], body = words(m[2]!.replace(/\[https?:\/\/[^\]]*\]/g, '')), n = m[1]!.length;
+    path.length = Math.min(path.length, n - 1); if (!links.length) { path[n - 1] = body; continue; }
+    if (body.length > 20) out.push({ day, category, story: path.filter(Boolean).at(-1) ?? '', text: body, url: links[0]![1]!, paper: words(links[0]![2]!).replace(/^\(|\)$/g, '') || new URL(links[0]![1]!).host });
+  }
+  return out;
+}
+/** Up to 31 days of the list in one request. */
+async function events(from: number, to: number): Promise<Item[]> {
+  const days: number[] = []; for (let t = to; t >= from && days.length < 31; t -= DAY) days.push(t);
+  const r = await grabWiki<{ query?: { pages?: { title: string; revisions?: { slots: { main: { content: string } } }[] }[] } }>(`https://en.wikipedia.org/w/api.php?${new URLSearchParams({ action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main', titles: days.map(title).join('|'), format: 'json', formatversion: '2' })}`, 10);
+  return days.flatMap((t) => { const p = r?.query?.pages?.find((x) => x.title === title(t)); return p?.revisions?.[0] ? parse(p.revisions[0].slots.main.content, iso(t)) : []; });
+}
+const SKIP = new Set('the a an of in on for to and or about with from by at is are was were be been has have had do does did what whats which who when where how why me us my our you your please can could give get show find tell list search look looking latest recent recently new news newest current currently today todays yesterday now this that these those last past week weeks month months day days year hour hours top headline headlines article articles coverage covering story stories report reports reporting published press media any some all most important major big biggest breaking between happened happening happen world worldwide global international general just only right updates update industry sector event events topic topics related regarding concerning summary summarize brief briefly'.split(' '));
+/** What a wide topic means in the words of the list. */
+const WIDE: Record<string, RegExp> = {
+  tech: /\b(?:tech\w*|software|chip\w*|semiconductor\w*|artificial intelligence|AI|OpenAI|Anthropic|Google|Alphabet|Apple|Microsoft|Meta|Nvidia|Amazon|Tesla|SpaceX|cyber\w*|hack\w*|internet|smartphone\w*|satellites?|robot\w*|data cent\w*|app)\b/,
+  business: /\b(?:business|econom\w*|compan\w+|stocks?|shares|markets?|banks?|merger|acqui\w+|tariffs?|trade|inflation|interest rates?|layoffs?|billion|bankruptcy)\b/i, sport: /\b(?:sports?|cup|league|championships?|olympic\w*|football|soccer|tennis|cricket|basketball|rugby|grand prix|wins? the)\b/i,
+  politic: /\b(?:politic\w*|election\w*|president\w*|prime minister|parliament\w*|senate|congress|minister\w*|vot\w+|government)\b/i, health: /\b(?:health|disease\w*|virus|outbreak\w*|vaccin\w*|hospital\w*|epidemic|cholera|ebola|measles|influenza|medicine)\b/i,
+  climate: /\b(?:climate|weather|storm\w*|cyclone|hurricane|typhoon|flood\w*|wildfire\w*|heat ?wave\w*|earthquake\w*|drought|snow\w*)\b/i, science: /\b(?:scien\w+|space\w*|nasa|astronom\w*|research\w*|spacecraft|launch\w*|rocket)\b/i, crypto: /\b(?:crypto\w*|bitcoin|ethereum|blockchain|stablecoin\w*)\b/i,
+};
+/** The heading of the list for a wide topic. A bus crash with cricket players is no sport. */
+const HEAD: Record<string, RegExp> = { sport: /^sports?$/i, politic: /politics/i, business: /business/i, health: /health/i, climate: /disasters|environment/i, science: /science/i };
+const ALIAS: Record<string, string> = { technology: 'tech', technologies: 'tech', ai: 'tech', computing: 'tech', economy: 'business', economic: 'business', finance: 'business', financial: 'business', markets: 'business', sports: 'sport', politics: 'politic', political: 'politic', elections: 'politic', weather: 'climate', disasters: 'climate', environment: 'climate', disease: 'health', medical: 'health', scientific: 'science', space: 'science', cryptocurrency: 'crypto', bitcoin: 'crypto' };
+const LAND: Record<string, string> = { us: 'united states|u\\.s|american', usa: 'united states|u\\.s|american', america: 'united states|u\\.s|american', uk: 'united kingdom|british|britain|england|scotland|wales', britain: 'united kingdom|british|britain', eu: 'european union|european', europe: 'europe\\w*', ukraine: 'ukrain\\w*|kyiv', russia: 'russia\\w*|moscow', china: 'chin(?:a|ese)|beijing', japan: 'japan\\w*|tokyo', india: 'india\\w*', israel: 'israel\\w*', germany: 'german\\w*', france: 'french|france|paris', iran: 'iran\\w*', korea: 'korea\\w*', spain: 'spain|spanish', italy: 'ital(?:y|ian)\\w*', brazil: 'brazil\\w*', africa: 'africa\\w*', gaza: 'gaza\\w*' };
+const test = (w: string): RegExp => WIDE[ALIAS[w] ?? w] ?? new RegExp(`(?<![\\p{L}\\p{N}])(?:${LAND[w] ?? `${w.replace(/(?:ies|es|s|ed|ing|er|ion)$/, (x) => (w.length - x.length > 3 ? '' : x))}[\\p{L}]*`})(?![\\p{L}\\p{N}])`, 'iu');
+export const keys = (q: string) => [...new Set(plain(q.replace(/\b(?:last|past)\s+\d+\s+\w+/gi, ' ').replace(/\b20\d\d-\d\d-\d\d\b/g, ' ').replace(/\bU\.S\.?(?:A\.?)?/g, 'usa').replace(/\bU\.K\.?/g, 'uk').replace(/\bUS\b/g, 'usa')).split(' ').filter((w) => w.length > 1 && !SKIP.has(w) && !/^(?:19|20)\d\d$|^\d{1,2}(?:st|nd|rd|th)?$/.test(w) && !MONTHS.some((m) => m.toLowerCase() === w)))].slice(0, 8);
+/** The days that a question names: one day, a month, or the last days. */
+export function span(q: string, now: number, usual: number): { from: number; to: number; named: boolean; today?: boolean } {
+  const today = Math.floor(now / DAY) * DAY, y = new Date(now).getUTCFullYear(), names = MONTHS.join('|'), cut = (a: number, b: number) => ({ from: a, to: Math.min(b, today), named: true });
+  const d = /\b(20\d\d)-(\d\d)-(\d\d)\b/.exec(q), l = new RegExp(`\\b(${names})\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(20\\d\\d))?`, 'i').exec(q) ?? null, e = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(${names})\\b(?:,?\\s+(20\\d\\d))?`, 'i').exec(q), mo = new RegExp(`\\b(${names})(?:,?\\s+(20\\d\\d))?\\b`, 'i').exec(q);
+  const month = (s: string) => MONTHS.findIndex((m) => m.toLowerCase() === s.toLowerCase()), past = (t: number, back: number) => (t > today ? back : t);
+  if (d) { const t = Date.UTC(+d[1]!, +d[2]! - 1, +d[3]!); if (iso(t) !== d[0]) throw new InputError(`${d[0]} is not a day of the calendar.`); return cut(t, t); }
+  const x = l ? [month(l[1]!), +l[2]!, l[3]] as const : e ? [month(e[2]!), +e[1]!, e[3]] as const : null;
+  if (x && x[1] >= 1 && x[1] <= 31) { const t = x[2] ? Date.UTC(+x[2], x[0], x[1]) : past(Date.UTC(y, x[0], x[1]), Date.UTC(y - 1, x[0], x[1])); return cut(t, t); }
+  if (mo && (mo[2] || !/^may$/i.test(mo[1]!) || /\b(?:in|of|during) may\b/i.test(q))) { const m = month(mo[1]!), yy = mo[2] ? +mo[2] : Date.UTC(y, m, 1) > today ? y - 1 : y; return cut(Date.UTC(yy, m, 1), Date.UTC(yy, m + 1, 0)); }
+  // The list of a day fills up in the hours after it, so "today" holds yesterday as well.
+  if (/\b(?:today|tonight|this morning)\b/i.test(q) && !d && !x) return { from: today - DAY, to: today, named: false, today: true };
+  if (/\byesterday\b/i.test(q)) return cut(today - DAY, today - DAY);
+  const n = /\b(?:last|past)\s+(\d{1,2})\s+days?\b/i.exec(q), k = n ? Math.min(31, +n[1]!) : /\b(?:last|past|this)\s+week\b/i.test(q) ? 7 : /\b(?:last|past|this)\s+month\b/i.test(q) ? 31 : 0;
+  return { from: today - ((k || usual) - 1) * DAY, to: today, named: k > 0 };
+}
+type Gdelt = { articles?: { url: string; title: string; seendate: string; domain: string; language: string }[] };
+/** GDELT permits one request in five seconds, so it is asked only once and may be busy. */
+async function gdelt(k: string[], from: number, to: number, now: number): Promise<Item[]> {
+  const term: Record<string, string> = { usa: '"united states"', us: '"united states"', uk: '"united kingdom"', eu: '"european union"', ai: '"artificial intelligence"' }, want = k.map((w) => term[w] ?? w).filter((w) => w.length > 2); if (!want.length) return [];
+  const t = (ms: number) => new Date(ms).toISOString().replace(/\D/g, '').slice(0, 14), old = now - 85 * DAY; if (!k.length || to < old) return [];
+  const r = await grabJson<Gdelt>(`https://api.gdeltproject.org/api/v2/doc/doc?${new URLSearchParams({ query: `${want.join(' ')} sourcelang:english`, mode: 'artlist', format: 'json', maxrecords: '15', sort: 'hybridrel', startdatetime: t(Math.max(from, old)), enddatetime: t(Math.min(to + DAY - 1000, now)) })}`, {}, 7, 2, 5300).catch((e) => { if (e instanceof UpstreamError) return null; throw e; });
+  const seen = new Set<string>(); return (r?.articles ?? []).filter((a) => /^https?:\/\//.test(a.url) && !seen.has(plain(a.title)) && seen.add(plain(a.title))).map((a) => ({ day: `${a.seendate.slice(0, 4)}-${a.seendate.slice(4, 6)}-${a.seendate.slice(6, 8)}`, category: 'Article', story: '', text: clean(a.title.replace(/\s+([,.:;!?])/g, '$1'), 200), url: a.url, paper: a.domain }));
+}
+/** The lines that hold the wanted words. Names in the question must be there. The best lines come first, then the newest. */
+export function pick(all: Item[], k: string[], names: string[] = []): Item[] {
+  if (!k.length) return all;
+  const wide = k.map((w) => ALIAS[w] ?? w), re = k.map(test), must = k.map((w, n) => names.includes(w) && !WIDE[wide[n]!]);
+  const has = (i: Item, n: number) => { const h = HEAD[wide[n]!], line = `${i.text} ${i.story}`; if (h && h.test(i.category)) return 2; if (wide[n] === 'sport') return 0; return re[n]!.test(line) ? (h ? 1 : 2) : 0; };
+  const need = k.length < 3 ? k.length : Math.ceil(k.length * 0.6), hit = all.map((i) => { const g = k.map((_, n) => has(i, n)); return { i, n: g.filter(Boolean).length, sum: g.reduce<number>((a, b) => a + b, 0), ok: g.every((x, n) => x || !must[n]) }; }).filter((h) => h.ok && h.n >= need);
+  return hit.sort((a, b) => b.sum - a.sum || b.i.day.localeCompare(a.i.day)).map((h) => h.i);
+}
+/** Words that start with a capital inside the question: "OpenAI", "Cuba". */
+export const named = (q: string, k: string[]) => { const t = [...q.matchAll(/(?<=[\p{L}\p{N},"'(]\s*)\p{Lu}[\p{L}\p{N}.]*/gu)].map((m) => plain(m[0])), one = /^\s*(\S+)\s*$/.exec(q)?.[1]; return k.filter((w) => t.includes(w) || (w === 'usa' && /\bU\.?S\b/.test(q)) || (one && /\p{Lu}/u.test(one))); };
+/** Older days: the search of Wikipedia inside the lists of all days. */
+async function older(k: string[]): Promise<Item[]> {
+  const own = k.filter((w) => !WIDE[ALIAS[w] ?? w]), q = (own.length ? own : k).map((w) => (w === 'usa' ? '"United States"' : w)); if (!q.length) return [];
+  const r = await grabWiki<{ query?: { pages?: { title: string; revisions?: { slots: { main: { content: string } } }[] }[] } }>(`https://en.wikipedia.org/w/api.php?${new URLSearchParams({ action: 'query', generator: 'search', gsrnamespace: '100', gsrlimit: '10', gsrsort: 'create_timestamp_desc', gsrsearch: `${q.join(' ')} intitle:"Current events"`, prop: 'revisions', rvprop: 'content', rvslots: 'main', format: 'json', formatversion: '2' })}`, 10);
+  return (r?.query?.pages ?? []).flatMap((p) => { const m = /^Portal:Current events\/(\d{4}) (\w+) (\d{1,2})$/.exec(p.title), n = m ? MONTHS.indexOf(m[2]!) : -1; return m && n >= 0 && p.revisions?.[0] ? parse(p.revisions[0].slots.main.content, iso(Date.UTC(+m[1]!, n, +m[3]!))) : []; });
+}
+const cache = new Map<string, { at: number; items: Promise<Item[]> }>();
+export const forgetNews = () => cache.clear();
+export function load(from: number, to: number, now: number): Promise<Item[]> {
+  const id = `${from}|${to}`, c = cache.get(id); if (c && now - c.at < 600_000) return c.items;
+  const items = events(from, to); if (cache.size > 40) cache.clear(); cache.set(id, { at: now, items }); items.catch(() => cache.delete(id)); return items;
+}
+const FROM = 'Wikipedia, Portal: Current events (CC BY-SA 4.0), with the paper that each line links', headline = (t: string) => { const s = /^.{25,}?[.!?](?=\s+[A-Z])/.exec(t)?.[0] ?? t; return s.length > 220 ? `${s.slice(0, s.lastIndexOf(' ', 215))} ...` : s; };
+
+async function read(q: string, usual: number, now: number, deep = true) {
+  const s = span(q, now, usual), k = keys(q); if (s.from > s.to) throw new InputError('This day is in the future, so there is no news of it.');
+  const must = named(q, k), all = await load(s.from, s.to, now); let hits = pick(all, k, must), extra: Item[] = [], past = false;
+  if (hits.length < 3 && k.length && !s.named && !s.today && deep) { const old = pick(await older(k), k, must).filter((x) => !hits.some((h) => h.url === x.url)).sort((a, b) => b.day.localeCompare(a.day)); past = old.length > 0; hits = [...hits, ...old]; }
+  if (hits.length < 2 && k.length && deep) { extra = (await gdelt(k, s.from, s.to, now)).filter((x) => !hits.some((h) => h.url === x.url)); hits = [...hits, ...extra]; }
+  const first = past ? hits.map((h) => h.day).sort()[0]! : iso(s.from); return { s, k, all, hits, extra, window: first === iso(s.to) ? first : `${first} to ${iso(s.to)}` };
+}
+const note = (r: Awaited<ReturnType<typeof read>>) => `${r.extra.length ? ' Lines with only a title come from the GDELT index of articles, and we did not read those articles.' : ''} This list is written by volunteers from press reports. It is not complete, and it can change.`;
+
+export async function headlines(q: { topic: string }, now = Date.now()): Promise<Answer> {
+  const topic = clean(q.topic, 400); if (!topic) throw new InputError('Give "topic": a subject or a region.');
+  const r = await read(topic, 3, now, false); let hits = r.hits;
+  // Without a topic, one line for each story, so that one war does not fill the list.
+  if (!r.k.length) { const seen = new Set<string>(); hits = hits.filter((h) => { const id = `${h.day}|${h.story || h.text}`; return !seen.has(id) && seen.add(id); }); const by = [...new Set(hits.map((h) => h.category))].sort((a, b) => Number(/disaster|crime/i.test(a)) - Number(/disaster|crime/i.test(b))).map((c) => hits.filter((h) => h.category === c)); hits = Array.from({ length: 10 }, (_, i) => by.map((b) => b[i])).flat().filter((x): x is Item => !!x); }
+  let wide = false; if (!hits.length && !r.s.named) { const w = await read(`${topic} last 14 days`, 14, now); hits = w.hits; r.window = w.window; r.extra = w.extra; wide = hits.length > 0; }
+  const n = hits.length < 10 ? hits.length : 10;
+  const top = hits.slice(0, 10), base = { as_of: new Date(now).toISOString(), source: r.extra.length ? `${FROM}; GDELT Project` : FROM, topic: clean(r.k.join(' ') || 'world', 80), window: r.window };
+  if (!top.length) return { ...base, status: 'none_found', headlines: [], urls: [], top_headline: null, answer: `No headline about this was found for ${r.window}. The list of the day has ${r.all.length} lines in this time, and none fits. This does not prove that nothing was published.` };
+  return { ...base, status: 'found', headlines: top.map((h) => headline(h.text)), urls: top.map((h) => h.url), dates: top.map((h) => h.day), papers: top.map((h) => h.paper), top_headline: headline(top[0]!.text), answer: `${n} headline${n === 1 ? '' : 's'}${r.k.length ? ` about ${r.k.join(' ')}` : ''}, ${r.window}${wide ? ' (nothing in the last 3 days, so we looked further back)' : ''}: ${top.map((h, i) => `${i + 1}. ${headline(h.text)} (${h.paper}, ${h.day}) ${h.url}`).join(' ')}${note(r)}` };
+}
+export async function news(q: { query: string }, now = Date.now()): Promise<Answer> {
+  const query = clean(q.query, 600); if (!query) throw new InputError('Give "query": a topic, a name or an event.');
+  const r = await read(query, 21, now), top = r.hits.slice(0, 8), base = { as_of: new Date(now).toISOString(), source: r.extra.length ? `${FROM}; GDELT Project` : FROM, window: r.window };
+  if (!top.length) return { ...base, status: 'none_found', result_count: 0, sources: [], brief: null, answer: `No article about "${r.k.join(' ') || clean(query, 80)}" was found for ${r.window}. We searched the list of current events of Wikipedia (${r.all.length} lines in this time) and the GDELT index. This does not prove that nothing was published. Try the full name, or name a month.` };
+  return { ...base, status: 'found', result_count: r.hits.length, sources: top.map((h) => h.url), brief: `${headline(top[0]!.text)} (${top[0]!.paper}, ${top[0]!.day})`, answer: `${r.hits.length} report${r.hits.length === 1 ? '' : 's'} about ${r.k.join(' ') || 'the world'}, ${r.window}: ${top.map((h, i) => `${i + 1}. ${h.day}, ${h.paper}: ${h.text.length > 420 ? `${h.text.slice(0, h.text.lastIndexOf(' ', 415))} ...` : h.text} ${h.url}`).join(' ')}${note(r)}` };
+}
