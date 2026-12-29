@@ -50,7 +50,7 @@ Most TON services copy an indexer. These answers come from the contracts, so the
 | `/balance` | `WALLET_BALANCE_CHECK_GENERAL` | `address`, `chain`, optional `token` |
 | `/supply` | `TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL` | `token`, optional `chain` |
 | `/liquidity` | `LIQUIDITY_DEPTH_VERIFY_GENERAL` | `pool`, `chain` |
-| `/gas` | `GAS_PRICE_GENERAL` | `chain`, optional `block` |
+| `/gas` | `GAS_PRICE_GENERAL` | `chain`, optional `block`: one number, or a range of up to 1,024 blocks |
 | `/crossing` | `CROSS_CHAIN_STATE_VERIFY_GENERAL` | `reference` (transaction, contract, or block with a hash), `chains` |
 | `/at-block` | `ONCHAIN_METRIC_VERIFY_GENERAL` | `address`, `block`, optional `chain`, `metric` |
 | `/hashprice` | `MINING_HASHPRICE_VERIFY_GENERAL` | optional `block_height`, `unit`, `efficiency` |

@@ -4,7 +4,7 @@ import { localDay, moment } from './place.ts';
 import { cached, type Open } from './price.ts';
 
 const HOUR = 3600_000;
-type Zone = { grid: 'CAISO' | 'NYISO' | 'Europe'; id: string; label: string; zone: string };
+type Zone = { grid: 'CAISO' | 'NYISO' | 'Europe' | 'GB'; id: string; label: string; zone: string };
 const HUBS: [RegExp, string][] = [[/\bnp[\s-]?15\b|northern california/i, 'NP15'], [/\bsp[\s-]?15\b|southern california/i, 'SP15'], [/\bzp[\s-]?26\b|central california/i, 'ZP26']];
 const NY: [RegExp, string][] = [[/\bn\.?y\.?c\b|new york city|\bzone j\b/i, 'N.Y.C.'], [/long ?island|\blongil\b|\bzone k\b/i, 'LONGIL'], [/hud(son)? ?v(alley|l)|\bzone g\b/i, 'HUD VL'], [/mhk ?vl|mohawk|\bzone e\b/i, 'MHK VL'], [/\bcapitl\b|capital|\bzone f\b/i, 'CAPITL'], [/\bcentrl\b|\bzone c\b/i, 'CENTRL'], [/dunwod|\bzone i\b/i, 'DUNWOD'], [/genese|\bzone b\b/i, 'GENESE'], [/millwd|millwood|\bzone h\b/i, 'MILLWD'], [/\bnorth\b|\bzone d\b/i, 'NORTH'], [/\bwest\b|\bzone a\b/i, 'WEST']];
 /** A code of two letters counts only when it stands alone: "be" and "at" are also words. */
@@ -18,6 +18,7 @@ export function zone(text: string): Zone | null {
   if (raw && !/^(NO|SE|DK|DE)_/.test(raw)) { const hub = /^(?:TH_|DLAP_)/.test(raw) ? raw : /^(?:CAISO_)?(NP15|SP15|ZP26)(?:_(?:GEN|HUB))?$/.exec(raw)?.[1]; return { grid: 'CAISO', id: hub && !hub.includes('_') ? `TH_${hub}_GEN-APND` : raw, label: hub && !hub.includes('_') ? `${hub} hub` : raw, zone: pt }; }
   const hub = HUBS.find(([r]) => r.test(t));
   if (hub) return { grid: 'CAISO', id: `TH_${hub[1]}_GEN-APND`, label: `${hub[1]} hub`, zone: pt };
+  if (!/northern ireland|belfast|derry|ulster|\bsem\b|new (?:britain|england|south wales)|\d ?gb\b|\b(?:usa?|united states|connecticut)\b|,\s*(?!(?:the )?(?:uk|gb|united kingdom|great britain|england|scotland|wales)\b)[a-z]/i.test(t) && /\bG\.?B\b|\bU\.?K\b|\b(?:britain|united kingdom|england|scotland|wales)\b/i.test(t)) return { grid: 'GB', id: 'GB', label: 'Great Britain', zone: 'Europe/London' };
   const code = /^(?:(?:bidding )?zone )?([a-z]{2})(?: (?:bidding )?zone)?$/i.exec(t)?.[1].toUpperCase();
   const eu = EU.find(([id, r]) => r.test(t) || id === code || (code === 'DE' && id === 'DE-LU'));
   if (eu) return { grid: 'Europe', id: eu[0], label: eu[2], zone: eu[3] };
@@ -90,6 +91,14 @@ async function newYork(id: string, day: string, z: string): Promise<Prices> {
     return { at, price: amount(r[3]) };
   });
 }
+/** Great Britain has one price for the whole country. This is the index of its short-term trades, for each half hour. */
+async function britain(day: string, z: string): Promise<Prices> {
+  const f = (ms: number) => new Date(ms).toISOString().slice(0, 16) + 'Z';
+  const r = await grabJson<{ data: { startTime: string; dataProvider: string; price: number; volume: number }[] }>(`https://data.elexon.co.uk/bmrs/api/v1/balancing/pricing/market-index?from=${f(moment(day, '00:00:00', z))}&to=${f(moment(next(day), '00:00:00', z) - HOUR / 2)}&dataProviders=APXMIDP`, {}, 12);
+  if (!Array.isArray(r?.data)) throw new UpstreamError('Elexon: no list');
+  // A volume of 0 means that nothing was traded, or too little for an index. Then the 0 in the price field is not a price.
+  return r.data.filter((x) => x.dataProvider === 'APXMIDP').map((x) => ({ at: Date.parse(x.startTime), price: x.volume > 0 && Number.isFinite(x.price) ? x.price : null })).sort((a, b) => a.at - b.at);
+}
 class Closed extends Error {}
 /** The German regulator has the same prices for its own zone (CC BY 4.0), one file for each week. */
 async function smard(day: string): Promise<Prices> {
@@ -122,31 +131,33 @@ export async function power(q: { node_or_zone: string; interval_start: string },
   if (!clean(q.node_or_zone)) throw new InputError('Give "node_or_zone", for example TH_NP15_GEN-APND, NYISO N.Y.C. or DE-LU.');
   const z = zone(q.node_or_zone);
   const none = { lmp_usd_per_mwh: null, price_per_mwh: null, currency: null, market: 'day-ahead', as_of: new Date(now).toISOString() };
-  if (!z) return { status: 'not_covered', node_or_zone: clean(q.node_or_zone), interval_start: null, ...none, answer: `"${clean(q.node_or_zone, 60)}" is not a place that we read. We read California (CAISO nodes, hubs NP15, SP15, ZP26), New York (NYISO zones) and some European bidding zones. We do not give the price of a nearby market in its place.` };
+  if (!z) return { status: 'not_covered', node_or_zone: clean(q.node_or_zone), interval_start: null, ...none, answer: `"${clean(q.node_or_zone, 60)}" is not a place that we read. We read California (CAISO nodes, hubs NP15, SP15, ZP26), New York (NYISO zones), Great Britain and some European bidding zones. We do not give the price of a nearby market in its place.` };
   const s = start(q.interval_start || q.node_or_zone, z.zone);
   const day = localDay(s.ms, z.zone);
   const at = new Date(s.ms).toISOString();
+  const gb = z.grid === 'GB', kind = gb ? 'market index' : 'day-ahead';
+  if (gb) none.market = 'short-term market index';
   const base = { node_or_zone: z.id, interval_start: at, market_day: day };
-  const say = `${z.grid === 'Europe' ? '' : `${z.grid} `}${z.label}`;
+  const say = `${z.grid === 'Europe' || gb ? '' : `${z.grid} `}${z.label}`;
   // The market sets a day on the day before.
   let all: Prices = [];
-  if (day <= localDay(now + 24 * HOUR, z.zone)) try { all = await cached(open, `power ${z.id} ${day}`, (p: Prices) => (p.length ? 3600 : 120), () => z.grid === 'CAISO' ? california(z.id, day, z.zone) : z.grid === 'NYISO' ? newYork(z.id, day, z.zone) : europe(z.id, day)); } catch (e) {
+  if (day <= localDay(now + 24 * HOUR, z.zone)) try { all = await cached(open, `power ${z.id} ${day}`, (p: Prices) => (p.length && !(gb && day >= localDay(now - 6 * HOUR, z.zone)) ? 3600 : 120), () => z.grid === 'CAISO' ? california(z.id, day, z.zone) : z.grid === 'NYISO' ? newYork(z.id, day, z.zone) : gb ? britain(day, z.zone) : europe(z.id, day)); } catch (e) {
     if (e instanceof Closed) return { status: 'not_licensed', ...base, ...none, answer: `The price for ${say} is not open data, so we do not repeat it.` };
     throw e;
   }
   // The shortest gap between two prices is the length of one interval.
-  const step = z.grid !== 'Europe' ? HOUR : all.slice(1).reduce((m, x, i) => Math.min(m, x.at - all[i].at), HOUR);
+  const step = gb ? HOUR / 2 : z.grid !== 'Europe' ? HOUR : all.slice(1).reduce((m, x, i) => Math.min(m, x.at - all[i].at), HOUR);
   const hit = all.find((x) => s.ms >= x.at && s.ms < x.at + step);
   if (!hit || hit.price === null) {
-    const late = s.ms > now && all.every((x) => x.price === null);
-    return { status: late ? 'not_published_yet' : 'no_price', ...base, ...none, answer: `There is no day-ahead price for ${say} at ${at}${late ? '. The market sets the prices one day before, so it is not published yet. We do not guess it.' : z.grid === 'CAISO' ? '. The node name may be wrong or no longer used.' : ' in the public data.'}` };
+    const late = gb ? !hit && s.ms > now - 6 * HOUR : s.ms > now && all.every((x) => x.price === null);
+    return { status: late ? 'not_published_yet' : 'no_price', ...base, ...none, answer: `There is no ${kind} price for ${say} at ${at}${gb && hit ? '. Too little was traded for an index in this half hour.' : late && gb ? '. This index is made from trades close to delivery, so it is not published yet. We do not guess it.' : late ? '. The market sets the prices one day before, so it is not published yet. We do not guess it.' : z.grid === 'CAISO' ? '. The node name may be wrong or no longer used.' : ' in the public data.'}` };
   }
-  const usd = z.grid !== 'Europe', price = round(hit.price, 5);
+  const usd = z.grid === 'CAISO' || z.grid === 'NYISO', price = round(hit.price, 5);
   const hour = Math.floor(hit.at / HOUR) * HOUR, four = all.filter((x) => x.at >= hour && x.at < hour + HOUR);
-  const mean = step < HOUR && four.length === 4 && four.every((x) => x.price !== null) ? round(four.reduce((a, x) => a + x.price!, 0) / 4, 2) : null;
+  const mean = step < HOUR && four.length === HOUR / step && four.every((x) => x.price !== null) ? round(four.reduce((a, x) => a + x.price!, 0) / four.length, 2) : null;
   return {
-    status: 'published', ...base, interval_start: new Date(hit.at).toISOString(), interval_minutes: step / 60000, lmp_usd_per_mwh: usd ? price : null, price_per_mwh: price, hour_average_per_mwh: mean, currency: usd ? 'USD' : 'EUR', market: 'day-ahead', as_of: none.as_of,
-    source: z.grid === 'CAISO' ? 'California ISO, OASIS' : z.grid === 'NYISO' ? 'New York ISO' : z.id === 'DE-LU' ? 'Bundesnetzagentur | SMARD.de (CC BY 4.0), read there or through Energy-Charts' : 'Energy-Charts, from Bundesnetzagentur SMARD.de (CC BY 4.0)',
-    answer: `Day-ahead price for ${say}, the ${step / 60000} minutes from ${new Date(hit.at).toISOString()}: ${price} ${usd ? 'US dollars' : 'euros'} per MWh.${mean === null ? '' : ` The average of that full hour is ${mean}.`}${s.assumed ? ` You gave no time zone, so we took ${z.zone}, the time of this market.` : ''}${usd ? '' : ' It is in euros: we did not turn it into dollars.'}${price < 0 ? ' The price is below zero: a producer pays to deliver.' : ''} This is the price set one day before, not the real-time price, and it is not what a household pays.`,
+    status: 'published', ...base, interval_start: new Date(hit.at).toISOString(), interval_minutes: step / 60000, lmp_usd_per_mwh: usd ? price : null, price_per_mwh: price, hour_average_per_mwh: mean, currency: usd ? 'USD' : gb ? 'GBP' : 'EUR', market: none.market, as_of: none.as_of,
+    source: gb ? `Contains BMRS data © Elexon Limited copyright and database right ${at.slice(0, 4)}. Licence: https://www.elexon.co.uk/bsc/data/balancing-mechanism-reporting-agent/copyright-licence-bmrs-data/` : z.grid === 'CAISO' ? 'California ISO, OASIS' : z.grid === 'NYISO' ? 'New York ISO' : z.id === 'DE-LU' ? 'Bundesnetzagentur | SMARD.de (CC BY 4.0), read there or through Energy-Charts' : 'Energy-Charts, from Bundesnetzagentur SMARD.de (CC BY 4.0)',
+    answer: `${gb ? 'Market index' : 'Day-ahead'} price for ${say}, the ${step / 60000} minutes from ${new Date(hit.at).toISOString()}: ${price} ${usd ? 'US dollars' : gb ? 'pounds' : 'euros'} per MWh.${mean === null ? '' : ` The average of that full hour is ${mean}.`}${s.assumed ? ` You gave no time zone, so we took ${z.zone}, the time of this market.` : ''}${usd ? '' : ` It is in ${gb ? 'pounds' : 'euros'}: we did not turn it into dollars.`}${price < 0 ? ' The price is below zero: a producer pays to deliver.' : ''} ${gb ? 'This is the average of short-term trades for that half hour (Elexon, from the APX exchange), not the day-ahead auction. Great Britain has no separate prices by node.' : 'This is the price set one day before, not the real-time price.'} It is not what a household pays.`,
   };
 }

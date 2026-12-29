@@ -302,6 +302,13 @@ describe('reserves', () => {
     const part = await reserves({ asset: 'cbBTC' }, from(107_100n, four(null)), now);
     expect(part).toMatchObject({ status: 'covered_where_read', backed: null, supply_complete: false });
     expect(part.answer).toContain('cbBTC on Solana was not read');
+    expect(part.answer).toMatch(/^The attested reserve of cbBTC is 107100 BTC/);
+    const near = await reserves({ asset: 'cbBTC' }, from(99n, [['Ethereum', 100n], ['Solana', null]]), now);
+    expect(near.answer).toContain('99.00% of the supply that was read');
+    expect(near.answer).toContain('supply on Ethereum is 100 cbBTC, as read');
+    expect(near.answer).toContain('can only lower the ratio');
+    expect(near.answer).toContain('Not confirmed: the reported reserves');
+    expect((await reserves({ asset: 'stETH' }, from(999_999n, [['Ethereum', 1_000_000n]]), now)).answer).toContain('99.99% of its supply');
     expect(await reserves({ asset: 'wrapped bitcoin' }, from(200n, [['Ethereum', 100n]]), now)).toMatchObject({ asset: 'WBTC', backed: null });
   });
   it('does not call a gap of timing a shortfall, nor a real one a detail', async () => {

@@ -2,8 +2,8 @@ import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 import { grabJson, list } from './get.ts';
 
 /** our word → [name at OSV, name at deps.dev] */
-const HOMES: Record<string, [string, string]> = { npm: ['npm', 'npm'], pypi: ['PyPI', 'pypi'], cargo: ['crates.io', 'cargo'], go: ['Go', 'go'], maven: ['Maven', 'maven'], nuget: ['NuGet', 'nuget'], gem: ['RubyGems', 'rubygems'] };
-const WORDS: [RegExp, string][] = [[/^(npm|npmjs|node|nodejs|node\.js|javascript|typescript)$/i, 'npm'], [/^(pypi|pip|python)$/i, 'pypi'], [/^(cargo|crates|crates\.io|crate|rust)$/i, 'cargo'], [/^(go|golang)$/i, 'go'], [/^(maven|java)$/i, 'maven'], [/^(nuget|\.net|dotnet)$/i, 'nuget'], [/^(gem|rubygems|ruby)$/i, 'gem']];
+const HOMES: Record<string, [string, string]> = { npm: ['npm', 'npm'], pypi: ['PyPI', 'pypi'], cargo: ['crates.io', 'cargo'], go: ['Go', 'go'], maven: ['Maven', 'maven'], nuget: ['NuGet', 'nuget'], gem: ['RubyGems', 'rubygems'], composer: ['Packagist', ''] };
+const WORDS: [RegExp, string][] = [[/^(npm|npmjs|node|nodejs|node\.js|javascript|typescript)$/i, 'npm'], [/^(pypi|pip|python)$/i, 'pypi'], [/^(cargo|crates|crates\.io|crate|rust)$/i, 'cargo'], [/^(go|golang)$/i, 'go'], [/^(maven|java)$/i, 'maven'], [/^(nuget|\.net|dotnet)$/i, 'nuget'], [/^(gem|rubygems|ruby)$/i, 'gem'], [/^(composer|packagist|php)$/i, 'composer']];
 const FILL = new Set('a an and any at audit check cve cves dependency does find for from has have in is it its known latest library module of on package please release review safe scan secure security test that the there this to using version vulnerabilities vulnerability vulnerable what with'.split(' '));
 const VERSION = /^[v=]*(\d+(?:\.\d+)*(?:[-+.]?[0-9a-z][0-9a-z.+-]*)?)$/i;
 
@@ -17,17 +17,18 @@ export function target(text: string): Target | null {
   if ((t.match(/\bpkg:/gi)?.length ?? 0) > 1) return null;
   const purl = /\bpkg:([a-z]+)\/([^@\s?]+)(?:@([^\s?#]+))?/i.exec(t);
   if (purl) { const home = WORDS.find(([r]) => r.test(purl[1]))?.[1]; try { const name = decodeURIComponent(purl[2]); return home && NAME.test(name) ? { home, name: home === 'maven' ? name.replace('/', ':') : name, version: purl[3] ? decodeURIComponent(purl[3]) : null } : null; } catch { return null; } }
-  let home: string | null = /[a-z\d\]]\s*==\s*\d/i.test(t) ? 'pypi' : null, version: string | null = null;
+  let home: string | null = null, version: string | null = null, spare: string | null = null;
   const names: string[] = [];
   // A range such as ~=3.2 is not one version.
   if (/[~<>^!]=?\s*\d/.test(t)) throw new InputError('This is a range of versions. Give the one version that is installed, for example django==3.2.1.');
+  let before = '', bare = '';
   for (let w of t.replace(/[(),"'`]/g, ' ').replace(/==/g, '@').split(/\s+/).filter(Boolean)) {
     if (/^https?:\/\//i.test(w)) {
-      const u = /^https?:\/\/(?:www\.)?(npmjs\.com\/package|pypi\.org\/project|crates\.io\/crates|pkg\.go\.dev|nuget\.org\/packages|rubygems\.org\/gems)\/([^\s#?]+?)\/?$/i.exec(w);
+      const u = /^https?:\/\/(?:www\.)?(npmjs\.com\/package|pypi\.org\/project|crates\.io\/crates|pkg\.go\.dev|nuget\.org\/packages|rubygems\.org\/gems|packagist\.org\/packages)\/([^\s#?]+?)\/?$/i.exec(w.replace(/(packagist\.org\/packages\/[^/#]+\/[^/#]+)#/i, '$1/'));
       if (!u) return null;
-      home = { n: u[1].toLowerCase().startsWith('npm') ? 'npm' : 'nuget', p: u[1].toLowerCase().startsWith('pypi') ? 'pypi' : 'go', c: 'cargo', r: 'gem' }[u[1][0].toLowerCase()]!;
+      home = u[1].toLowerCase().startsWith('packagist') ? 'composer' : { n: u[1].toLowerCase().startsWith('npm') ? 'npm' : 'nuget', p: u[1].toLowerCase().startsWith('pypi') ? 'pypi' : 'go', c: 'cargo', r: 'gem' }[u[1][0].toLowerCase()]!;
       const parts = u[2].split('/');
-      const cut = parts[0].startsWith('@') ? 2 : home === 'go' ? parts.length : 1;
+      const cut = parts[0].startsWith('@') || home === 'composer' ? 2 : home === 'go' ? parts.length : 1;
       const tail = parts.slice(cut).filter((x) => !['v', 'versions'].includes(x)).join('/');
       const [name, pin] = parts.slice(0, cut).join('/').split(/(?<=.)@/);
       names.push(name);
@@ -36,9 +37,16 @@ export function target(text: string): Target | null {
     }
     const prefix = /^([a-z.]+)[:/](?=[^/])(.+)$/i.exec(w);
     const known = prefix && WORDS.find(([r]) => r.test(prefix[1]))?.[1];
-    if (known && !/^go(lang)?\.org/i.test(w)) { home = known; w = prefix![2]; }
+    // "composer/composer" and "php/x" are whole names of PHP packages.
+    if (known && !((home || known === 'composer') && w[prefix![1].length] === '/') && !/^go(lang)?\.org/i.test(w)) { home = known; w = prefix![2]; }
     const only = WORDS.find(([r]) => r.test(w))?.[1];
-    if (only && !(home && names.length === 0 && only === home && /^(typescript|node|javascript|rust|crate|pip|maven|ruby)$/i.test(w))) { home ??= only; continue; }
+    if (only && !(home && names.length === 0 && only === home && /^(typescript|node|javascript|rust|crate|pip|maven|ruby|php|composer)$/i.test(w))) {
+      // "php on npm": the word after "on" is the registry, and the one before it is the name.
+      if (home && only !== home && bare && /^(on|in|from|at)$/i.test(before)) { spare = bare; home = only; } else if (home && only !== home) spare = w; else if (!home) { home = only; bare = w; }
+      before = w; continue;
+    }
+    const php = /^([a-z0-9_.-]+\/[a-z0-9_.-]+):(v?\d[\w.-]*)$/i.exec(w);
+    if (php && VERSION.test(php[2])) { names.push(php[1]); version = VERSION.exec(php[2])![1]; continue; }
     const jar = /^([a-z][\w.-]*:[\w.-]+):(\d[\w.+-]*)$/i.exec(w);
     if (jar) { home ??= 'maven'; names.push(jar[1]); version = jar[2]; continue; }
     const cut = w.lastIndexOf('@');
@@ -46,9 +54,12 @@ export function target(text: string): Target | null {
     else if (w === '@') continue;
     else if (w.startsWith('@') && VERSION.test(w.slice(1))) { version = VERSION.exec(w.slice(1))![1]; continue; }
     if (VERSION.test(w)) { version = VERSION.exec(w)![1]; continue; }
-    if (FILL.has(w.toLowerCase())) continue;
+    if (FILL.has(w.toLowerCase())) { before = w; continue; }
     names.push(w);
   }
+  // "npm php": the second word is the name.
+  if (!names.length && spare) names.push(spare);
+  if (!home && /[a-z\d\]]\s*==\s*\d/i.test(t) && !names[0]?.includes('/')) home = 'pypi';
   if (names.length !== 1 || !NAME.test(names[0]) || names[0].split('/').includes('..')) return null;
   if (!home && /^[\w.-]+:[\w.-]+$/.test(names[0])) home = 'maven';
   if (!home && names[0].startsWith('@')) home = 'npm';
@@ -88,18 +99,42 @@ async function known(home: string, name: string, version: string): Promise<Vuln[
 }
 const released = async (home: string, name: string) => { const v = await grabJson<Versions>(`https://api.deps.dev/v3/systems/${HOMES[home][1]}/packages/${encodeURIComponent(name)}`); if (v && !Array.isArray(v.versions)) throw new UpstreamError('deps.dev: no list'); return v; };
 
+/** PHP packages have a list of their own: deps.dev does not hold them. The newest version comes first. */
+async function php(name: string): Promise<Versions | null> {
+  const id = name.toLowerCase();
+  if (!/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(id)) return null;
+  const r = await grabJson<{ packages?: Record<string, { version: string; abandoned?: unknown }[]> }>(`https://repo.packagist.org/p2/${id}.json`);
+  if (!r) return null;
+  const all = r.packages?.[id];
+  if (!Array.isArray(all) || all.some((x) => typeof x?.version !== 'string')) throw new UpstreamError('Packagist: no list');
+  const best = all.find((x) => /^v?\d+(\.\d+)*$/.test(x.version)) ?? all[0];
+  return { versions: all.map((x) => ({ versionKey: { version: x.version }, isDefault: x === best, isDeprecated: !!all[0].abandoned })) };
+}
+
 export async function packages(q: { target: string }): Promise<Answer> {
   if (!clean(q.target)) throw new InputError('Give "target": a package and its version, for example npm lodash 4.17.20.');
-  const base = { source: 'OSV.dev for the flaws, deps.dev for the released versions (CC BY 4.0)', as_of: new Date().toISOString() };
+  const base = { source: 'OSV.dev for the flaws, deps.dev (CC BY 4.0) for the released versions, Packagist for those of PHP packages', as_of: new Date().toISOString() };
   const none = { package: null as string | null, ecosystem: null as string | null, version: null as string | null, verdict: null, vulnerability_count: null, issues: [] as string[] };
   const t = target(q.target);
   if (!t) {
-    const say = 'We review only a published package by name: npm, PyPI, crates.io, Go, Maven, NuGet or RubyGems. We did not look at this code, contract or site, so we have no opinion on it. No finding here is not a pass.';
+    const say = 'We review only a published package by name: npm, PyPI, crates.io, Go, Maven, NuGet, RubyGems or Packagist. We did not look at this code, contract or site, so we have no opinion on it. No finding here is not a pass.';
     return { ...base, status: 'not_covered', ...none, summary: say, answer: say };
   }
   let home = t.home, found: Versions | null = null;
-  const tried = home ? [home] : ['npm', 'pypi', 'cargo', 'gem'];
-  const got = (await Promise.all(tried.map(async (h) => ({ h, v: await released(h, t.name) })))).filter((x) => x.v?.versions?.length);
+  // Only PHP packages have a plain "maker/name".
+  const slash = /^[^@/]+\/[^/]+$/.test(t.name);
+  const dotted = /^[^@/]*\.[^/]*\//.test(t.name); // a Go module starts with a site name
+  const tried = home ? [home] : dotted ? (slash ? ['go', 'composer'] : ['go']) : slash ? ['composer'] : ['npm', 'pypi', 'cargo', 'gem'];
+  if (t.version && (home === 'composer' || slash) && /^dev-|-dev$/i.test(t.version)) {
+    const say = `"${t.version}" is a branch under development, not a released version. Its code changes, so a list of flaws by version says nothing about it.`;
+    return { ...base, status: 'not_covered', ...none, package: t.name, version: t.version, summary: say, answer: say };
+  }
+  const seen = await Promise.all(tried.map(async (h) => ({ h, v: await (h === 'composer' ? php(t.name) : released(h, t.name)) })));
+  const got = seen.filter((x) => x.v?.versions?.length);
+  if (!got.length && seen.some((x) => x.h === 'composer' && x.v)) {
+    const say = `"${t.name}" is on Packagist, but without any released version, so no list of flaws by version can be asked about it. That is no sign that it is safe.`;
+    return { ...base, status: 'no_such_version', ...none, package: t.name, ecosystem: 'Packagist', version: t.version, summary: say, answer: say };
+  }
   const has = (v: Versions) => v.versions.find((x) => x.versionKey.version.replace(/^v/, '') === t.version?.replace(/^v/, ''));
   const with_ = t.version ? got.filter((x) => has(x.v!)) : got;
   const left = with_.length ? with_ : got;
@@ -112,7 +147,7 @@ export async function packages(q: { target: string }): Promise<Answer> {
     return { ...base, status: 'several_packages', ...none, package: t.name, summary: say, answer: say };
   }
   if (!left.length) {
-    const say = `No package "${t.name}" was found in ${list(tried.map((h) => HOMES[h][0]), 'or')}. A vulnerability database would show 0 flaws for this name, and that 0 means nothing. A name that does not exist can also be an invented one: do not install it if it appears later.`;
+    const say = `No package "${t.name}" was found in ${list(tried.map((h) => HOMES[h][0]), 'or')}. A vulnerability database would show 0 flaws for this name, and that 0 means nothing. ${home ? '' : slash ? 'It can still be a repository on GitHub, which we did not look for.' : 'We did not look in Go, Maven, NuGet or Packagist, so name the registry if it is one of those.'} A name that exists nowhere can be an invented one: do not install it if it appears later.`.replace(/ {2,}/g, ' ');
     return { ...base, status: 'no_such_package', ...none, package: t.name, summary: say, answer: say };
   }
   home = left[0].h; found = left[0].v!;
@@ -124,14 +159,14 @@ export async function packages(q: { target: string }): Promise<Answer> {
     return { ...base, status: 'no_such_version', ...none, package: t.name, ecosystem: HOMES[home][0], version: t.version, summary: say, answer: say };
   }
   const version = pick.versionKey.version;
-  const flaws = merge(await known(home, t.name, version));
+  const flaws = merge(await known(home, home === 'composer' ? t.name.toLowerCase() : t.name, version));
   const worst = flaws[0]?.rank ?? -2;
   const count = (s: string) => flaws.filter((f) => f.severity === s).length;
   const parts = ['MALICIOUS', 'CRITICAL', 'HIGH', 'MODERATE', 'LOW'].filter(count).map((s) => `${count(s)} ${s.toLowerCase()}`);
   const open = flaws.filter((f) => !f.severity).length;
   if (open) parts.push(`${open} without a grade`);
   const free = t.version ? '' : ` You gave no version, so this is for the default one, ${version}. Your own copy can be different.`;
-  const old = pick.isDeprecated ? ' The authors marked this version as deprecated.' : '';
+  const old = pick.isDeprecated ? ` The authors marked this ${home === 'composer' ? 'package as abandoned' : 'version as deprecated'}.` : '';
   const say = !flaws.length
     ? `OSV knows no flaw in ${label} ${version}, and the version is real. This means "nothing reported yet", not "secure": nobody checked the code for this answer.${old}${free}`
     : worst === 9 ? `${label} ${version} is reported as MALICIOUS (${flaws[0].id}). Do not install it. If you did, treat the machine and its keys as stolen.${free}`

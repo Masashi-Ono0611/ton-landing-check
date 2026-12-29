@@ -145,6 +145,17 @@ async function coinUsd(symbol: string): Promise<number | null> {
 /** Small amounts in full digits, not as 1.2e-7. */
 export const smallUsd = (n: number) => `$${n.toLocaleString('en-US', { maximumSignificantDigits: 3 })}`;
 
+/** Two block numbers with "to" between them, or null. Two blocks to compare are not a range. */
+export function rangeIn(text: string): [bigint, bigint] | null {
+  const t = text.trim(), n = String.raw`#?(\d{1,3}(?:,\d{3})+|\d+)(?!,?\d|\.\d)`, to = String.raw`\s*(?:-|–|to|through|until|\.\.+)\s*(?:block )?`, name = String.raw`\bblocks?(?: (?:numbers?|range|heights?))?:?\s+`;
+  const m = [`${name}(?:from )?${n}${to}${n}`, `\\bbetween ${name}${n}\\s+and\\s+(?:block )?${n}`, `^${n}${to}${n}$`].map((r) => new RegExp(r, 'i').exec(t)).find((x) => x);
+  if (!m || /\b(compare|versus|vs|difference|changed?)\b/i.test(t)) return null;
+  // The digits of L2 or EIP-1559 are part of a name.
+  if (/\d/.test(t.replace(m[0], '').replace(/\b[a-z]+-?\d+\b/gi, ''))) throw new InputError('There are more numbers than one range of blocks. Ask about one range at a time.');
+  const [a, b] = [BigInt(m[1]!.replace(/,/g, '')), BigInt(m[2]!.replace(/,/g, ''))];
+  return a < b ? [a, b] : [b, a];
+}
+
 /**
  * The network can put the whole question into "block". A sentence that names a block asks about that block,
  * and one that names another time cannot be answered with the price of now. Any other sentence asks for now.
@@ -153,7 +164,8 @@ export function blockIn(text: string): string {
   const t = text.trim();
   if (/^((the )?(latest|current)( block)?|now|null|none|n\/a)$/i.test(t)) return '';
   const said = [...t.matchAll(/\bblocks?(?:\s+(?:number|height|no\.?))?\s*#?\s*(\d[\d,]*)\b/gi)].map((m) => m[1]!.replace(/,$/, ''));
-  if (said.length > 1 || (said.length && /\b(average|mean|median|between|range|since|from|highest|lowest)\b/i.test(t))) throw new InputError('This service reads one block at a time, not a range of blocks.');
+  if (/\bblocks?\s+#?(?:\d{1,3}(?:,\d{3})+|\d+)(?!,?\d)\s*(,|and|&|or|vs\.?|versus|with|to|-|–)\s*#?\d/i.test(t)) throw new InputError('This service reads one block, or one range of blocks, at a time.');
+  if (said.length > 1 || (said.length && /\b(average|mean|median|between|range|since|from|highest|lowest)\b/i.test(t))) throw new InputError('Give the first and the last number of the range, for example "blocks 19000000 to 19000100", or one block.');
   if (said.length) return said[0]!;
   if (t.split(/\s+/).length < 3) return t;
   if (/\b(was|were|yesterday|ago|last(?! block)|previous|past|average|tomorrow|forecast|(?:19|20)\d\d-\d\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d)/i.test(t)) throw new InputError('This service reads the gas price of now, or of one block by its number. It has no price for another time.');
@@ -176,10 +188,43 @@ async function rollupFee(client: PublicClient, chain: string, price: bigint): Pr
   } catch { return null; } // the price itself is still a good answer
 }
 
+/** The first node refuses very old blocks, and the archive node has them. */
+const blockAt = (chain: string, blockNumber: bigint) => evm(chain).getBlock({ blockNumber }).catch(() => evm(chain, EVM[chain]!.archive).getBlock({ blockNumber }));
+/** The base fee over a range of blocks, which one call to a node can hold up to 1,024 of. */
+async function gasOver(chain: Exclude<ReturnType<typeof resolveChain>, 'ton'>, [a, b]: [bigint, bigint]): Promise<Answer> {
+  const count = Number(b - a) + 1;
+  if (count > 1024) throw new InputError(`This is a range of ${count.toLocaleString('en-US')} blocks. This service reads up to 1,024 at once.`);
+  const client = evm(chain), head = await client.getBlockNumber({ cacheTime: 0 });
+  if (b > head) throw new InputError(`${chain} has no block ${b} yet. The latest is ${head}.`);
+  const want = { blockCount: count, blockNumber: b, rewardPercentiles: [] };
+  const whole = async (node: PublicClient) => { // the list holds one more: the fee of the block after the range
+    const h = await node.getFeeHistory(want);
+    if (h.oldestBlock !== a || h.baseFeePerGas.length < count) throw new UpstreamError('the node gave another range of blocks');
+    return h.baseFeePerGas.slice(0, count);
+  };
+  // The first node keeps this list for recent blocks only, so older ranges come from the archive node.
+  let source = evmSource(chain);
+  const [first, last, read] = await Promise.all([blockAt(chain, a), blockAt(chain, b),
+    count <= 2 ? null : whole(client).catch(() => { source = `${chain} JSON-RPC via dRPC and PublicNode`; return whole(evm(chain, EVM[chain]!.archive)); }).catch(() => null)]);
+  if (first.baseFeePerGas == null || last.baseFeePerGas == null) throw new InputError(`Block ${first.baseFeePerGas == null ? a : b} on ${chain} has no base fee.`);
+  const g = (wei: bigint) => Number(formatGwei(wei)), at = (n: bigint) => new Date(Number(n) * 1000).toISOString(), span = `blocks from ${a} to ${b} on ${chain} (${at(first.timestamp)} to ${at(last.timestamp)})`;
+  const ends = { first_gwei: g(first.baseFeePerGas), last_gwei: g(last.baseFeePerGas), blocks: count, from_block: Number(a), to_block: Number(b), unit: 'gwei', chain, as_of: at(last.timestamp) };
+  const fees = count <= 2 ? [first.baseFeePerGas, last.baseFeePerGas].slice(0, count) : read;
+  if (!fees) return { gas_price_gwei: null, base_fee_gwei: null, average_gwei: null, ...ends, source: evmSource(chain), answer: `For the ${count} ${span} only the two ends could be read: the base fee was ${formatGwei(first.baseFeePerGas)} gwei in the first block and ${formatGwei(last.baseFeePerGas)} gwei in the last one. The public nodes did not give the blocks between them, so there is no average here.` };
+  const sorted = [...fees].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)), low = sorted[0]!, high = sorted[count - 1]!, where = (x: bigint) => Number(a) + fees.indexOf(x);
+  // Half a wei must not get lost on chains where the fee is a few wei.
+  const share = (sum: bigint, n: number) => Number((Number(sum) / n / 1e9).toPrecision(12)), text = (x: number) => x.toLocaleString('en-US', { maximumFractionDigits: 12, useGrouping: false });
+  const mean = share(fees.reduce((x, y) => x + y, 0n), count), mid = count % 2 ? g(sorted[(count - 1) / 2]!) : share(sorted[count / 2 - 1]! + sorted[count / 2]!, 2);
+  return { gas_price_gwei: mean, base_fee_gwei: mean, average_gwei: mean, median_gwei: mid, lowest_gwei: g(low), lowest_block: where(low), highest_gwei: g(high), highest_block: where(high), ...ends, source,
+    answer: `Over the ${count} ${span} the base fee was ${text(mean)} gwei on average, with a median of ${text(mid)} gwei. The lowest was ${formatGwei(low)} gwei in block ${where(low)}, the highest ${formatGwei(high)} gwei in block ${where(high)}. It began at ${formatGwei(fees[0]!)} and ended at ${formatGwei(fees[count - 1]!)}. Tips are not included, and each block counts the same.` };
+}
+
 export async function gas(q: { chain: string; block?: string }): Promise<Answer> {
   if (!q.chain.trim()) throw new InputError('Missing "chain".');
   const chain = resolveChain(q.chain, '');
-  const named = blockIn(q.block ?? '');
+  const range = rangeIn(q.block ?? '');
+  if (range && range[0] !== range[1] && chain !== 'ton') return gasOver(chain, range);
+  const named = range ? String(range[0]) : blockIn(q.block ?? '');
   if (named && !/^#?(\d+|\d{1,3}(,\d{3})+)$/.test(named)) throw new InputError(`"${q.block}" is not a block number.`);
   const wanted = named.replace(/[,#]/g, '');
   if (chain === 'ton') {
@@ -197,7 +242,7 @@ export async function gas(q: { chain: string; block?: string }): Promise<Answer>
   const { symbol } = EVM[chain];
   const gwei = (wei: bigint) => Number(formatGwei(wei));
   if (wanted) {
-    const b = await client.getBlock({ blockNumber: BigInt(wanted) }).catch((e) => {
+    const b = await blockAt(chain, BigInt(wanted)).catch((e) => {
       if (e instanceof BlockNotFoundError) throw new InputError(`${chain} has no block ${wanted} yet.`);
       throw e;
     });
