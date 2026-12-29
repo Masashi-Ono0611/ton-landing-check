@@ -15,6 +15,36 @@ const COUNTRY: Record<string, string> = { uk: 'GB', 'great britain': 'GB', usa: 
 const NATION: Record<string, string> = { england: 'ENG', scotland: 'SCT', wales: 'WLS', 'northern ireland': 'NIR' };
 const ALIAS: Record<string, string> = { 'port elizabeth': 'gqeberha', 'new york': 'new york city', nyc: 'new york city', la: 'los angeles', sf: 'san francisco', bombay: 'mumbai', calcutta: 'kolkata', madras: 'chennai', bangalore: 'bengaluru', saigon: 'ho chi minh city', 'quebec city': 'quebec', kiev: 'kyiv', peking: 'beijing', delhi: 'delhi', 'mexico': 'mexico city', cologne: 'koln' };
 
+/** Large regions, each with cities that stand for its parts. Without this, "US Midwest" is the small town of Midwest in Wyoming. */
+export const REGIONS: Record<string, string[]> = Object.fromEntries(`midwest|midwestern:Chicago, Illinois;Minneapolis, Minnesota;Kansas City, Missouri;Columbus, Ohio
+northeast|northeastern:New York City;Boston, Massachusetts;Philadelphia, Pennsylvania;Buffalo, New York
+southeast|southeastern:Atlanta, Georgia;Miami, Florida;Charlotte, North Carolina;Nashville, Tennessee
+southwest|southwestern:Phoenix, Arizona;Las Vegas, Nevada;Albuquerque, New Mexico;El Paso, Texas
+pacific northwest|northwest:Seattle, Washington;Portland, Oregon;Spokane, Washington;Boise, Idaho
+mid atlantic:Philadelphia, Pennsylvania;Washington, DC;Baltimore, Maryland;Richmond, Virginia
+new england:Boston, Massachusetts;Hartford, Connecticut;Portland, Maine;Burlington, Vermont
+great plains|central plains:Oklahoma City, Oklahoma;Omaha, Nebraska;Wichita, Kansas;Rapid City, South Dakota
+tornado alley:Dallas, Texas;Oklahoma City, Oklahoma;Wichita, Kansas;Omaha, Nebraska
+gulf coast:Houston, Texas;New Orleans, Louisiana;Mobile, Alabama;Tampa, Florida
+east coast|eastern seaboard:New York City;Boston, Massachusetts;Norfolk, Virginia;Miami, Florida
+west coast:Los Angeles, California;San Francisco, California;Portland, Oregon;Seattle, Washington
+great lakes:Chicago, Illinois;Detroit, Michigan;Cleveland, Ohio;Buffalo, New York
+northern california:San Francisco, California;Sacramento, California;Redding, California
+southern california:Los Angeles, California;San Diego, California;Riverside, California
+gulf coast of florida|florida gulf coast|west coast of florida:Tampa, Florida;Fort Myers, Florida;Pensacola, Florida
+florida panhandle|panhandle of florida:Pensacola, Florida;Panama City, Florida;Tallahassee, Florida
+south florida|southern florida:Miami, Florida;West Palm Beach, Florida;Key West, Florida
+gulf coast of texas|texas gulf coast|texas coast:Houston, Texas;Corpus Christi, Texas;Galveston, Texas
+caribbean:Santo Domingo, Dominican Republic;San Juan, Puerto Rico;Kingston, Jamaica;Port-au-Prince, Haiti`.split('\n').flatMap((l) => { const [names, list] = l.split(':'); return names.split('|').map((n) => [n, list.split(';')]); }));
+const US = '(?:us|u s|usa|u s a|united states|american)';
+/** The region that is named, with its cities. A longer name with other words in it, such as "Midwest City, Oklahoma", is not a region. */
+export function regionIn(text: string): { name: string; cities: string[] } | null {
+  const t = plain(text), any = Object.keys(REGIONS).sort((a, b) => b.length - a.length).join('|');
+  const one = `(?:the )?(?:${US} )?(${any})(?: (?:region|area|states|coastline))?(?: (?:of|in) (?:the )?${US})?(?: ${US})?`;
+  const m = new RegExp(`^${one}$`).exec(t) ?? new RegExp(`\\b(?:in|for|at|near|over|across|along|on|hit|hitting|affect|affecting|threaten|threatening) ${one}(?= (?:today|tonight|tomorrow|now|right now|next|(?:over|in|within|during|for) (?:the )?(?:next|coming)|this (?:week|weekend|morning|afternoon|evening))\\b|$)`).exec(t);
+  return m ? { name: m[1].replace(/\b(?!of\b)[a-z]/g, (c) => c.toUpperCase()), cities: REGIONS[m[1]] } : null;
+}
+
 let codes: Map<string, string> | null = null;
 /** ISO code of a country named in words or by its code. */
 export function countryOf(text: string): string | null {
@@ -77,6 +107,8 @@ export function resolve(text: string, cities: Cities): Place {
     if (Math.abs(lat) > 90 || Math.abs(lon) > 180) throw new InputError('This is not a latitude and a longitude.');
     return { name: `${lat}, ${lon}`, lat, lon, country: '', region: '', zone: nearZone(lat, lon, cities), also: null };
   }
+  const wide = regionIn(t);
+  if (wide) { const p = resolve(wide.cities[0], cities); return { ...p, also: null, note: `${wide.name} is a large region, and this is only for one city in it, ${p.name}. Other parts can be very different.` }; }
   const whole = [t];
   let asked = whole;
   // The network can put a whole question here.
@@ -127,9 +159,9 @@ export function resolve(text: string, cities: Cities): Place {
     // The port, the bay or the airport of a city has the weather of that city.
     const parts = one.replace(/^(?:the\s+)?(?:port of|city of|greater) (?=\p{Lu})/iu, (m) => (b.has(plain(one.split(',')[0])) ? m : '')).split(',').map((s) => s.trim()).filter(Boolean);
     if (parts.length && !b.has(plain(parts[0]))) parts[0] = parts[0].replace(/\s+(?:bay|harbou?r|(?:metro(?:politan)? )?area|(?:international )?airport)$/i, '');
-    const wide = parts.length === 1 ? areaOf(parts[0]) : null;
-    if (wide) area = clean(parts[0], 40);
-    rows = wide ?? (parts.length ? find(parts[0], parts.slice(1)) : null);
+    const whole_ = parts.length === 1 ? areaOf(parts[0]) : null;
+    if (whole_) area = clean(parts[0], 40);
+    rows = whole_ ?? (parts.length ? find(parts[0], parts.slice(1)) : null);
     const w = parts.join(', ').split(/\s+/);
     if (parts.length === 1) for (let n = w.length - 1; n > 0 && !rows; n--) rows = find(w.slice(0, n).join(' '), [w.slice(n).join(' ')]);
     if (rows) all.push([...rows].sort((x, y) => y[5] - x[5]));

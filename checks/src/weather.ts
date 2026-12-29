@@ -1,7 +1,7 @@
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 import { grabJson, list, plain, round } from './get.ts';
 import { cached, type Open } from './price.ts';
-import { UnknownPlace, areaIn, localDay, locate, moment, nearZone, which, type Cities, type Place } from './place.ts';
+import { UnknownPlace, areaIn, localDay, locate, moment, nearZone, regionIn, resolve, which, type Cities, type Place } from './place.ts';
 
 const HOUR = 3600_000;
 type Block = { summary?: { symbol_code: string }; details?: { precipitation_amount?: number; air_temperature_max?: number; air_temperature_min?: number; probability_of_precipitation?: number } };
@@ -163,9 +163,24 @@ async function zone(e: UnknownPlace, cities: Cities, open: Open): Promise<Place 
   return { ...at, area_id: id, name: `${clean(found.name, 80)}, US`, country: 'US', zone: nearZone(found.lat, found.lon, cities), also: null, note: `This is an area of the ${NWS}. The point that we used is near its middle (${found.lat}, ${found.lon}).${more ? ' There are more areas with this name, farther from the coast.' : ''}` };
 }
 
-export async function storm(q: { location: string; window_hours: string }, cities: Cities, now = Date.now(), open: Open = new Map()): Promise<Answer> {
+export async function storm(q: { location: string; window_hours: string }, cities: Cities, now = Date.now(), open: Open = new Map(), window?: ReturnType<typeof span>): Promise<Answer> {
+  const wide = regionIn(q.location);
+  if (wide) {
+    // One window for all: "tomorrow" can be two dates in two time zones.
+    const when = span(q.window_hours || q.location, resolve(wide.cities[0], cities).zone, now);
+    const parts = (await Promise.all(wide.cities.map((c) => storm({ location: c, window_hours: '' }, cities, now, open, when).catch((e) => { if (e instanceof InputError) throw e; return null; })))).filter((x) => x !== null);
+    if (!parts.length) throw new UpstreamError('The weather services did not answer.');
+    const by = [...parts].sort((x, y) => Number(y.risk_score) - Number(x.risk_score) || Number(y.peak_gust_kmh) - Number(x.peak_gust_kmh)), top_ = by[0];
+    const live = [...new Set(parts.flatMap((x) => (x.official_alerts as string[] | null) ?? []))], part = parts.length < wide.cities.length || parts.some((x) => x.official_alerts === null), events = part && !live.length ? null : live;
+    const told = by.map((x) => `${x.location} ${x.risk_level} (${x.risk_score}${(x.official_alerts as string[] | null)?.length ? `, official alerts: ${list(x.official_alerts as string[])}` : ''}${x.official_alerts === null ? ', official alerts not read' : ''}; ${x.peak_gust_kmh === null ? `wind up to ${x.wind_max_kmh} km/h` : `gusts up to ${x.peak_gust_kmh} km/h`}, ${x.precipitation_mm} mm)`);
+    return {
+      ...top_, location: wide.name, status: live.length ? 'alert_in_force' : events ? 'no_alert_in_force' : 'alerts_not_read', official_alerts: events, alerts_complete: !part, highest_at: top_.location,
+      by_city: by.map((x) => ({ location: x.location, risk_score: x.risk_score, risk_level: x.risk_level, peak_gust_kmh: x.peak_gust_kmh, precipitation_mm: x.precipitation_mm, official_alerts: x.official_alerts })),
+      answer: `${wide.name}, ${top_.window}: storm risk ${top_.risk_level} (${top_.risk_score}), the highest of the ${parts.length} cities that we read. ${told.join('; ')}.${parts.length < wide.cities.length ? ` ${wide.cities.length - parts.length} more could not be read.` : ''} A region has more places than these, so a storm between them is not seen here. The grade comes from our own fixed limits, not from an official scale.`,
+    };
+  }
   const p = await locate(q.location, cities, open).catch((e) => (e instanceof UnknownPlace ? zone(e, cities, open) : Promise.reject(e)));
-  const w = span(q.window_hours || q.location, p.zone, now);
+  const w = window ?? span(q.window_hours || q.location, p.zone, now);
   const maybe = p.country === 'US' || !p.country;
   const [met, us, alerts] = await Promise.all([global(p, open), american(p).catch(() => undefined), maybe ? grabJson<Alerts>(`https://api.weather.gov/alerts/active?${'area_id' in p ? `zone=${p.area_id}` : `point=${p.lat.toFixed(3)},${p.lon.toFixed(3)}`}`).catch(() => null) : null]);
   // Coordinates have no country. The US service then shows by its forecast if the point is inside its area.

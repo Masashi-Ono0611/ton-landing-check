@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forget } from '../src/price.ts';
 import { merge, packages, target } from '../src/packages.ts';
 import { papers, standing, words } from '../src/papers.ts';
-import { areaIn, countryOf, localDay, moment, resolve, type Cities, locate } from '../src/place.ts';
+import { REGIONS, areaIn, countryOf, localDay, moment, regionIn, resolve, type Cities, locate } from '../src/place.ts';
 import { power, start, unzip, zone } from '../src/power.ts';
 import { rates, type Table } from '../src/rates.ts';
 import { core, registry, vendor } from '../src/registry.ts';
@@ -152,6 +152,26 @@ describe('weather', () => {
     const a = await storm({ location: 'Point A to Point B Bay', window_hours: '24' }, cities, NOW);
     expect(a).toMatchObject({ location: 'Point A to Point B Bay out to 10 NM, US', status: 'no_alert_in_force' }); expect(a.answer).toContain('(35.5, -121)');
     await expect(storm({ location: 'Point C to Point D Bay', window_hours: '24' }, cities, NOW)).rejects.toThrow(/No place/);
+  });
+  it('reads a large region at several cities, and says where the risk is highest', async () => {
+    const alert = { features: [{ properties: { event: 'Winter Storm Warning', severity: 'Severe', ends: null, expires: '', onset: null } }] };
+    web([['api.met.no', met(day24)], ['/points/', 404], ['point=44.', alert], ['/alerts/', { features: [] }]]);
+    const a = await storm({ location: 'US Midwest', window_hours: '24' }, cities, NOW);
+    expect(a).toMatchObject({ location: 'Midwest', status: 'alert_in_force', highest_at: 'Minneapolis, MN, US', official_alerts: ['Winter Storm Warning'], risk_level: 'HIGH' }); expect(a.by_city).toHaveLength(4);
+    expect(a.answer).toMatch(/highest of the 4 cities.*Minneapolis, MN, US HIGH.*Chicago/);
+    expect(await storm({ location: 'What is the storm risk in the US Midwest over the next 24 hours?', window_hours: '' }, cities, NOW)).toMatchObject({ location: 'Midwest', window: 'the next 24 hours' });
+    // One city whose alerts are not read must hide neither a warning nor the gap.
+    web([['api.met.no', met(day24)], ['/points/', 404], ['point=44.', alert], ['point=41.', 500], ['/alerts/', { features: [] }]]);
+    expect(await storm({ location: 'Midwest', window_hours: '24' }, cities, NOW)).toMatchObject({ status: 'alert_in_force', official_alerts: ['Winter Storm Warning'], alerts_complete: false });
+    web([['api.met.no', met(day24)], ['/points/', 404], ['point=41.', 500], ['/alerts/', { features: [] }]]);
+    expect(await storm({ location: 'Midwest', window_hours: '24' }, cities, NOW)).toMatchObject({ status: 'alerts_not_read', official_alerts: null });
+    web([['api.met.no', 500], ['/points/', 404], ['/alerts/', { features: [] }]]); await expect(storm({ location: 'Midwest', window_hours: '24' }, cities, NOW)).rejects.toThrow(/did not answer/);
+  });
+  it('tells a region from a town with the same name', () => {
+    for (const t of ['Midwest, WY', 'Midwest City, Oklahoma', 'Southeast Asia', 'Plains, Georgia', 'What is the storm risk in Plains in the state of Georgia today?', 'Storm risk in the Midwest in the state of Wyoming', 'Caribbean Beach, Florida', 'Gulf Coast of Mexico', 'East Coast of Australia']) expect(regionIn(t), t).toBeNull();
+    for (const [t, n] of [['Gulf Coast of Florida', 'Gulf Coast of Florida'], ['the U.S. Midwest', 'Midwest'], ['Pacific Northwest, USA', 'Pacific Northwest'], ['Midwest of the United States', 'Midwest'], ['Northeastern US', 'Northeastern'], ['the Caribbean region', 'Caribbean']]) expect(regionIn(t!)?.name).toBe(n);
+    for (const list of Object.values(REGIONS)) for (const c of list) expect(resolve(c, cities).name, c).toContain(c.split(',')[0]);
+    expect(resolve('US Midwest', cities)).toMatchObject({ name: 'Chicago, IL, US', note: expect.stringContaining('only for one city') });
   });
   it('does not read a state as a part of another', () => { expect(areaIn('West Virginia')).toBeNull(); expect(areaIn('Eastern Tucker, West Virginia')).toEqual({ name: 'eastern tucker', state: 'WV' }); });
   it('finds an area that is named with its state', async () => {
