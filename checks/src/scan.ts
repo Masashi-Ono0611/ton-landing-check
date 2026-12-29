@@ -71,7 +71,7 @@ export async function scan(q: { url: string }, open: Open = new Map(), now = Dat
     lost = !final;
     if (final && at.href !== u.href) { const more = signs(at).filter((s) => s.weight >= 25 && !found.some((x) => x.why === s.why)); found.push(...more.map((s) => ({ ...s, why: `it leads to ${clean(final!, 60)}: ${s.why}` }))); }
   } catch { lost = true; }
-  const lists = [blocked && 'the malware and phishing filter of Cloudflare (1.1.1.2)', poland && 'the warning list of CERT Polska', ...(known && known.verdict !== 'anonymous' ? (known.listed_on as string[]) : [])].filter(Boolean) as string[];
+  const lists = [blocked && 'the malware and phishing filter of Cloudflare (1.1.1.2)', poland && 'the warning list of CERT Polska', ...(known && !['anonymous', 'reported before'].includes(known.verdict as string) ? (known.listed_on as string[]) : [])].filter(Boolean) as string[];
   const read = [safe !== undefined && safe !== null, poland !== undefined && !isIp].filter(Boolean).length;
   if (!isIp && !read) throw new UpstreamError('no threat list could be read');
   const sum = Math.min(90, found.reduce((s, x) => s + x.weight, 0)), score = lists.length ? 98 : sum;

@@ -16,7 +16,7 @@ endpoints:
   - path: /ip
     external_path: /ip
     method: GET
-    description: "Reputation of one IP address: Spamhaus DROP, CINS Army, blocklist.de and Tor exits, with the network and its operator."
+    description: "Reputation of one IP address: Spamhaus DROP, CINS Army, blocklist.de, Emerging Threats, the count of IPsum and Tor exits, with the network, its operator and its country."
     intents: [THREAT_IP_REPUTATION_GENERAL]
     params:
       query:
@@ -52,6 +52,7 @@ output_schema:
     risk_score: { type: number }
     listed_on: { type: array }
     lists_read: { type: number }
+    country: { type: [string, "null"] }
     tor_exit: { type: boolean }
     asn: { type: [number, "null"] }
     operator: { type: [string, "null"] }

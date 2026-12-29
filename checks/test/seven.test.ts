@@ -73,6 +73,12 @@ describe('ip', () => {
     list({ cinsscore: 500 }); expect((await ip({ ip: '4.4.4.4' })).answer).toMatch(/Not read at the moment: CINS Army/); forget();
     list({ cinsscore: 500, 'blocklist.de': '', torproject: 500, asndrop: 500 }); await expect(ip({ ip: '4.4.4.4' })).rejects.toThrow(/too few/);
   });
+  it('weighs how many collected lists name an address', async () => {
+    const sums_ = (n: number) => `# head\n${'1.2.3.4\t1\n'.repeat(200)}3.3.3.3\t${n}\n3.3.3.33\t9\n`;
+    list({ ipsum: sums_(1) }); expect(await ip({ ip: '3.3.3.3' })).toMatchObject({ verdict: 'reported before', malicious: false, risk_score: 35, listed_on: ['IPsum'] });
+    forget(); list({ ipsum: sums_(5) }); const a = await ip({ ip: '3.3.3.3' }); expect(a.verdict).toBe('suspicious'); expect(a.answer).toContain('5 of the more than 30 lists');
+    forget(); list({ ipsum: sums_(3), cinsscore: '3.3.3.3' }); expect((await ip({ ip: '3.3.3.3' })).verdict).toBe('suspicious'); forget(); list({ ipsum: sums_(8) }); expect((await ip({ ip: '3.3.3.3' })).verdict).toBe('malicious');
+  });
   it('knows an address in any spelling', async () => {
     list(); expect(await ip({ ip: '0:0:0:0:0:ffff:0606:0606' })).toMatchObject({ ip: '6.6.6.6', verdict: 'malicious' }); expect((await ip({ ip: '2001:db8::' })).status).toBe('not_public');
     forget(); list({ 'blocklist.de': '2a01:0:0:0::5' }); expect((await ip({ ip: 'is 2a01::5 bad?' })).verdict).toBe('suspicious');
@@ -119,6 +125,14 @@ describe('contract', () => {
     expect(names('contract A { function setOwner(address o) public onlyOwner { owner=o; } function rescuer() external view returns (address) { return r; } function initialize() public { require(!initialized); initialized=true; } }')).toEqual([]);
     expect(names('contract A { /* tx.origin == owner */ string s = "selfdestruct("; }')).toEqual([]);
   });
+  it('reads a snippet without a contract around it', async () => {
+    expect(names('uint256 price = reserve0 / reserve1;')).toEqual([null]); expect(names('function f(uint a, uint b) external pure returns (uint) { unchecked { return a - b; } }')).toEqual(['SWC-101']);
+    expect(names('function f(uint a, uint b) external pure returns (uint) { require(a >= b); unchecked { return a - b; } }')).toEqual([]); expect(names('function f(uint a) external { require(msg.sender == owner); unchecked { b -= a; } }')).toEqual(['SWC-101']); expect(names('function f() external { unchecked { b -= 1; } }')).toEqual(['SWC-101']); expect(names('pragma solidity 0.7.6; contract C { struct S { uint x; } function f() external { S storage s; } }')).toEqual([]);
+    expect(names('function f() external { for (uint i; i < 9;) { unchecked { ++i; } } }')).toEqual([]);
+    expect(names('function pay() external { for (uint i; i < h.length; i++) { token.safeTransfer(h[i], s); } }')).toEqual(['SWC-113']);
+    expect(names('pragma solidity 0.4.24; contract A { struct Seed { uint a; } address owner; function f() public { Seed s; s.a = 1; } }')).toEqual(['SWC-109']);
+    expect((await contract({ contract: 'uint256 price = reserve0 / reserve1;', chain: '' }, NOW)).risk_level).toBe('HIGH'); expect((await contract({ contract: 'pool/Pool.sol::_onlyAdmin', chain: '' }, NOW)).answer).toMatch(/names a place in a source file/);
+  });
   it('reads a described fault, and does not guess about an unknown one', async () => {
     expect(await contract({ contract: 'The withdraw function makes an external call before updating the balance', chain: '' }, NOW)).toMatchObject({ risk_level: 'HIGH', verdict: 'vulnerable' });
     expect(await contract({ contract: 'is my token contract safe', chain: '' }, NOW)).toMatchObject({ status: 'nothing_to_read', risk_level: null });
@@ -150,6 +164,11 @@ describe('transaction risk', () => {
   it('reads call data', () => {
     const who = `${'0'.repeat(24)}${'ab'.repeat(20)}`;
     expect(calldata(`0x095ea7b3${who}${'f'.repeat(64)}`).signs[0]!.weight).toBe(50); expect(calldata(`0x095ea7b3${who}${'0'.repeat(64)}`).signs).toEqual([]); expect(calldata(`0xa22cb465${who}${'0'.repeat(63)}1`).signs[0]!.why).toMatch(/every NFT/); expect(calldata('0x').signs).toEqual([]);
+  });
+  it('does not grade a number that only one company knows', async () => { expect(await txrisk({ transaction: 'TX-677264', chain: '' }, lists, NOW)).toMatchObject({ status: 'not_enough', risk_level: 'UNKNOWN', risk_score: null }); expect((await txrisk({ transaction: '$40 for books', chain: '' }, lists, NOW)).risk_level).toBe('LOW'); });
+  it('reads the usual words of a payment desk', () => {
+    expect(described('Velocity: 1 payment this quarter')).toEqual([]); expect(described('normal velocity, velocity is low')).toEqual([]); expect(described('high velocity')).toHaveLength(1); const t0 = performance.now(); expect(described(`velocity${' '.repeat(5000)}high`)).toHaveLength(1); expect(performance.now() - t0).toBeLessThan(300); expect(described('$600 crypto-voucher purchase, cardholder velocity alert')).toHaveLength(3);
+    expect(described('online gambling without a licence')).toHaveLength(2); expect(described('no fraud alerts')).toEqual([]);
   });
   it('does not take a denied warning for a warning', () => { expect(described('not sanctioned, no mixer exposure')).toEqual([]); expect(described('The recipient is not a sanctioned party or mixer.')).toEqual([]); expect(described('funds from Tornado Cash')).toHaveLength(1); expect(described('9,900 split into five payments')).toHaveLength(1); });
   it('keeps unknown apart from low', async () => { web(() => ({ result: null })); expect(await go(`0x${'12'.repeat(32)}`)).toMatchObject({ status: 'not_found', risk_level: 'UNKNOWN', risk_score: null }); web(() => 500); expect(await go(`0x${'12'.repeat(32)}`)).toMatchObject({ status: 'not_read', risk_level: 'UNKNOWN' }); });
@@ -191,7 +210,37 @@ describe('books', () => {
     expect((await led('INV-1 500; INV-2 300', 'INV-1 500; INV-1 500; INV-2 300')).answer).toMatch(/more than once/);
   });
   it('does not compare two currencies, or one side alone', async () => { expect(await led('Invoice total EUR 100.00', 'ledger USD 100.00')).toMatchObject({ reconciled: false, discrepancy: null }); expect(await led('Invoice total 100.00')).toMatchObject({ status: 'not_enough', reconciled: false }); });
-  it('stays fast on odd text', () => { for (const x of [`1${' '.repeat(11_000)}!`, '9'.repeat(12_000), '10 x a at '.repeat(1200), '('.repeat(12_000)]) { const t = performance.now(); read(x); papersIn(x); expect(performance.now() - t).toBeLessThan(500); } });
+  it('reads the number of a contract as a number, not as a quantity', async () => {
+    web(() => ({ results: [] }));
+    expect(read('36C77622P0157, ELSEVIER INC.')).toMatchObject({ lines: [], total: null }); expect(read('purchase order 27000233 for $1,187.76').total).toBe(11_877_600); expect(read('USD382529.50 due').total).toBe(3_825_295_000);
+    expect(await po('Is purchase order 27000233 (AUTO PARTS LLC, $1,187.76) real?')).toMatchObject({ verified: false, amount: 1187.76, answer: expect.stringContaining('cannot be confirmed') });
+    const a = await po('Blue Inc., order of 3 March 2026', { invoice: 'USD 500.00', limit: '900' }); expect(a).toMatchObject({ verified: false, status: 'not_verified' }); expect(a.answer).toMatch(/inside the limit.*no figures here/);
+  });
+  it('looks a US federal order up', async () => {
+    const award = { 'Award ID': '36C77622P0157', 'Recipient Name': 'ELSEVIER INC.', 'Award Amount': 382529.5, 'Awarding Agency': 'Department of Veterans Affairs', 'Start Date': '2022-09-30', 'End Date': null, Description: 'JOURNALS' }; let asked = 0;
+    web((u, b) => { asked++; expect(b.filters.award_ids).toEqual(['36C77622P0157']); return { results: [award] }; });
+    expect(await po('36C776-22-P-0157', { invoice: 'USD 382,529.50', limit: 'USD 3,825,295' })).toMatchObject({ verified: true, vendor: 'ELSEVIER INC.', amount: 382529.5, discrepancy: 0, answer: expect.stringMatching(/Verified against the public record.*inside the limit/) });
+    expect(await order({ po_number: '36C77622P0157', vendor: 'Springer', order: '', invoice: 'USD 400,000', received: '', limit: '390000' }, NOW)).toMatchObject({ verified: false, discrepancy: 17470.5, discrepancies: [expect.stringContaining('Springer'), expect.stringContaining('17470.50'), expect.stringContaining('over the limit')] });
+    // A true order does not make a wrong bill right.
+    expect(await po('36C77622P0157', { invoice: 'USD 382,529.50', received: '0 units received' })).toMatchObject({ verified: false, discrepancies: [expect.stringContaining('nothing arrived')] });
+    expect(await po('36C77622P0157', { invoice: 'EUR 382,529.50', limit: '100' })).toMatchObject({ verified: false, discrepancy: null, discrepancies: [expect.stringContaining('EUR')] });
+    expect(await po('36C77622P0157', { invoice: '2 x Book @ 100.00 = 300.00; total USD 382,529.50' })).toMatchObject({ verified: false });
+    asked = 0; expect((await order({ po_number: 'LOCAL-123', vendor: '', order: 'see 36C77622P0157, total $382,529.50', invoice: '', received: '', limit: '' }, NOW)).verified).toBe(false); expect(asked).toBe(0); asked = 2;
+    await po('PO-4521, 10 units @ 5.00', { invoice: '10 units @ 5.00' }); expect(asked).toBe(2);
+    web(() => 500); expect((await po('36C77622P0157')).answer).toMatch(/did not answer/); web(() => ({ results: [award, award] })); expect((await po('36C77622P0157')).verified).toBe(false);
+  });
+  it('knows a budget from an amount, and reads "3 cases of GBP 342.50"', async () => {
+    const order_ = 'PO-Q88, Blue Oaks. 3 cases at GBP 342.50. The budget is 1028. Line authority is 342.50 per case inclusive.';
+    expect(await po(order_, { invoice: '3 cases of GBP 342.50' })).toMatchObject({ verified: true, amount: 1027.5, answer: expect.stringContaining('inside the limit of GBP 1028.00') });
+    expect(await po(order_.replace('1028', '1000'), { invoice: '3 cases of GBP 342.50' })).toMatchObject({ verified: false });
+    expect(await led('INV-4144 math check: 18 qty at $222.59, 0% tax, ledger posted $3974.62.', 'ledger posted $3974.62')).toMatchObject({ reconciled: false, discrepancy: 32, invoice_total: 4006.62 });
+  });
+  it('takes no code for a budget, and no service for a ledger', async () => {
+    expect((await po('Total $100; budget code 5000')).verified).toBe(false); expect((await po('2 x Pen @ 60.00; total $120; budget set at $100', { invoice: '2 x Pen @ 60.00' })).answer).toMatch(/over the limit/); expect(read('Contract    123456, $90').total).toBe(900_000);
+    expect(await led('Invoice total $100, ledger = $90', '$90')).toMatchObject({ invoice_total: 100, discrepancy: 10 });
+    expect(await led('Invoice total $100; ERP services total $200', 'Total $100')).toMatchObject({ reconciled: false });
+  });
+  it('stays fast on odd text', () => { for (const x of [`1${' '.repeat(11_000)}!`, '9'.repeat(12_000), '10 x a at '.repeat(1200), '('.repeat(12_000), `vendor${' '.repeat(11_000)}end`]) { const t = performance.now(); read(x); papersIn(x); expect(performance.now() - t).toBeLessThan(500); } });
   it('is not misled by what is left out', async () => {
     expect(await po('10 widgets received', { invoice: '10 widgets received' })).toMatchObject({ amount: null });
     expect(await led('Invoice total EUR 100', 'ledger USD 101', '2')).toMatchObject({ reconciled: false }); expect(await led('INV-1 EUR 5; INV-2 EUR 6', 'INV-1 USD 5; INV-2 USD 6')).toMatchObject({ reconciled: false, discrepancy: null });

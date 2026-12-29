@@ -167,6 +167,8 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 | The server itself, over TLS. Certificate dates of sites on Cloudflare: [Cert Spotter](https://sslmate.com/ct_search_api/), from public logs | Certificates |
 | [Cloudflare 1.1.1.2](https://developers.cloudflare.com/1.1.1.1/setup/#1111-for-families), the [warning list of CERT Polska](https://cert.pl/en/warning-list/), [RDAP.org](https://about.rdap.org/) | Links |
 | [Spamhaus DROP](https://www.spamhaus.org/drop/terms/) (© The Spamhaus Project SLU), [CINS Army](https://cinsscore.com/), [blocklist.de](https://www.blocklist.de/en/export.html), the [Tor exit list](https://check.torproject.org/), [Team Cymru](https://www.team-cymru.com/ip-asn-mapping) | IP addresses |
+| [Emerging Threats](https://rules.emergingthreats.net/) compromised IPs, [IPsum](https://github.com/stamparm/ipsum) (BSD and The Unlicense) | More IP lists. IPsum counts how many of its 30+ lists name an address |
+| [USAspending.gov](https://api.usaspending.gov/) | Purchase orders of the US federal government |
 | [Sourcify](https://sourcify.dev/) and public nodes | Contracts and transactions |
 
 ## Run it
