@@ -1,0 +1,69 @@
+version: "1"
+kind: miner
+slug: false-green-package
+protocol: generic
+name: "False Green: Package Review"
+description: "Known security flaws of one version of a published package. It first checks that the version exists, because a wrong name also shows 0 flaws."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /packages
+    external_path: /packages
+    method: GET
+    description: "Known flaws of a package version in npm, PyPI, crates.io, Go, Maven, NuGet or RubyGems, counted once each. From OSV."
+    intents: [SECURITY_REVIEW_GENERAL]
+    params:
+      query:
+        required:
+          - name: target
+            type: string
+            intents: ["*"]
+            description: "The package and its version, for example npm lodash 4.17.20."
+
+semantics:
+  supported_intents:
+    - SECURITY_REVIEW_GENERAL
+  signal_mapping:
+    label_field: verdict
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [target]
+  properties:
+    target:
+      type: string
+      description: "The package and its version, for example npm lodash 4.17.20."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    package: { type: [string, "null"] }
+    ecosystem: { type: [string, "null"] }
+    version: { type: [string, "null"] }
+    verdict: { type: [string, "null"] }
+    vulnerability_count: { type: [number, "null"] }
+    issues: { type: array }
+    summary: { type: string }
+    source: { type: [string, "null"] }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  SECURITY_REVIEW_GENERAL:
+    endpoint: /packages
+    input:
+      target: { from: target }
+    output:
+      verdict: { path: verdict }
+      vulnerability_count: { path: vulnerability_count }
+      issues: { path: issues }
+      summary: { path: summary }

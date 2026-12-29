@@ -18,6 +18,15 @@ It comes from our [TON miners](../miners/README.md). There, a red light ("aborte
 | `/price` | `CRYPTO_PRICE_USD` | "BTC is at this price" | When was the price written, and is it late? |
 | `/fx` | `CURRENCY_EXCHANGE_CONVERT` | "100 dollars is this many euros" | Of what time is the rate, and does a second source agree? |
 | `/macro` | `MACRO_ECONOMIC_INDICATOR_GENERAL` | "The latest rate is this" | Which year is "latest", and is it a count or an estimate? |
+| `/forecast` | `WEATHER_FORECAST_GENERAL` | "It will be 18 degrees" | Does a second forecast agree, and which place of that name is it? |
+| `/storm` | `STORM_ALERT_GENERAL` | "No storm alert" | Did we read the official alerts at all? |
+| `/recorded` | `WEATHER_FORECAST_VERIFY_GENERAL` | "That day had 13 degrees" | Who measured it, how far away, and on how many reports? |
+| `/registry` | `CORPORATE_REGISTRY_LOOKUP_GENERAL` | "The company is active" | When did somebody last check that record? |
+| `/vendor` | `VENDOR_VERIFY_GENERAL` | "The VAT number is valid" | Whose number is it? |
+| `/papers` | `ACADEMIC_SEARCH_GENERAL` | "There is a paper on it" | Was the paper retracted? |
+| `/packages` | `SECURITY_REVIEW_GENERAL` | "0 known flaws" | Does this version exist at all? |
+| `/power` | `GRID_POWER_PRICE_GENERAL` | "Power costs this much" | Is it this place, this hour and this market? |
+| `/rates` | `LOAN_INTEREST_RATE_QUOTE_GENERAL` | "The rate is 4.22%" | Which rate, of which day, and can you get it? |
 
 ## Try it
 
@@ -31,6 +40,15 @@ curl "https://false-green.ton-direct-miners.workers.dev/triage?cves=CVE-2014-016
 curl "https://false-green.ton-direct-miners.workers.dev/price?symbol=BTC"
 curl "https://false-green.ton-direct-miners.workers.dev/fx?from_currency=USD&to_currency=EUR&amount=100"
 curl "https://false-green.ton-direct-miners.workers.dev/macro?indicator=unemployment%20rate&country=Japan"
+curl "https://false-green.ton-direct-miners.workers.dev/forecast?location=Austin,%20Texas&window_hours=48"
+curl "https://false-green.ton-direct-miners.workers.dev/storm?location=Manila"
+curl "https://false-green.ton-direct-miners.workers.dev/recorded?location=London&date=2026-12-26"
+curl "https://false-green.ton-direct-miners.workers.dev/registry?company=Wirecard%20AG&jurisdiction=Germany"
+curl "https://false-green.ton-direct-miners.workers.dev/vendor?vendor=Acme%20Trading&vat_number=IE6388047V"
+curl "https://false-green.ton-direct-miners.workers.dev/papers?query=10.1016/S0140-6736(20)31180-6"
+curl "https://false-green.ton-direct-miners.workers.dev/packages?target=npm%20lodash%2099.9.9"
+curl "https://false-green.ton-direct-miners.workers.dev/power?node_or_zone=TH_NP15_GEN-APND&interval_start=2026-12-28T17:00:00Z"
+curl "https://false-green.ton-direct-miners.workers.dev/rates?rate=3-month%20term%20SOFR"
 ```
 
 ## Details worth knowing
@@ -48,6 +66,11 @@ curl "https://false-green.ton-direct-miners.workers.dev/macro?indicator=unemploy
 - **"Latest" can be a year old.** `/macro` always names the year. When a year has no value, it names the nearest one that has, but does not put it in the answer field.
 - **A question is read in full, or not answered.** `/price`, `/fx` and `/macro` accept a whole sentence. If one word, number or sign in it is not understood, they refuse. "Baby Doge" is then not Dogecoin, and Tokyo is not Japan.
 - **Two sources that differ give no single amount.** When the Chainlink feeds and the European Central Bank are more than 1.5% apart, `/fx` shows both and leaves the answer field empty.
+- **Wirecard is "active".** The company went bankrupt in 2020. The global register still lists it as active, because nobody renewed the record. `/registry` shows when the check was due.
+- **A package that does not exist has 0 known flaws.** Ask a flaw database about lodash 99.9.9 and it finds nothing. `/packages` first asks if the version was ever released. For a real version with 0 known flaws it still does not say "secure".
+- **A valid VAT number can belong to somebody else.** A false invoice can carry the real number of a real company. `/vendor` compares the names. Germany does not show the name, so there we say "valid, owner not confirmed".
+- **Term SOFR is not SOFR**, and LIBOR has ended. `/rates` does not give a similar rate in place of the one that was asked for.
+- **"DD" is also called Germany.** Our country list first took the old code of East Germany, and every German company was "not found". A test of 16 real companies showed it before release.
 - **We do not repeat a card number**, and we do not write it to our own error log.
 
 ## Limits
@@ -61,6 +84,14 @@ curl "https://false-green.ton-direct-miners.workers.dev/macro?indicator=unemploy
 - `/cve` and `/triage` do not know your systems. NVD allows five questions in 30 seconds without a key. When it does not answer, we say so. This product uses the NVD API but is not endorsed or certified by the NVD.
 - `/price` and `/fx` give a middle price, not one that you can trade at. The feeds for currencies stand still while the markets are closed. Without a feed for both sides, `/fx` uses the daily rate of the European Central Bank. The bank gives it for information only, not for transactions.
 - `/macro` has yearly totals for whole countries. It has no monthly figures and no parts of the total, such as youth unemployment.
+- `/forecast` compares two forecasts in the United States only. Elsewhere it has one, and no chance of rain, because the source gives none there.
+- `/storm` reads official alerts in the United States only. Its grade uses our own fixed limits. It is not a warning service.
+- `/recorded` has the nearest airport, not the city centre. Outside the United States it has no amount of rain.
+- `/registry` knows only companies with an LEI. Most small companies have none. `/vendor` knows the EU and Northern Ireland only.
+- `/papers` compares words in titles. It does not read the papers. A retraction can reach Crossref late.
+- `/packages` reads lists of known flaws. It does not read code, contracts or web sites.
+- `/power` has day-ahead prices for California, New York and some European zones, and no real-time prices. We found no licence text for the prices of the two US grids, only that they are public.
+- `/rates` has the newest value only. It has no mortgage rates: the terms of Freddie Mac do not let a program collect them.
 - Cost so far: 0. It runs on the free plan of Cloudflare Workers.
 
 ## Sources
@@ -71,6 +102,16 @@ curl "https://false-green.ton-direct-miners.workers.dev/macro?indicator=unemploy
 | [UN Security Council Consolidated List](https://main.un.org/securitycouncil/en/content/un-sc-consolidated-list) | UN list |
 | [UK Sanctions List](https://www.gov.uk/government/publications/the-uk-sanctions-list), Open Government Licence v3.0 | UK list |
 | [EU consolidated list](https://data.europa.eu/data/datasets/consolidated-list-of-persons-groups-and-entities-subject-to-eu-financial-sanctions), European Commission | EU list |
+| [MET Norway](https://api.met.no/), CC BY 4.0 | Forecasts |
+| [US National Weather Service](https://www.weather.gov/documentation/services-web-api) | Forecasts and alerts in the United States |
+| [Aviation Weather Center](https://aviationweather.gov/), US government, and the [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/) | Weather stations and their past reports |
+| [GeoNames](https://www.geonames.org/), CC BY 4.0. We kept only some columns | Places |
+| [GLEIF](https://www.gleif.org/), CC0 | Company records |
+| [VIES](https://ec.europa.eu/taxation_customs/vies/), European Commission | VAT numbers |
+| [Crossref](https://www.crossref.org/), with the Retraction Watch data | Papers and retractions |
+| [OSV](https://osv.dev/) and [deps.dev](https://deps.dev/), CC BY 4.0 | Known flaws and released versions |
+| [California ISO](https://oasis.caiso.com/), [New York ISO](https://www.nyiso.com/), and SMARD.de of the Bundesnetzagentur through [Energy-Charts](https://www.energy-charts.info/), CC BY 4.0 | Power prices |
+| [New York Fed](https://www.newyorkfed.org/markets/reference-rates), [ECB](https://data.ecb.europa.eu/), [Bank of England](https://www.bankofengland.co.uk/boeapps/database/) (Open Government Licence v3.0) | Interest rates |
 | Cloudflare and Google public DNS | Mail records |
 | Chainlink proof-of-reserve feeds and the token contracts, from public nodes | Reserves and supply |
 | Chainlink price feeds on BNB Chain, Arbitrum, Ethereum and Base, from public nodes. Addresses from the [Chainlink directory](https://data.chain.link/) | Prices of coins and currencies |

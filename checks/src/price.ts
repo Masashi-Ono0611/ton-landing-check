@@ -39,13 +39,15 @@ const SLACK = 300;
 export const late = (f: Feed, r: Round, now: number) => !(r.at > 0 && r.at <= now / 1000 + 60 && now / 1000 - r.at <= f.beat + SLACK);
 
 const kept = new Map<string, { until: number; value: unknown }>();
+/** For the tests. */
+export const forget = () => kept.clear();
 /** Reads that are under way. Each Checker has its own, because the platform lets only one object wait for a read that it started. */
 export type Open = Map<string, Promise<unknown>>;
 /** Keeps a good answer for some seconds, and lets questions at the same moment share one read. A failure is not kept. */
 export async function cached<T>(open: Open, key: string, seconds: number | ((value: T) => number), work: () => Promise<T>): Promise<T> {
   const hit = kept.get(key);
   if (hit && hit.until > Date.now()) return hit.value as T;
-  const run = open.get(key) ?? work().then((value) => { kept.set(key, { until: Date.now() + (typeof seconds === 'number' ? seconds : seconds(value)) * 1000, value }); return value; }).finally(() => open.delete(key));
+  const run = open.get(key) ?? work().then((value) => { if (kept.size > 400) kept.clear(); kept.set(key, { until: Date.now() + (typeof seconds === 'number' ? seconds : seconds(value)) * 1000, value }); return value; }).finally(() => open.delete(key));
   open.set(key, run);
   return run as Promise<T>;
 }

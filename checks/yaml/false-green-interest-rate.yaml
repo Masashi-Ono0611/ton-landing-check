@@ -1,0 +1,63 @@
+version: "1"
+kind: miner
+slug: false-green-interest-rate
+protocol: generic
+name: "False Green: Interest Rate"
+description: "A published interest rate from the office that sets or publishes it, with its date. It does not give a similar rate in place of the one asked for, and it says when a rate such as LIBOR has ended."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /rates
+    external_path: /rates
+    method: GET
+    description: "The newest SOFR, federal funds, ECB, euro short-term, Bank of England or SONIA rate."
+    intents: [LOAN_INTEREST_RATE_QUOTE_GENERAL]
+    params:
+      query:
+        required:
+          - name: rate
+            type: string
+            intents: ["*"]
+            description: "The name of the published rate, for example SOFR, ECB deposit rate or SONIA."
+
+semantics:
+  supported_intents:
+    - LOAN_INTEREST_RATE_QUOTE_GENERAL
+  signal_mapping:
+    label_field: rate_pct
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [rate]
+  properties:
+    rate:
+      type: string
+      description: "The name of the published rate, for example SOFR, ECB deposit rate or SONIA."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    rate: { type: string }
+    rate_pct: { type: [number, "null"] }
+    rate_low_pct: { type: [number, "null"] }
+    date: { type: [string, "null"] }
+    source: { type: [string, "null"] }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  LOAN_INTEREST_RATE_QUOTE_GENERAL:
+    endpoint: /rates
+    input:
+      rate: { from: rate }
+    output:
+      rate_pct: { path: rate_pct }

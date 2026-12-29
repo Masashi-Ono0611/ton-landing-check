@@ -1,0 +1,81 @@
+version: "1"
+kind: miner
+slug: false-green-storm
+protocol: generic
+name: "False Green: Storm Risk"
+description: "Storm risk for a city, from the forecast and the official alerts in force. Where it cannot read the official alerts it says so, because no alert read is not the same as no alert."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /storm
+    external_path: /storm
+    method: GET
+    description: "Storm risk from 0 to 1 with a grade, the strongest wind and the rain in the next hours. Reads the active alerts of the US National Weather Service."
+    intents: [STORM_ALERT_GENERAL]
+    params:
+      query:
+        required:
+          - name: location
+            type: string
+            intents: ["*"]
+            description: "The city, with the country or US state if the name is common, for example Austin, Texas. Or latitude, longitude."
+        optional:
+          - name: window_hours
+            type: string
+            intents: ["*"]
+            description: "Hours from now, 1 to 216. 24 if not given."
+
+semantics:
+  supported_intents:
+    - STORM_ALERT_GENERAL
+  signal_mapping:
+    label_field: risk_level
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [location]
+  properties:
+    location:
+      type: string
+      description: "The city, with the country or US state if the name is common, for example Austin, Texas. Or latitude, longitude."
+    window_hours:
+      type: string
+      description: "Hours from now, 1 to 216. 24 if not given."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    location: { type: string }
+    risk_score: { type: number }
+    risk_level: { type: string }
+    peak_gust_kmh: { type: [number, "null"] }
+    wind_max_kmh: { type: number }
+    precipitation_mm: { type: number }
+    window: { type: string }
+    official_alerts: { type: [array, "null"] }
+    source: { type: [string, "null"] }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  STORM_ALERT_GENERAL:
+    endpoint: /storm
+    input:
+      location: { from: location }
+      window_hours: { from: window_hours }
+    output:
+      location: { path: location }
+      risk_score: { path: risk_score }
+      risk_level: { path: risk_level }
+      peak_gust_kmh: { path: peak_gust_kmh }
+      precipitation_mm: { path: precipitation_mm }
+      window: { path: window }
