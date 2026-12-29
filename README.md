@@ -10,6 +10,7 @@ It started with a payment of 111 GRAM. The websites that people use called it su
 - [The TON miners: what each one answers, its sources and its limits](miners/README.md)
 - [False Green: the same doubt, outside TON](checks/README.md)
 - [What Telegraph answered about TON, before and after we joined](evidence/README.md)
+- [Evaluation rows: questions whose wrong answer sounds sure](evaldata/README.md)
 
 ## Try it
 
