@@ -1,7 +1,7 @@
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 import { grabJson, list, plain, round } from './get.ts';
 import { cached, type Open } from './price.ts';
-import { UnknownPlace, localDay, locate, moment, nearZone, which, type Cities, type Place } from './place.ts';
+import { UnknownPlace, areaIn, localDay, locate, moment, nearZone, which, type Cities, type Place } from './place.ts';
 
 const HOUR = 3600_000;
 type Block = { summary?: { symbol_code: string }; details?: { precipitation_amount?: number; air_temperature_max?: number; air_temperature_min?: number; probability_of_precipitation?: number } };
@@ -123,9 +123,9 @@ const GRADES = ['LOW', 'MODERATE', 'HIGH', 'SEVERE'];
 const STEPS = [[50, 39, 20], [75, 62, 50], [103, 89, 100]];
 
 type Zones = { features: { id: string; properties: { name: string; state: string | null } }[] };
-type Shape = { geometry: { coordinates: unknown } | null };
+type Shape = { geometry: { coordinates?: unknown; geometries?: { coordinates?: unknown }[] } | null };
 /** A point that is surely inside the largest part of an area: the middle of its widest stretch at half its height. The middle of all corners can lie on an island. */
-function middle(shape: unknown): { lat: number; lon: number } | null {
+function middle(shape: unknown): { lat: number; lon: number; size: number } | null {
   const rings: [number, number][][] = [], walk = (x: unknown) => { if (!Array.isArray(x)) return; if (Array.isArray(x[0]) && typeof x[0][0] === 'number') rings.push(x as [number, number][]); else x.forEach(walk); };
   walk(shape);
   const wide = (r: [number, number][]) => { const a = r.map((p) => p[0]), b = r.map((p) => p[1]); return (Math.max(...a) - Math.min(...a)) * (Math.max(...b) - Math.min(...b)); };
@@ -136,18 +136,23 @@ function middle(shape: unknown): { lat: number; lon: number } | null {
   const xs = rings.flatMap((r) => r.flatMap(([x, y], i) => { const [u, v] = r[(i + 1) % r.length]!; return (y > lat) !== (v > lat) ? [x + ((lat - y) / (v - y)) * (u - x)] : []; })).sort((a, b) => a - b);
   let best: [number, number] | null = null;
   for (let i = 0; i + 1 < xs.length; i += 2) if (!best || xs[i + 1]! - xs[i]! > best[1] - best[0]) best = [xs[i]!, xs[i + 1]!];
-  return best && { lat: round(lat, 3), lon: round((best[0] + best[1]) / 2, 3) };
+  return best && { lat: round(lat, 3), lon: round((best[0] + best[1]) / 2, 3), size: wide(main) };
 }
 /** US storm alerts name their own areas, such as "Point Piedras Blancas to Point Sal". No map has these names, but the weather service lists them. */
 async function zone(e: UnknownPlace, cities: Cities, open: Open): Promise<Place & { area_id: string }> {
-  const want = plain(e.asked), found = await cached(open, `zone ${want}`, 86_400, async () => {
+  const want = plain(e.asked), named = areaIn(e.asked), found = await cached(open, `zone ${want} ${named?.state ?? ''}`, 86_400, async () => {
     for (const type of ['coastal,offshore', 'public']) {
-      const all = await grabJson<Zones>(`https://api.weather.gov/zones?type=${type}`), names = (all?.features ?? []).map((x) => ({ ...x, n: plain(x.properties.name) })), same = names.filter((x) => x.n === want || x.id.endsWith(`/${want.toUpperCase()}`));
+      const all = await grabJson<Zones>(`https://api.weather.gov/zones?type=${type}`), names = (all?.features ?? []).map((x) => ({ ...x, n: plain(x.properties.name) }));
+      const exact = names.filter((x) => x.n === want || x.id.endsWith(`/${want.toUpperCase()}`));
+      // "Boise Mountains area of Idaho": the list has the name and the state apart.
+      const same = exact.length || !named || type !== 'public' ? exact : names.filter((x) => x.n === named.name && x.properties.state === named.state);
       // "A to B" can have a part near the coast and a part farther out. The first one is near the coast.
       const parts = same.length || want.split(' ').length < 4 ? [] : names.filter((x) => x.n.startsWith(`${want} `)), hits = same.length ? same : parts.slice(0, 1);
       if (hits.length === 1) {
-        const shape = await grabJson<Shape>(hits[0]!.id), at = middle(shape?.geometry?.coordinates);
-        if (at) return { id: hits[0]!.id.split('/').at(-1)!, name: hits[0]!.properties.name, region: hits[0]!.properties.state ?? '', ...at, more: parts.length > 1 };
+        const shape = await grabJson<Shape>(hits[0]!.id), g = shape?.geometry;
+        // Some areas, such as Pinellas, are a list of shapes. The largest one counts.
+        const at = (g?.geometries ?? [g]).map((x) => middle(x?.coordinates)).filter((x) => x !== null).sort((a, b) => b.size - a.size)[0];
+        if (at) return { id: hits[0]!.id.split('/').at(-1)!, name: hits[0]!.properties.name, region: hits[0]!.properties.state ?? '', lat: at.lat, lon: at.lon, more: parts.length > 1 };
       }
       if (hits.length) break;
     }
