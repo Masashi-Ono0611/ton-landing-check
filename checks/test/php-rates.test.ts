@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { packages, target } from '../src/packages.ts';
-import { rates, type Table } from '../src/rates.ts';
+import { h15, rates, type Table } from '../src/rates.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 const web = (rules: [string, unknown][]) => { const asked: string[] = []; vi.stubGlobal('fetch', async (u: string, i?: RequestInit) => { asked.push(`${u} ${i?.body ?? ''}`); const r = rules.find(([k]) => u.includes(k)); return !r || r[1] === 404 ? new Response('', { status: 404 }) : Response.json(r[1]); }); return asked; };
@@ -46,6 +46,26 @@ describe('PHP packages', () => {
   });
 });
 
+describe('rates of the H.15 release', () => {
+  const NOW = Date.parse('2026-12-29T07:00:00Z');
+  const row = (name: string, ...v: string[]) => `<tr> <th nowrap="nowrap" class="stub">${name} <a class="foot" href="#fn2">2</a></th> ${v.map((x) => `<td class="data" nowrap="nowrap">&nbsp;${x}&nbsp;</td>`).join(' ')} </tr>`;
+  const page = (day = '24') => `<table><thead><tr> <th id="instruments">Instruments</th> <th class="colhead">2026<br>Dec<br>23</th> <th class="colhead">2026<br>Dec<br>${day}</th> <th class="colhead">2026<br>Dec<br>25*</th> </tr></thead><tbody>${[
+    row('Commercial Paper', '', '', ''), row('Nonfinancial', '', '', ''), row('3-month', '9.99', '9.99', '9.99'), row('Bank prime loan', '7.25', '7.25', '7.25'), row('Discount window primary credit', '4.25', '4.25', '4.25'),
+    row('Treasury bills (secondary market)', '', '', ''), row('3-month', '4.34', '4.33', ''), row('Treasury constant maturities', '', '', ''), row('Nominal', '', '', ''), row('3-month', '4.45', '4.46', ''), row('10-year', '5.03', 'n.a.', ''),
+    row('Inflation indexed', '', '', ''), row('10-year', '2.86', '2.87', '')].join('')}</tbody></table>`;
+  const table = h15(page()), ask = (rate: string, now = NOW) => rates({ rate }, async () => table, now);
+  it('keeps the sections with the same names apart, and skips a day without a value', () => {
+    expect(table).toEqual({ PRIME: { pct: 7.25, date: '2026-12-25' }, DISCOUNT: { pct: 4.25, date: '2026-12-25' }, BILL3M: { pct: 4.33, date: '2026-12-24' }, CMT3M: { pct: 4.46, date: '2026-12-24' }, CMT10Y: { pct: 5.03, date: '2026-12-23' }, REAL10Y: { pct: 2.87, date: '2026-12-24' } });
+    expect(h15('<html>maintenance</html>')).toEqual({}); expect(h15('x'.repeat(200_000))).toEqual({});
+  });
+  it('answers the usual names', async () => {
+    for (const [q, n] of [['prime loan rate', 7.25], ['U.S. bank prime reference', 7.25], ['federal reserve discount rate', 4.25], ['10-year Treasury yield', 5.03], ['the ten-year US Treasury note yield', 5.03], ['3-month T-bill rate', 4.33], ['13-week Treasury bill yield', 4.46], ['What is the 10-year constant maturity yield?', 5.03], ['3-month Treasury constant maturity', 4.46], ['What is the WSJ prime rate today?', 7.25], ['10-year TIPS yield', 2.87]] as const) expect(await ask(q), q).toMatchObject({ status: 'published', rate_pct: n });
+  });
+  it('gives no number for what only sounds like them', async () => {
+    for (const q of ['UK prime lending rate', 'South Africa prime rate', 'prime money market fund rate', 'US prime rate in 2019', '10-year minus 2-year Treasury spread', '2-year and 10-year Treasury yield', '10-year Treasury auction result', '10-year German bund yield', '30-year mortgage rate and 10-year Treasury', 'discount rate for a WACC', 'secondary credit discount rate', '4-year Treasury yield', '10-year corporate bond yield', 'prime rate next year', "Portugal's 10-year government bond yield in US dollars", 'Portuguese 10-year treasury yield', 'twenty-five-year US Treasury yield', '2- and 10-year US Treasury yields', '13-week US Treasury bill investment yield', 'Average US bank prime rate for the last 30 days', 'discount rate for a discounted cash-flow valuation', 'discount rate', 'US '.repeat(90), "What's the yield on a 10-year-old Treasury bond?", 'What are the 3-month Treasury bill rate and the Fed primary credit rate?']) expect(await ask(q), q).toMatchObject({ status: 'not_covered', rate_pct: null });
+    expect(await ask('prime rate', NOW + 30 * 864e5)).toMatchObject({ status: 'stale', rate_pct: null }); await expect(ask('7-year Treasury yield')).rejects.toThrow(/no value/);
+  });
+});
 describe('rates of Canada and of US Treasury debt', () => {
   const NOW = Date.parse('2026-12-29T07:00:00Z');
   const table: Table = { V39079: { pct: 2.75, date: '2026-12-23' }, V80691311: { pct: 4.95, date: '2026-12-16' }, 'Treasury Bills': { pct: 4.101, date: '2026-11-30' }, 'Treasury Notes': { pct: 3.451, date: '2026-11-30' }, 'Treasury Bonds': { pct: 3.495, date: '2026-11-30' } };
@@ -55,7 +75,7 @@ describe('rates of Canada and of US Treasury debt', () => {
     expect(await ask('Bank of Canada prime lending rate')).toMatchObject({ status: 'published', rate_pct: 4.95 });
   });
   it('still refuses their neighbours', async () => {
-    for (const q of ['CORRA', 'Canada mortgage rate', 'Bank of Canada bond yield', 'Government of Canada treasury bill', 'US prime rate', 'Treasury bond yield', '10-year treasury', 'Bank of Canada bank rate', 'Bank of Canada deposit rate', 'Canadian Overnight Repo Rate Average', 'Bank of Canada inflation target', 'Canadian prime home loan rate', 'average interest rate on Canadian Treasury bills', 'average interest rate on 13-week US Treasury bills', 'average interest rate on US Treasury bills and corporate bonds', 'average rate on 90 day US Treasury bills', 'US prime rate at Canadian banks', 'Canadian policy rate on May 5, 2026', 'What is the average interest rate on French Treasury bills?', 'average interest rate on newly issued Treasury bills', 'What is the real policy rate in Canada?', 'How does the Canadian policy rate compare with SOFR?', 'prime rate for a Canadian mortgage', 'What will the Canadian policy rate be next month?', 'Canadian policy rate in 2027', 'Canadian policy rate in March 2026']) expect(await ask(q)).toMatchObject({ status: 'not_covered', rate_pct: null });
+    for (const q of ['CORRA', 'Canada mortgage rate', 'Bank of Canada bond yield', 'Government of Canada treasury bill', '10-year Government of Canada bond yield', 'Treasury bond yield', 'Bank of Canada bank rate', 'Bank of Canada deposit rate', 'Canadian Overnight Repo Rate Average', 'Bank of Canada inflation target', 'Canadian prime home loan rate', 'average interest rate on Canadian Treasury bills', 'average interest rate on 13-week US Treasury bills', 'average interest rate on US Treasury bills and corporate bonds', 'average rate on 90 day US Treasury bills', 'US prime rate at Canadian banks', 'Canadian policy rate on May 5, 2026', 'What is the average interest rate on French Treasury bills?', 'average interest rate on newly issued Treasury bills', 'What is the real policy rate in Canada?', 'How does the Canadian policy rate compare with SOFR?', 'prime rate for a Canadian mortgage', 'What will the Canadian policy rate be next month?', 'Canadian policy rate in 2027', 'Canadian policy rate in March 2026']) expect(await ask(q)).toMatchObject({ status: 'not_covered', rate_pct: null });
   });
   it('gives each kind of debt, and one number only for one kind', async () => {
     const all = await ask('average interest rates on Treasury Bills, Notes, and Bonds');

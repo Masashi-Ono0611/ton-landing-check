@@ -123,7 +123,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 - **A cloud region can be down for months, and the average hides it.** The history of AWS lists EC2 in `me-central-1` (UAE) and `me-south-1` (Bahrain) with an event from March 2026 that had no end on 29 December 2026. A question about "AWS" without a region gets the answer for `us-east-1`, and the answer names the other two.
 - `/sla` knows only the outages that a company publishes. A contract counts the failed requests of one customer. AWS and Google list incidents by region and do not give an uptime. Slack, Azure and many smaller services have no record that we can read, and get no number.
 - `/power` has day-ahead prices for California, New York and some European zones, and no real-time prices. For Great Britain it has the index of short-term trades for each half hour, not the day-ahead auction. We found no licence text for the prices of the two US grids, only that they are public.
-- `/rates` has the newest value only. From Canada it reads the policy rate and the usual prime rate, and from the US Treasury the average rates on bills, notes and bonds. It has no mortgage rates: the terms of Freddie Mac do not let a program collect them.
+- `/rates` has the newest value only. From Canada it reads the policy rate and the usual prime rate, and from the US Treasury the average rates on bills, notes and bonds. From the Federal Reserve (H.15) it reads the US prime rate, the discount window rate and the Treasury yields, one term at a time. It has no mortgage rates: the terms of Freddie Mac do not let a program collect them.
 - Cost so far: 0. It runs on the free plan of Cloudflare Workers.
 
 ## Sources
@@ -151,7 +151,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 | [OSV](https://osv.dev/) and [deps.dev](https://deps.dev/), CC BY 4.0 | Known flaws and released versions |
 | [California ISO](https://oasis.caiso.com/), [New York ISO](https://www.nyiso.com/), and SMARD.de of the Bundesnetzagentur, directly or through [Energy-Charts](https://www.energy-charts.info/), CC BY 4.0 | Power prices |
 | [Elexon](https://www.elexon.co.uk/bsc/data/balancing-mechanism-reporting-agent/copyright-licence-bmrs-data/): contains BMRS data © Elexon Limited copyright and database right 2026 | Power prices of Great Britain |
-| [New York Fed](https://www.newyorkfed.org/markets/reference-rates), [ECB](https://data.ecb.europa.eu/), [Bank of England](https://www.bankofengland.co.uk/boeapps/database/) (Open Government Licence v3.0) | Interest rates |
+| [New York Fed](https://www.newyorkfed.org/markets/reference-rates), [ECB](https://data.ecb.europa.eu/), [Bank of England](https://www.bankofengland.co.uk/boeapps/database/) (Open Government Licence v3.0), [Federal Reserve H.15](https://www.federalreserve.gov/releases/h15/) | Interest rates |
 | Public status pages of each company, [Google Cloud](https://status.cloud.google.com/summary) and [AWS Health](https://health.aws.amazon.com/health/status). Targets from the SLA page of each company | Outages and SLA targets |
 | [BIN list of venelinkochev](https://github.com/venelinkochev/bin-list-data) (CC BY 4.0; we use 5 of its 10 columns) | Bank, country and type of a card BIN |
 | [GitHub API](https://docs.github.com/en/rest) | Results of CI |

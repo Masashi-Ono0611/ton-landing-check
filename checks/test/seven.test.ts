@@ -166,6 +166,8 @@ describe('transaction risk', () => {
     expect(calldata(`0x095ea7b3${who}${'f'.repeat(64)}`).signs[0]!.weight).toBe(50); expect(calldata(`0x095ea7b3${who}${'0'.repeat(64)}`).signs).toEqual([]); expect(calldata(`0xa22cb465${who}${'0'.repeat(63)}1`).signs[0]!.why).toMatch(/every NFT/); expect(calldata('0x').signs).toEqual([]);
   });
   it('does not grade a number that only one company knows', async () => { expect(await txrisk({ transaction: 'TX-677264', chain: '' }, lists, NOW)).toMatchObject({ status: 'not_enough', risk_level: 'UNKNOWN', risk_score: null }); expect((await txrisk({ transaction: '$40 for books', chain: '' }, lists, NOW)).risk_level).toBe('LOW'); });
+  // The network takes a fraction. It dropped a score of 0 to 100.
+  it('gives the score as a fraction', async () => { const a = await txrisk({ transaction: '$600 crypto-voucher purchase, cardholder velocity alert', chain: '' }, lists, NOW); expect(a.risk_level).toBe('HIGH'); expect(a.risk_score).toBeGreaterThan(0.5); expect(a.risk_score).toBeLessThanOrEqual(1); });
   it('reads the usual words of a payment desk', () => {
     expect(described('Velocity: 1 payment this quarter')).toEqual([]); expect(described('normal velocity, velocity is low')).toEqual([]); expect(described('high velocity')).toHaveLength(1); const t0 = performance.now(); expect(described(`velocity${' '.repeat(5000)}high`)).toHaveLength(1); expect(performance.now() - t0).toBeLessThan(300); expect(described('$600 crypto-voucher purchase, cardholder velocity alert')).toHaveLength(3);
     expect(described('online gambling without a licence')).toHaveLength(2); expect(described('no fraud alerts')).toEqual([]);
@@ -240,7 +242,29 @@ describe('books', () => {
     expect(await led('Invoice total $100, ledger = $90', '$90')).toMatchObject({ invoice_total: 100, discrepancy: 10 });
     expect(await led('Invoice total $100; ERP services total $200', 'Total $100')).toMatchObject({ reconciled: false });
   });
-  it('stays fast on odd text', () => { for (const x of [`1${' '.repeat(11_000)}!`, '9'.repeat(12_000), '10 x a at '.repeat(1200), '('.repeat(12_000), `vendor${' '.repeat(11_000)}end`]) { const t = performance.now(); read(x); papersIn(x); expect(performance.now() - t).toBeLessThan(500); } });
+  it('counts the part that a builder keeps back', async () => {
+    const book = 'PO requires 10% retention on certified work, cumulative. Certified to date 12,000. An earlier certificate paid GBP 7,200 after retention.';
+    expect(await led('Interim invoice requests GBP 3,600.', book)).toMatchObject({ reconciled: true, ledger_total: 3600, discrepancy: 0 });
+    expect(await led('Interim invoice requests GBP 4,800.', book)).toMatchObject({ reconciled: false, ledger_total: 3600, discrepancy: 1200, answer: expect.stringContaining('1200.00 too much') });
+    // The ledger is the witness, not the invoice; and the currency must fit.
+    expect((await led('certified work to date 1000; 5% retention; previous payments 100; total 850', 'total 700')).reconciled).toBe(false);
+    expect((await led('total USD 850', 'certified work to date EUR 1000; 5% retention; previous payments EUR 100')).reconciled).toBe(false);
+    expect((await led('total 850', 'certified work to date 1000; 5% retention; previous payments 100; total 700')).reconciled).toBe(false);
+    expect((await led('total 1000', 'certified work to date 1000; 100% retention; previous payments 0')).explanation).not.toMatch(/less 0% retention/);
+    expect(await led('Total 1,200.00 with 5% retention', 'Total 1,200.00')).toMatchObject({ reconciled: true, ledger_total: 1200 });
+  });
+  it('reads Indian commas, open brackets, and a tax in one line', async () => {
+    expect(read('INR 1,00,30,000').total).toBe(100_300_000_000); expect(read('$1,234,567').total).toBe(12_345_670_000); expect(read('USD (50.00)').total).toBe(-500_000);
+    expect(read('-100 + 18% GST (18) = 118').subtotal).not.toBe(1_000_000); expect(read('-(20) x Widget @ 5').lines[0]?.qty).toBe(-20); expect(read('(20) x Widget @ 5').lines[0]?.qty).toBe(20);
+    expect(read('(20 metric tons ingots @ EUR 2,450.00/MT = EUR 49,000.00)').lines).toEqual([expect.objectContaining({ qty: 20, total: 490_000_000 })]);
+    expect(await led('INR 85,00,000 + 18% GST (INR 15,30,000) = INR 1,00,30,000', 'Certified Work Done = INR 85,00,000')).toMatchObject({ reconciled: false, invoice_total: 10_030_000, ledger_total: 8_500_000, discrepancy: 1_530_000, answer: expect.stringContaining('the amounts before tax agree') });
+  });
+  it('does not stay silent about a receipt inside the ledger text', async () => {
+    const inv = 'INV-3020 (20 metric tons ingots @ EUR 2,450.00/MT = EUR 49,000.00)', book = (w: string) => `PO-8820 (20 MT @ EUR 2,450.00/MT = EUR 49,000.00, +/-2% weight tolerance) and GRN-510 (certified scale weight: ${w} MT)`;
+    expect(await led(inv, book('19.72'))).toMatchObject({ reconciled: true, status: 'within_tolerance', answer: expect.stringMatching(/receipt shows 19\.72, 1\.40% less, worth EUR 686\.00/) });
+    expect(await led(inv, book('19.20'), '2%')).toMatchObject({ reconciled: false, discrepancies: [expect.stringContaining('4.00% less')] }); expect((await led(inv, book('20'))).status).toBe('reconciled');
+  });
+  it('stays fast on odd text', () => { for (const x of [`1${' '.repeat(11_000)}!`, '9'.repeat(12_000), '10 x a at '.repeat(1200), '('.repeat(12_000), `vendor${' '.repeat(11_000)}end`, '1'.repeat(12_000), '1,111'.repeat(2_400)]) { const t = performance.now(); read(x); papersIn(x); expect(performance.now() - t).toBeLessThan(500); } });
   it('is not misled by what is left out', async () => {
     expect(await po('10 widgets received', { invoice: '10 widgets received' })).toMatchObject({ amount: null });
     expect(await led('Invoice total EUR 100', 'ledger USD 101', '2')).toMatchObject({ reconciled: false }); expect(await led('INV-1 EUR 5; INV-2 EUR 6', 'INV-1 USD 5; INV-2 USD 6')).toMatchObject({ reconciled: false, discrepancy: null });

@@ -596,7 +596,7 @@ describe('rates', () => {
     expect((await ask('SOFR on 2026-12-24')).rate_pct).toBe(4.22);
   });
   it('gives no number for another rate, country or day', async () => {
-    for (const r of ['3-month term SOFR', 'SOFR Index', 'federal reserve discount rate', 'Euribor', 'US prime rate', '30-year fixed mortgage', 'mortgage rate UK', '10-year treasury yield', 'Japan policy rate', 'SOFR on 2026-11-02', 'SOFR last month', 'SOFR in 2022', 'car loan']) expect(await ask(r), r).toMatchObject({ status: 'not_covered', rate_pct: null });
+    for (const r of ['3-month term SOFR', 'SOFR Index', 'Euribor', 'UK prime rate', '30-year fixed mortgage', 'mortgage rate UK', 'Treasury yield', '10-year Japan government bond yield', 'Japan policy rate', 'SOFR on 2026-11-02', 'SOFR last month', 'SOFR in 2022', 'car loan']) expect(await ask(r), r).toMatchObject({ status: 'not_covered', rate_pct: null });
     expect(await ask('3 month USD LIBOR')).toMatchObject({ status: 'ended', rate_pct: null });
   });
   it('does not call an old value current', async () => expect(await ask('SOFR', NOW + 20 * 864e5)).toMatchObject({ status: 'stale', rate_pct: null, last_rate_pct: 4.22 }));
