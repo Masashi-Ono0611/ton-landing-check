@@ -1,0 +1,114 @@
+import { InputError, clean, type Answer } from './errors.ts';
+import { list, until } from './get.ts';
+import { target } from './health.ts';
+import { address, inside, num } from './ip.ts';
+
+type Risk = 'high' | 'medium' | 'low';
+/** What usually listens on a port, and what it means when the whole internet can reach it. */
+const KNOWN: Record<number, [string, Risk, string]> = {
+  20: ['FTP data', 'medium', 'files and passwords go without encryption'], 21: ['FTP', 'medium', 'files and passwords go without encryption'],
+  22: ['SSH', 'medium', 'a login that is tried by robots all day; allow keys only and limit the addresses'], 23: ['Telnet', 'high', 'the login and all that follows go in clear text, and bots such as Mirai look for it'],
+  25: ['SMTP', 'low', 'normal for a mail server; it must not relay for strangers'], 53: ['DNS', 'low', 'normal for a name server; it must not answer recursive questions from everyone'],
+  69: ['TFTP', 'high', 'it has no login, so anyone can ask for the files that it offers'], 80: ['HTTP', 'low', 'normal for a web site; it should send visitors to HTTPS'], 110: ['POP3', 'medium', 'passwords can go without encryption'],
+  111: ['rpcbind', 'high', 'it shows internal services'], 135: ['Windows RPC', 'high', 'it belongs inside a network'], 137: ['NetBIOS', 'high', 'it belongs inside a network'], 139: ['NetBIOS', 'high', 'it belongs inside a network'],
+  143: ['IMAP', 'medium', 'passwords can go without encryption'], 161: ['SNMP', 'high', 'old versions use a shared word in place of a password'], 389: ['LDAP', 'high', 'it can show the accounts'],
+  443: ['HTTPS', 'low', 'normal for a web site'], 445: ['SMB', 'high', 'file sharing of Windows; WannaCry and NotPetya spread through it (EternalBlue, CVE-2017-0144)'], 465: ['SMTPS', 'low', 'normal for a mail server'], 512: ['rexec', 'high', 'it trusts the caller'], 513: ['rlogin', 'high', 'it trusts the caller'], 514: ['rsh or syslog', 'high', 'it trusts the caller'],
+  587: ['mail submission', 'low', 'normal for a mail server'], 636: ['LDAPS', 'medium', 'it can show the accounts'], 853: ['DNS over TLS', 'low', 'normal for a name server'], 873: ['rsync', 'high', 'it often has no login'], 993: ['IMAPS', 'low', 'normal for a mail server'], 995: ['POP3S', 'low', 'normal for a mail server'],
+  1433: ['Microsoft SQL Server', 'high', 'a database must not face the internet'], 1521: ['Oracle database', 'high', 'a database must not face the internet'], 2049: ['NFS', 'high', 'file sharing for a trusted network'], 2375: ['Docker API without TLS', 'high', 'anyone who reaches it can start containers, and with a normal (rootful) daemon become root on the machine'], 2376: ['Docker API', 'high', 'it controls the machine'], 2379: ['etcd', 'high', 'it holds the secrets of a cluster'],
+  3000: ['a web application', 'medium', 'often a tool or a test server'], 3306: ['MySQL', 'high', 'a database must not face the internet'], 3389: ['Windows Remote Desktop, RDP', 'high', 'guessed passwords and holes such as BlueKeep (CVE-2019-0708) let ransomware in here'], 5432: ['PostgreSQL', 'high', 'a database must not face the internet'], 5601: ['Kibana', 'high', 'it shows the logs'], 5672: ['RabbitMQ', 'high', 'a message queue belongs inside'], 5900: ['VNC', 'high', 'a remote screen, often with a weak password'], 5985: ['WinRM', 'high', 'remote control of Windows'], 5986: ['WinRM over TLS', 'high', 'remote control of Windows'],
+  6379: ['Redis', 'high', 'without a password or access rules a stranger can read and change the data'], 6443: ['Kubernetes API', 'high', 'it controls the cluster'], 8000: ['HTTP, second port', 'medium', 'often a tool or a test server'], 8080: ['HTTP, second port', 'medium', 'often a proxy, a tool or a test server'], 8443: ['HTTPS, second port', 'medium', 'often an administration page'], 8888: ['HTTP, second port', 'medium', 'often a notebook or a tool'],
+  9000: ['a web application', 'medium', 'often an administration tool'], 9042: ['Cassandra', 'high', 'a database must not face the internet'], 9090: ['Prometheus or a console', 'medium', 'it shows how the system works'], 9200: ['Elasticsearch', 'high', 'old versions have no login'], 9300: ['Elasticsearch, inside traffic', 'high', 'it belongs inside a network'], 10250: ['kubelet', 'high', 'it can run commands in a cluster'], 11211: ['memcached', 'high', 'it has no login by default, and over UDP it was used for very large DDoS attacks'], 27017: ['MongoDB', 'high', 'a database must not face the internet'],
+};
+/** What to do about it, the most urgent first. */
+const FIX: [number[], string][] = [
+  [[2375, 2376], 'close the Docker API to the network now, and use the local socket or client certificates'], [[6379, 11211], 'bind Redis and memcached to the inside address, and turn on a password'], [[23], 'turn Telnet off and use SSH'],
+  [[135, 137, 139, 445], 'block the Windows file sharing ports at the border'], [[3389, 5900, 5985, 5986], 'put remote control behind a VPN with a second factor'], [[1433, 1521, 3306, 5432, 9042, 9200, 9300, 27017], 'let only the application servers reach the database'],
+  [[2379, 6443, 10250], 'let only the parts of the cluster and the administrators reach its control ports'], [[161, 389, 111, 2049, 873, 69, 512, 513, 514, 5601, 5672], 'keep the services for the inside behind the firewall'], [[22], 'allow only keys for SSH, from known addresses'], [[21, 20, 110, 143], 'use the versions with TLS for files and mail'],
+];
+/** Names that Nmap prints, in words that a person knows. */
+const ALIAS = new Map(Object.entries({ 'ms-wbt-server': 'ms-wbt-server, Windows Remote Desktop, RDP', 'microsoft-ds': 'microsoft-ds, SMB', 'netbios-ssn': 'netbios-ssn, SMB over NetBIOS', msrpc: 'msrpc, Windows RPC' }));
+/** A named service on an odd port counts as that service. "http" says too little, so there the number decides. */
+const HOMES = new Map(Object.entries({ ssh: 22, openssh: 22, ftp: 21, telnet: 23, smtp: 25, domain: 53, dns: 53, pop3: 110, imap: 143, snmp: 161, ldap: 389, smb: 445, 'microsoft-ds': 445, 'netbios-ssn': 139, msrpc: 135, mysql: 3306, postgresql: 5432, postgres: 5432, mongodb: 27017, mongod: 27017, redis: 6379, memcached: 11211, memcache: 11211, elasticsearch: 9200, docker: 2375, rdp: 3389, 'ms-wbt-server': 3389, vnc: 5900, etcd: 2379, rsync: 873, nfs: 2049, tftp: 69 }));
+const homeOf = (port: number, told: string) => HOMES.get(told.trim().toLowerCase().split(/[\s,]/)[0]!) ?? port;
+export type Port = { port: number; proto: 'tcp' | 'udp'; state: 'open' | 'closed' | 'filtered' | 'no_connection'; service: string; banner: string | null; risk: Risk | null; why: string | null };
+const STATE = '(open\\|filtered|open|closed|filtered|listening|listen|exposed|exposing|exposes|reachable)';
+const stateOf = (s: string): Port['state'] => (/^closed/i.test(s) ? 'closed' : /filtered/i.test(s) ? 'filtered' : 'open');
+const row = (port: number, proto: string, state: Port['state'], told = '', banner = ''): Port => { const k = KNOWN[homeOf(port, told)]; return { port, proto: /udp/i.test(proto) ? 'udp' : 'tcp', state, service: ALIAS.get(told.toLowerCase()) || clean(told, 40) || k?.[0] || 'not known by its number', banner: clean(banner.split(/\.\s+(?=[A-Z])/)[0]!, 100).replace(/[\s.,;]+$/, '') || null, risk: state === 'open' ? k?.[1] ?? 'medium' : null, why: state === 'open' ? k?.[2] ?? 'the number does not say what listens here, so find out' : null }; };
+
+/** The ports and states that stand in a pasted scan or in a sentence. */
+export function readScan(text: string): Port[] {
+  const out = new Map<string, Port>(), add = (p: Port) => { if (p.port > 0 && p.port < 65_536 && !out.has(`${p.port}/${p.proto}`)) out.set(`${p.port}/${p.proto}`, p); };
+  const rows = [...text.matchAll(new RegExp(`(?<![\\d.])(\\d{1,5})\\s*/\\s*(tcp|udp)\\s+${STATE}\\b[ \\t]*([^\\n]*?)(?=[,;]?\\s*\\b\\d{1,5}\\s*/\\s*(?:tcp|udp)\\b|\\n|$)`, 'gi'))];
+  for (const m of rows) {
+    const [, name = '', more = ''] = /^([a-z][\w?/.-]*)?\s*(.*)$/i.exec(m[4]!.trim()) ?? [];
+    add(row(+m[1]!, m[2]!, stateOf(m[3]!), name, more));
+  }
+  // "tcp|22|open", also when the lines ran together.
+  for (const m of text.matchAll(/(?<![\w])(tcp|udp)\s*[|,;\t]\s*(\d{1,5})\s*[|,;\t]\s*(open|closed|filtered)\b(?:[ \t]*[|,;\t][ \t]*(?!(?:tcp|udp)\b)([\w.-]{2,30}))?/gi)) { rows.push(m); add(row(+m[2]!, m[1]!, stateOf(m[3]!), m[4] ?? '')); }
+  if (rows.length) return [...out.values()].sort((a, b) => a.port - b.port);
+  // "Ports 22, 80 and 3389 are open", "open ports: 22 (OpenSSH 7.4), 443". A state counts for the numbers of its own part of the sentence.
+  if (!/\b(?:ports?|scans?|nmap|tcp|udp)\b/i.test(text)) return [];
+  for (const part of text.split(/[\n;]|\.(?=\s|$)|,?\s+(?:but|while|whereas)\s+/)) {
+    const said = new RegExp(`\\b(not\\s+)?${STATE}\\b`, 'i').exec(part); if (!said || (/\?|^\s*(?:which|what|is|are|does|do|can)\b/i.test(part) && !/\b(?:shows?|showing|exposing|exposes|exposed|has|with|having|reports?|found|lists?)\b/i.test(part)) ) continue;
+    const state = said[1] ? 'closed' as const : stateOf(said[2]!);
+    for (const m of part.replace(/\d+\.\d+\.\d+\.\d+(?:\/\d+)?/g, ' ').matchAll(/(?<![\w./:-])(\d{1,5})(?:\s*\/\s*(tcp|udp))?(?![\d.]*\.\d|\s*(?:ports?|hosts?|ms|seconds?|days?|%|percent)\b|[\w-])(?:\s*\(([^)]*)\))?/gi)) { const one = /^[a-z][\w-]*$/i.test(m[3] ?? ''); add(row(+m[1]!, m[2] ?? 'tcp', state, one ? m[3] : '', one ? '' : m[3])); }
+  }
+  return [...out.values()].sort((a, b) => a.port - b.port);
+}
+
+/** The ports that a policy in the text allows. Null: no policy stands there. */
+export function allowedIn(text: string): { list: string[]; fits(p: Port): boolean; rest: string } | null {
+  const m = /(?<!\b(?:not|never|don't|doesn't|no)\s+)\b(?:allow(?:s|ed|ing)?|permit(?:s|ted|ting)?)\b(?:\s+(?:only|ports?|tcp|inbound|open|are|is|just))*\s*:?\s*((?:\d{1,5}(?:\s*\/\s*(?:tcp|udp))?(?:\s*\([^)]*\))?\s*(?:,\s*(?:and\s+)?|and\s+|&\s*)?)+)/i.exec(text) ?? /\bonly\s+(?:ports?\s+)?((?:\d{1,5}(?:\s*(?:,|and|&)\s*)*)+)\s*(?:is|are|may be|should be|must be)?\s*(?:allowed|permitted|open)/i.exec(text);
+  if (!m) return null;
+  const all = [...m[1]!.replace(/\([^)]*\)/g, ' ').matchAll(/(\d{1,5})(?:\s*\/\s*(tcp|udp))?/gi)].map((x) => ({ port: +x[1]!, proto: x[2]?.toLowerCase() ?? null }));
+  return { list: [...new Set(all.map((x) => `${x.port}${x.proto ? `/${x.proto}` : ''}`))], fits: (p) => all.some((x) => x.port === p.port && (!x.proto || x.proto === p.proto)), rest: `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}` };
+}
+/** Cloudflare lists these addresses as its own edge. It answers there on the web ports for all of its customers. */
+const EDGE = ['173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18', '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13', '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22'], WEB = [80, 443, 8080, 8443];
+export type Dial = (host: string, port: number) => Promise<{ greeting: string } | null>;
+const live: Dial = async (host, port) => {
+  const name = 'cloudflare:sockets', m = (await import(/* @vite-ignore */ name)) as { connect(a: object, o: object): { opened: Promise<unknown>; readable: ReadableStream<Uint8Array>; close(): Promise<void> } };
+  const s = m.connect({ hostname: host, port }, { secureTransport: 'off', allowHalfOpen: false });
+  try {
+    await until(Date.now() + 5000, host, s.opened);
+    // Some services say their name first. We send nothing.
+    const first = [21, 22, 25, 110, 143, 587].includes(port) ? await until(Date.now() + 2000, host, s.readable.getReader().read()).catch(() => null) : null;
+    return { greeting: first?.value ? clean(new TextDecoder().decode(first.value.slice(0, 200)).split('\n')[0]!, 100) : '' };
+  } catch { return null; } finally { s.close().catch(() => {}); }
+};
+/** The people of Nmap allow everybody to scan this one machine. */
+const FREE = /^scanme\.nmap\.org$/i, USUAL = [80, 443], MOST = 3;
+
+function hostIn(text: string): string | null {
+  const v4 = /(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])/.exec(text)?.[0];
+  if (v4) { const a = address(v4); if (a.special) throw new InputError(`${a.plain} is not a public address (${a.special}), so nobody can check it from outside. Paste the output of your own scan.`); return a.plain; }
+  const name = /(?<![\w@.-])(?:https?:\/\/)?((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})(?![\w-])/i.exec(text)?.[1];
+  return name ? target(name).hostname : null;
+}
+
+export async function ports(q: { question: string }, dial: Dial = live): Promise<Answer> {
+  const text = q.question.slice(0, 12_000); if (!text.trim()) throw new InputError('Give the output of a port scan, or a public host and up to three ports.');
+  // The ports of the policy are not a part of the scan.
+  const as_of = new Date().toISOString(), rule = allowedIn(text), found = readScan(rule?.rest ?? text);
+  const say = (p: Port) => `${p.port}/${p.proto} (${p.service}${p.banner ? `, "${p.banner}"` : ''})`, by = (r: Risk, all: Port[]) => all.filter((p) => p.risk === r);
+  const verdict = (all: Port[]) => { const o = all.filter((p) => p.state === 'open'); return !o.length ? 'nothing_open' : by('high', o).length ? 'high_risk' : by('medium', o).length ? 'review' : 'expected'; };
+  const judged = (all: Port[]) => (['high', 'medium', 'low'] as const).flatMap((r) => { const x = by(r, all); return x.length ? [`${r[0]!.toUpperCase()}${r.slice(1)} risk: ${x.map((p) => `${say(p)}: ${p.why}`).join('; ')}.`] : []; }).join(' ');
+  if (found.length) {
+    const open = found.filter((p) => p.state === 'open'), shut = found.filter((p) => p.state !== 'open'), over = rule ? open.filter((p) => !rule.fits(p)) : [], v = rule ? (over.length ? 'not_compliant' : 'compliant') : verdict(found), high = by('high', open), count = (['tcp', 'udp'] as const).flatMap((k) => { const c = open.filter((p) => p.proto === k).length; return c ? [`${c} ${k.toUpperCase()}`] : []; });
+    const order = [2375, 2376, 6379, 445, 3389, 23, 27017, 9200, 11211], worst = [...high].sort((a, b) => ((order.indexOf(a.port) + 1) || 99) - ((order.indexOf(b.port) + 1) || 99))[0];
+    const todo = open.length ? FIX.filter(([l]) => open.some((p) => l.includes(homeOf(p.port, p.service)))).slice(0, 5).map(([, t]) => t) : [], grade = !rule && v === 'high_risk' ? `High risk. ` : '';
+    const lead = grade + (rule ? (over.length ? `Not compliant: ${list(over.map(say))} ${over.length > 1 ? 'are' : 'is'} open, and the policy allows only ${list(rule.list)}. ` : `Compliant: every open port (${list(open.map((p) => String(p.port))) || 'none'}) is one of the allowed ports ${list(rule.list)}. `) : '');
+    return { status: v, host: null, checked_live: false, compliant: rule ? !over.length : null, open_ports: open.map((p) => p.port), ports: found, source: 'the scan that you sent', as_of,
+      answer: `${lead}${open.length ? `${open.length} open port${open.length > 1 ? 's' : ''} (${list(count)}): ${list(open.map(say))}. ${worst ? `Biggest risk: ${worst.port}/${worst.proto} (${worst.service}). ` : ''}${judged(open)}` : 'No open port stands in this scan.'}${shut.length ? ` Not open: ${list(shut.map((p) => `${p.port}/${p.proto} (${p.state})`))}.` : ''}${todo.length ? ` What to do: ${todo.map((t, i) => `(${i + 1}) ${t}`).join('; ')}.` : ''}${rule && !over.length && high.length ? ' So the scan fits the policy, but the policy itself allows a port of high risk.' : ''} We read the scan that you sent and did not connect to the host.` };
+  }
+  const host = hostIn(text); if (!host) throw new InputError('No port and no public host was found. Paste the output of a scan, for example "22/tcp open ssh", or name a public host.');
+  const asked = [...new Set([...text.replaceAll(host, ' ').matchAll(/\bports?\s*:?\s*((?:\d{1,5}(?:\s*(?:,|and|or|&|\/tcp)\s*)*)+)/gi)].flatMap((m) => (m[1]!.match(/\d+/g) ?? []).map(Number)))].filter((n) => n > 0 && n < 65_536);
+  if (asked.length > MOST) throw new InputError(`We connect to at most ${MOST} ports of a host, because more is a scan, and a scan needs the permission of the owner. Run Nmap on your own host and paste the output.`);
+  const at = num(host);
+  if (at && EDGE.some((c) => inside(at, c))) { const w = asked.length ? asked : USUAL, yes = w.filter((p) => WEB.includes(p)), no = w.filter((p) => !WEB.includes(p)), all = [...yes.map((p) => row(p, 'tcp', 'open')), ...no.map((p) => row(p, 'tcp', 'no_connection'))]; return { status: yes.length ? verdict(all) : 'not_checked', host, checked_live: false, open_ports: yes, ports: all, source: 'the published address list of Cloudflare, https://www.cloudflare.com/ips/', as_of, answer: `${yes.length ? `Yes: ${list(yes.map((p) => `port ${p} (${KNOWN[p]![0]})`))} is reachable from the internet at ${host}. ` : ''}${no.length ? `Not checked: ${list(no.map((p) => `port ${p}`))}, because we cannot connect to the edge of Cloudflare from inside its own network. ` : ''}The address belongs to the edge of Cloudflare, which accepts web traffic on ports 80 and 443 for all of its customers. What we say comes from the published list of addresses and not from a connection of our own. The server of the customer behind it is hidden, and its own open ports are not visible here.` }; }
+  const want = asked.length ? asked : FREE.test(host) ? [21, 22, 25, 53, 80, 443, 3389, 8080] : USUAL;
+  const got = await Promise.all(want.map(async (p) => { const d = p === 25 ? null : await dial(host, p); return row(p, 'tcp', d ? 'open' : 'no_connection', '', d?.greeting); }));
+  const open = got.filter((p) => p.state === 'open'), none = got.filter((p) => p.state !== 'open');
+  return { status: open.length ? verdict(got) : 'no_connection', host, checked_live: true, open_ports: open.map((p) => p.port), ports: got, source: 'a TCP connection from the network of Cloudflare', as_of,
+    answer: `${host}: ${open.length ? `${list(open.map(say))} accepted a connection just now. ${judged(open)}` : 'no port that we tried accepted a connection.'}${none.length ? ` No connection: ${list(none.map((p) => `${p.port} (${p.service})`))}. That can be a closed port, a firewall, or a block of our network${none.some((p) => p.port === 25) ? '; port 25 is always closed for us' : ''}.` : ''} ${asked.length ? 'We tried only the ports that you named.' : FREE.test(host) ? 'The owner allows scans of this machine, so we tried eight common ports.' : 'We tried only the two web ports, because a scan needs the permission of the owner. Other ports can be open. For all ports, run Nmap on your own host and paste the output.'}` };
+}

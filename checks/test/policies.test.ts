@@ -22,9 +22,16 @@ describe('/returns', () => {
   it('gives no number for a shop that we did not read', () => expect(returns({ retailer: 'Amazon' }, now)).toMatchObject({ verified: false, return_window_days: null }));
 });
 describe('/carrier and /delivery', () => {
+  it('sends mail for the forces and embassies to USPS', () => { const at = (c: string, area: string) => carrier({ carrier: c, area }).serviceable; expect(at('FedEx Ground', 'US military APO/FPO address')).toBeNull(); expect(at('UPS', 'DPO AE 09870')).toBe(false); expect(at('USPS', 'APO AE 09398')).toBe(true); expect(at('any', 'APO AE 09398')).toBe(true); expect(at('any', 'APO AE 09398, 1000 kg')).toBe(false); expect(at('ImaginaryShip', 'APO AE')).toBeNull(); });
+  it('does not say no for a border when only the pages about parcels at home were read', () => {
+    const at = (c: string, area: string) => carrier({ carrier: c, area }); expect(at('UPS', 'Paris, France')).toMatchObject({ status: 'page_not_read', serviceable: null }); expect(at('PostNL', 'Germany')).toMatchObject({ serviceable: null });
+    expect(at('UPS', 'Hawaii').services).not.toContain('UPS 3 Day Select'); expect(at('UPS', 'Texas').services).toContain('UPS 3 Day Select');
+    expect(delivery({ carrier: 'UPS 3 Day Select', route: 'Texas to Hawaii' }).transit_days_min).toBeNull(); expect(delivery({ carrier: 'UPS 3 Day Select', route: '10001 to 96815' }).transit_days_min).toBeNull(); expect(delivery({ carrier: 'UPS Next Day Air Saver', route: 'California' }).transit_days_min).toBeNull(); expect(at('Royal Mail 1st Class', 'United Kingdom, 500 kg').serviceable).toBeNull();
+    expect(delivery({ carrier: 'Royal Mail Tracked 48', route: 'SW1A 1AA to M1 1AE' })).toMatchObject({ transit_days_min: 2, transit_days_max: 3 });
+  });
   it('checks the country, the weight and the goods', () => {
     const at = (c: string, a: string) => carrier({ carrier: c, area: a }, C, now); expect(at('USPS', 'Anchorage, AK 99501')).toMatchObject({ serviceable: true }); expect(at('Evri', 'Paris, France')).toMatchObject({ serviceable: false });
-    expect(at('Canada Post', 'M5V 3L9, 35 kg')).toMatchObject({ serviceable: false }); expect(at('USPS', 'lithium battery to Denver, Colorado')).toMatchObject({ serviceable: null }); expect(at('UPS', '90210')).toMatchObject({ status: 'page_not_read', serviceable: null });
+    expect(at('Canada Post', 'M5V 3L9, 35 kg')).toMatchObject({ serviceable: false }); expect(at('USPS', 'lithium battery to Denver, Colorado')).toMatchObject({ serviceable: null }); expect(at('FedEx', '90210')).toMatchObject({ status: 'page_not_read', serviceable: null });
     expect(weight('a 10 lb box')).toBeCloseTo(4.536, 3); expect(at('USPS Ground Advantage 70.05 lb', '10001')).toMatchObject({ serviceable: false }); expect(at('AcmeXYZ', '10001')).toMatchObject({ status: 'carrier_not_known', serviceable: null }); expect(at('USPS Priority Mail', 'France to United States')).toMatchObject({ serviceable: false }); expect(at('any carrier', '10001')).toMatchObject({ serviceable: true });
   });
   it('gives the published days, and never the slot of one order', () => {

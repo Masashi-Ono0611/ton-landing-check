@@ -1,0 +1,72 @@
+version: "1"
+kind: miner
+slug: false-green-original
+protocol: generic
+name: "False Green: Original Text"
+description: "Looks for the original of a text and names each word that was changed, added or left out. It says genuine only when all words stand in a source, and it names that source."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /original
+    external_path: /original
+    method: GET
+    description: "Compares a quote, clause or statement word by word with a given original, its link, an RFC, or the free libraries Wikisource, Wikiquote and Wikipedia."
+    intents: [CONTENT_VERIFICATION_GENERAL]
+    params:
+      query:
+        required:
+          - name: content
+            type: string
+            intents: ["*"]
+            description: "The complete text to verify, word for word, with the link or the name of its source and the original if the question gives them."
+
+semantics:
+  supported_intents:
+    - CONTENT_VERIFICATION_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [content]
+  properties:
+    content:
+      type: string
+      description: "The complete text to verify, word for word, with the link or the name of its source and the original if the question gives them."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    words: { type: integer }
+    equal_share: { type: [number, "null"] }
+    differences: { type: array }
+    compared_with: { type: [string, "null"] }
+    original: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  CONTENT_VERIFICATION_GENERAL:
+    endpoint: /original
+    input:
+      content: { from: content }
+    output:
+      status: { path: status }
+      words: { path: words }
+      equal_share: { path: equal_share }
+      differences: { path: differences }
+      compared_with: { path: compared_with }
+      original: { path: original }
+      source: { path: source }
+      as_of: { path: as_of }
+      answer: { path: answer }

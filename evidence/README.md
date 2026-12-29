@@ -59,6 +59,12 @@ Seven more went live in the afternoon: balance, storm, company, papers, power pr
 
 Five more went live in the evening: links, contracts, transaction risk, purchase orders and ledgers. 16 of 27 calls were answered, at least three for each miner. For contracts the network takes only a typed question, and for purchase orders only a number and a vendor, so it refused six of our first calls. It refused one more, because it takes no chain for transaction risk. Two calls failed on our own connection, and two typed questions found no route. The log also showed a fault of ours: we sent the risk score as 0 to 100, but the network takes a fraction and dropped the number. After the fix, a new call through the network came back with the score.
 
+Five more were used at night: balance at a block, certificates, temperature, company profile and new accounts. All 18 calls were answered, but the first answers showed three faults of ours. We fixed them and asked again. The old answers are still in the log.
+
+## 30 December
+
+Eight more miners went live at 04:10 in Japan, which is still 29 December in UTC: interest rate, satellite, US shares, place of an IP address, sensors, carriers, headlines and news. Each answered three different questions. For the sensors, six more calls failed: three times we named the wrong intent, and three times the node gave an error 502. One answer is worth a look: to "earthquake Japan December 2026" the news miner said that it found no article, and how many lines it had searched.
+
 ## Gaps that are still open
 
 - **Names** need the type of record next to the name, so a typed question alone is turned away.

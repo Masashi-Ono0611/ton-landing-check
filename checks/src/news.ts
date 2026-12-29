@@ -33,16 +33,20 @@ const WIDE: Record<string, RegExp> = {
   tech: /\b(?:tech\w*|software|chip\w*|semiconductor\w*|artificial intelligence|AI|OpenAI|Anthropic|Google|Alphabet|Apple|Microsoft|Meta|Nvidia|Amazon|Tesla|SpaceX|cyber\w*|hack\w*|internet|smartphone\w*|satellites?|robot\w*|data cent\w*|app)\b/,
   business: /\b(?:business|econom\w*|compan\w+|stocks?|shares|markets?|banks?|merger|acqui\w+|tariffs?|trade|inflation|interest rates?|layoffs?|billion|bankruptcy)\b/i, sport: /\b(?:sports?|cup|league|championships?|olympic\w*|football|soccer|tennis|cricket|basketball|rugby|grand prix|wins? the)\b/i,
   politic: /\b(?:politic\w*|election\w*|president\w*|prime minister|parliament\w*|senate|congress|minister\w*|vot\w+|government)\b/i, health: /\b(?:health|disease\w*|virus|outbreak\w*|vaccin\w*|hospital\w*|epidemic|cholera|ebola|measles|influenza|medicine)\b/i,
+  commodities: /\b(?:commodit\w+|crude oil|(?:crude|oil|gas|gold|silver|copper|wheat|coffee|cocoa|fuel|energy|metals?|grain|rice) (?:prices?|futures|exports?|production|output|supply|supplies|reserves?|shortages?)|OPEC\+?|barrels?|Brent)\b/i,
   climate: /\b(?:climate|weather|storm\w*|cyclone|hurricane|typhoon|flood\w*|wildfire\w*|heat ?wave\w*|earthquake\w*|drought|snow\w*)\b/i, science: /\b(?:scien\w+|space\w*|nasa|astronom\w*|research\w*|spacecraft|launch\w*|rocket)\b/i, crypto: /\b(?:crypto\w*|bitcoin|ethereum|blockchain|stablecoin\w*)\b/i,
 };
 /** The heading of the list for a wide topic. A bus crash with cricket players is no sport. */
 const HEAD: Record<string, RegExp> = { sport: /^sports?$/i, politic: /politics/i, business: /business/i, health: /health/i, climate: /disasters|environment/i, science: /science/i };
-const ALIAS: Record<string, string> = { technology: 'tech', technologies: 'tech', ai: 'tech', computing: 'tech', economy: 'business', economic: 'business', finance: 'business', financial: 'business', markets: 'business', sports: 'sport', politics: 'politic', political: 'politic', elections: 'politic', weather: 'climate', disasters: 'climate', environment: 'climate', disease: 'health', medical: 'health', scientific: 'science', space: 'science', cryptocurrency: 'crypto', bitcoin: 'crypto' };
+const ALIAS: Record<string, string> = { technology: 'tech', technologies: 'tech', ai: 'tech', computing: 'tech', economy: 'business', economic: 'business', finance: 'business', financial: 'business', markets: 'business', sports: 'sport', politics: 'politic', political: 'politic', elections: 'politic', weather: 'climate', disasters: 'climate', environment: 'climate', disease: 'health', medical: 'health', scientific: 'science', space: 'science', cryptocurrency: 'crypto', bitcoin: 'crypto', commodity: 'commodities' };
 const LAND: Record<string, string> = { us: 'united states|u\\.s|american', usa: 'united states|u\\.s|american', america: 'united states|u\\.s|american', uk: 'united kingdom|british|britain|england|scotland|wales', britain: 'united kingdom|british|britain', eu: 'european union|european', europe: 'europe\\w*', ukraine: 'ukrain\\w*|kyiv', russia: 'russia\\w*|moscow', china: 'chin(?:a|ese)|beijing', japan: 'japan\\w*|tokyo', india: 'india\\w*', israel: 'israel\\w*', germany: 'german\\w*', france: 'french|france|paris', iran: 'iran\\w*', korea: 'korea\\w*', spain: 'spain|spanish', italy: 'ital(?:y|ian)\\w*', brazil: 'brazil\\w*', africa: 'africa\\w*', gaza: 'gaza\\w*' };
 const test = (w: string): RegExp => WIDE[ALIAS[w] ?? w] ?? new RegExp(`(?<![\\p{L}\\p{N}])(?:${LAND[w] ?? `${w.replace(/(?:ies|es|s|ed|ing|er|ion)$/, (x) => (w.length - x.length > 3 ? '' : x))}[\\p{L}]*`})(?![\\p{L}\\p{N}])`, 'iu');
-export const keys = (q: string) => [...new Set(plain(q.replace(/\b(?:last|past)\s+\d+\s+\w+/gi, ' ').replace(/\b20\d\d-\d\d-\d\d\b/g, ' ').replace(/\bU\.S\.?(?:A\.?)?/g, 'usa').replace(/\bU\.K\.?/g, 'uk').replace(/\bUS\b/g, 'usa')).split(' ').filter((w) => w.length > 1 && !SKIP.has(w) && !/^(?:19|20)\d\d$|^\d{1,2}(?:st|nd|rd|th)?$/.test(w) && !MONTHS.some((m) => m.toLowerCase() === w)))].slice(0, 8);
+/** "Sep 20" and "20 Sep." with the full name of the month, and only beside a number. */
+export const months = (q: string) => q.replace(/\b(jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b\.?(?=,?\s+\d)|(?<=\d(?:st|nd|rd|th)?\s+)\b(jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b\.?/gi, (m) => MONTHS.find((x) => x.toLowerCase().startsWith(m.slice(0, 3).toLowerCase())) ?? m);
+export const keys = (raw: string, q = months(raw)) => [...new Set(plain(q.replace(/\b(?:last|past)\s+\d+\s+\w+/gi, ' ').replace(/\b20\d\d-\d\d-\d\d\b/g, ' ').replace(/\bU\.S\.?(?:A\.?)?/g, 'usa').replace(/\bU\.K\.?/g, 'uk').replace(/\bUS\b/g, 'usa')).split(' ').filter((w) => w.length > 1 && !SKIP.has(w) && !/^(?:19|20)\d\d$|^\d{1,2}(?:st|nd|rd|th)?$/.test(w) && !MONTHS.some((m) => m.toLowerCase() === w)))].slice(0, 8);
 /** The days that a question names: one day, a month, or the last days. */
-export function span(q: string, now: number, usual: number): { from: number; to: number; named: boolean; today?: boolean } {
+export function span(raw: string, now: number, usual: number): { from: number; to: number; named: boolean; today?: boolean } {
+  const q = months(raw);
   const today = Math.floor(now / DAY) * DAY, y = new Date(now).getUTCFullYear(), names = MONTHS.join('|'), cut = (a: number, b: number) => ({ from: a, to: Math.min(b, today), named: true });
   const d = /\b(20\d\d)-(\d\d)-(\d\d)\b/.exec(q), l = new RegExp(`\\b(${names})\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(20\\d\\d))?`, 'i').exec(q) ?? null, e = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(${names})\\b(?:,?\\s+(20\\d\\d))?`, 'i').exec(q), mo = new RegExp(`\\b(${names})(?:,?\\s+(20\\d\\d))?\\b`, 'i').exec(q);
   const month = (s: string) => MONTHS.findIndex((m) => m.toLowerCase() === s.toLowerCase()), past = (t: number, back: number) => (t > today ? back : t);
@@ -75,10 +79,21 @@ export function pick(all: Item[], k: string[], names: string[] = []): Item[] {
 /** Words that start with a capital inside the question: "OpenAI", "Cuba". */
 export const named = (q: string, k: string[]) => { const t = [...q.matchAll(/(?<=[\p{L}\p{N},"'(]\s*)\p{Lu}[\p{L}\p{N}.]*/gu)].map((m) => plain(m[0])), one = /^\s*(\S+)\s*$/.exec(q)?.[1]; return k.filter((w) => t.includes(w) || (w === 'usa' && /\bU\.?S\b/.test(q)) || (one && /\p{Lu}/u.test(one))); };
 /** Older days: the search of Wikipedia inside the lists of all days. */
-async function older(k: string[]): Promise<Item[]> {
+async function older(k: string[], best = false): Promise<Item[]> {
   const own = k.filter((w) => !WIDE[ALIAS[w] ?? w]), q = (own.length ? own : k).map((w) => (w === 'usa' ? '"United States"' : w)); if (!q.length) return [];
-  const r = await grabWiki<{ query?: { pages?: { title: string; revisions?: { slots: { main: { content: string } } }[] }[] } }>(`https://en.wikipedia.org/w/api.php?${new URLSearchParams({ action: 'query', generator: 'search', gsrnamespace: '100', gsrlimit: '10', gsrsort: 'create_timestamp_desc', gsrsearch: `${q.join(' ')} intitle:"Current events"`, prop: 'revisions', rvprop: 'content', rvslots: 'main', format: 'json', formatversion: '2' })}`, 10);
+  const r = await grabWiki<{ query?: { pages?: { title: string; revisions?: { slots: { main: { content: string } } }[] }[] } }>(`https://en.wikipedia.org/w/api.php?${new URLSearchParams({ action: 'query', generator: 'search', gsrnamespace: '100', gsrlimit: '10', gsrsort: best ? 'relevance' : 'create_timestamp_desc', gsrsearch: `${q.join(' ')} intitle:"Current events"`, prop: 'revisions', rvprop: 'content', rvslots: 'main', format: 'json', formatversion: '2' })}`, 10);
   return (r?.query?.pages ?? []).flatMap((p) => { const m = /^Portal:Current events\/(\d{4}) (\w+) (\d{1,2})$/.exec(p.title), n = m ? MONTHS.indexOf(m[2]!) : -1; return m && n >= 0 && p.revisions?.[0] ? parse(p.revisions[0].slots.main.content, iso(Date.UTC(+m[1]!, n, +m[3]!))) : []; });
+}
+type Story = { hits?: { objectID: string; title?: string; url?: string; created_at: string; points: number | null }[] };
+const story = (h: NonNullable<Story['hits']>[number]): Item[] => (h.title ? [{ day: h.created_at.slice(0, 10), category: 'Article', story: '', text: clean(h.title, 200), url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`, paper: h.url ? `${(() => { try { return new URL(h.url).hostname.replace(/^www\./, ''); } catch { return 'link'; } })()}, on Hacker News` : 'Hacker News' }] : []);
+/** Titles that readers of Hacker News voted for, of the last 30 days. */
+async function voted(k: string[], now: number): Promise<Item[]> {
+  const r = await grabJson<Story>(`https://hn.algolia.com/api/v1/search?${new URLSearchParams({ query: k.join(' '), tags: 'story', hitsPerPage: '20', restrictSearchableAttributes: 'title', numericFilters: `created_at_i>${Math.floor((now - 30 * DAY) / 1000)},points>9` })}`, {}, 6).catch((e) => { if (e instanceof UpstreamError) return null; throw e; });
+  return (r?.hits ?? []).filter((h) => !/^(?:Show|Ask|Tell|Launch) HN\b/i.test(h.title ?? '')).flatMap(story);
+}
+/** "50966598" is the number of a story on Hacker News. */
+async function numbered(id: string): Promise<Item[]> {
+  const r = await grabJson<{ id: number; type: string; title?: string; url?: string; created_at: string; points: number | null }>(`https://hn.algolia.com/api/v1/items/${id}`, {}, 8); return r?.type === 'story' ? story({ ...r, objectID: String(r.id) }) : [];
 }
 const cache = new Map<string, { at: number; items: Promise<Item[]> }>();
 export const forgetNews = () => cache.clear();
@@ -86,7 +101,7 @@ export function load(from: number, to: number, now: number): Promise<Item[]> {
   const id = `${from}|${to}`, c = cache.get(id); if (c && now - c.at < 600_000) return c.items;
   const items = events(from, to); if (cache.size > 40) cache.clear(); cache.set(id, { at: now, items }); items.catch(() => cache.delete(id)); return items;
 }
-const FROM = 'Wikipedia, Portal: Current events (CC BY-SA 4.0), with the paper that each line links', headline = (t: string) => { const s = /^.{25,}?[.!?](?=\s+[A-Z])/.exec(t)?.[0] ?? t; return s.length > 220 ? `${s.slice(0, s.lastIndexOf(' ', 215))} ...` : s; };
+const FROM = 'Wikipedia, Portal: Current events (CC BY-SA 4.0), with the paper that each line links', headline = (t: string) => { const s = /^.{25,}?(?<!\b[A-Z]|\b(?:Mr|Mrs|Ms|Dr|St|Sen|Gov|Gen|No|vs))[.!?](?=\s+[A-Z])/.exec(t)?.[0] ?? t; return s.length > 220 ? `${s.slice(0, s.lastIndexOf(' ', 215))} ...` : s; };
 
 async function read(q: string, usual: number, now: number, deep = true) {
   const s = span(q, now, usual), k = keys(q); if (s.from > s.to) throw new InputError('This day is in the future, so there is no news of it.');
@@ -95,16 +110,36 @@ async function read(q: string, usual: number, now: number, deep = true) {
   if (hits.length < 2 && k.length && deep) { extra = (await gdelt(k, s.from, s.to, now)).filter((x) => !hits.some((h) => h.url === x.url)); hits = [...hits, ...extra]; }
   const first = past ? hits.map((h) => h.day).sort()[0]! : iso(s.from); return { s, k, all, hits, extra, window: first === iso(s.to) ? first : `${first} to ${iso(s.to)}` };
 }
-const note = (r: Awaited<ReturnType<typeof read>>) => `${r.extra.length ? ' Lines with only a title come from the GDELT index of articles, and we did not read those articles.' : ''} This list is written by volunteers from press reports. It is not complete, and it can change.`;
+const note = (r: Awaited<ReturnType<typeof read>>) => `${r.extra.length ? ' Lines with only a title come from the GDELT index of articles or from Hacker News, and we did not read those articles.' : ''} This list is written by volunteers from press reports. It is not complete, and it can change.`;
 
 export async function headlines(q: { topic: string }, now = Date.now()): Promise<Answer> {
   const topic = clean(q.topic, 400); if (!topic) throw new InputError('Give "topic": a subject or a region.');
+  if (/^\s*(?:id\s*[:#]?\s*|#)?\d{7,9}\s*$/i.test(topic)) {
+    const id = topic.replace(/\D/g, ''), one = await numbered(id), h = one[0], about = `https://news.ycombinator.com/item?id=${id}`, base = { as_of: new Date(now).toISOString(), source: 'Hacker News, through its public search', topic: id, window: h?.day ?? null };
+    return h ? { ...base, status: 'found', headlines: [h.text], urls: [h.url], dates: [h.day], papers: [h.paper], top_headline: h.text, answer: `Story ${id} on Hacker News: "${h.text}" (${h.paper}, ${h.day}) ${h.url} . The talk about it: ${about} . A bare number can also be something else. Send a topic for headlines about it.` } : { ...base, status: 'none_found', headlines: [], urls: [], top_headline: null, answer: `The topic is only the number ${id}, and no story on Hacker News has it. Send a topic, a person or a region.` };
+  }
   const r = await read(topic, 3, now, false); let hits = r.hits;
   // Without a topic, one line for each story, so that one war does not fill the list.
   if (!r.k.length) { const seen = new Set<string>(); hits = hits.filter((h) => { const id = `${h.day}|${h.story || h.text}`; return !seen.has(id) && seen.add(id); }); const by = [...new Set(hits.map((h) => h.category))].sort((a, b) => Number(/disaster|crime/i.test(a)) - Number(/disaster|crime/i.test(b))).map((c) => hits.filter((h) => h.category === c)); hits = Array.from({ length: 10 }, (_, i) => by.map((b) => b[i])).flat().filter((x): x is Item => !!x); }
-  let wide = false; if (!hits.length && !r.s.named) { const w = await read(`${topic} last 14 days`, 14, now); hits = w.hits; r.window = w.window; r.extra = w.extra; wide = hits.length > 0; }
+  let wide = false; if (!hits.length && !r.s.named) { const w = await read(topic, r.k.some((x) => WIDE[ALIAS[x] ?? x]) ? 31 : 14, now, r.k.length < 6); hits = w.hits; r.window = w.window; r.extra = w.extra; r.all = w.all; wide = hits.length > 0; }
+  if (!r.s.named && !r.s.today && r.k.length && r.k.length < 6 && (wide || hits.length < 6)) {
+    const more = pick(await voted(r.k, now), r.k, named(topic, r.k)).filter((x) => !hits.some((h) => plain(h.text) === plain(x.text)));
+    if (more.length) { hits = [...hits, ...more]; r.extra = [...r.extra, ...more]; r.window = `${[...hits.map((h) => h.day), r.window.slice(0, 10)].sort()[0]} to ${iso(now)}`; }
+  }
+  // A quoted title of an older day: its names find the day, and its words the line.
+  if (!hits.length && !r.s.named && r.k.length >= 5) {
+    const two = r.k.slice(0, 2), use = [...two, ...r.k.slice(2).sort((a, b) => b.length - a.length).slice(0, 2)], old = pick(await older(use, true), use, named(topic, two)), names = named(topic, r.k).filter((w) => !use.includes(w)), quote = /["“':]/.test(topic);
+    // In a list of names each one must be there. In a title, every word can start with a capital, so its four best words decide.
+    if (!quote && names.length) old.splice(0, old.length, ...old.filter((h) => names.every((w) => test(w).test(`${h.text} ${h.story}`))));
+    if (old.length) { hits = old.slice(0, 3); wide = true; }
+  }
+  if (wide) {
+    // The exact name first, and then the newest: a line of three years ago is no news when there is one of this month.
+    const name = plain(topic), exact = r.k.length > 1 && r.k.length < 5 ? hits.filter((h) => plain(`${h.text} ${h.story}`).includes(name)) : []; if (exact.length) hits = exact;
+    hits.sort((a, b) => b.day.localeCompare(a.day)); const fresh = hits.filter((h) => now - Date.parse(h.day) < 365 * DAY); if (fresh.length > 1) hits = fresh; r.window = `${hits.at(-1)!.day} to ${iso(now)}`;
+  }
   const n = hits.length < 10 ? hits.length : 10;
-  const top = hits.slice(0, 10), base = { as_of: new Date(now).toISOString(), source: r.extra.length ? `${FROM}; GDELT Project` : FROM, topic: clean(r.k.join(' ') || 'world', 80), window: r.window };
+  const top = hits.slice(0, 10), base = { as_of: new Date(now).toISOString(), source: [FROM, ...(top.some((h) => r.extra.includes(h) && !/Hacker News$/.test(h.paper)) ? ['GDELT Project'] : []), ...(top.some((h) => /Hacker News$/.test(h.paper)) ? ['Hacker News'] : [])].join('; '), topic: clean(r.k.join(' ') || 'world', 80), window: r.window };
   if (!top.length) return { ...base, status: 'none_found', headlines: [], urls: [], top_headline: null, answer: `No headline about this was found for ${r.window}. The list of the day has ${r.all.length} lines in this time, and none fits. This does not prove that nothing was published.` };
   return { ...base, status: 'found', headlines: top.map((h) => headline(h.text)), urls: top.map((h) => h.url), dates: top.map((h) => h.day), papers: top.map((h) => h.paper), top_headline: headline(top[0]!.text), answer: `${n} headline${n === 1 ? '' : 's'}${r.k.length ? ` about ${r.k.join(' ')}` : ''}, ${r.window}${wide ? ' (nothing in the last 3 days, so we looked further back)' : ''}: ${top.map((h, i) => `${i + 1}. ${headline(h.text)} (${h.paper}, ${h.day}) ${h.url}`).join(' ')}${note(r)}` };
 }

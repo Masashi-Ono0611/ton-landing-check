@@ -78,6 +78,11 @@ describe('/usage', () => {
     const open = await usage({ metrics: 'web CPU max 20%, memory 15 GiB' }, turns({ series: [{ resource: 'web', metric: 'cpu', unit: '%', values: ['20'], limit: '100', label: 'maximum' }, { resource: 'web', metric: 'memory', unit: 'GiB', values: ['15'], limit: '' }] }));
     expect(open.answer).toContain('do not change the size yet, the limit of memory');
   });
+  it('reads two venues in a text, and names what is wrong with a short address', async () => {
+    const none = async () => { throw new Error('no call'); };
+    expect(await wash({ subject: 'Binance ETHUSDT=$1564.14 (vol 273563.5 ETH) vs Kraken ETH/USD=$1562.73 (vol 36876.4 ETH)' }, none as never)).toMatchObject({ status: 'numbers_only', verdict: 'undetermined', signals: ['price gap 0.09%', 'volume ratio 7.4'] }); expect((await wash({ subject: '0xee4di4 (batch_v2_13)' }, none as never)).status).toBe('not_an_address');
+    for (const t of ['Alpha BTC/USD = 100 (vol 10) Beta ETH/USD = 100 (vol 20)', 'Alpha BTC/USD = 1,2 (vol 10) Beta BTC/USD = 12 (vol 20)']) expect((await wash({ subject: t }, none as never)).status).toBe('address_needed');
+  });
   it('has no numbers of its own', async () => expect((await usage({ metrics: 'How much CPU do I use?' }, turns({ series: [{ resource: 'x', metric: 'cpu', unit: '%', values: ['55'] }] }))).status).toBe('no_measurements'));
 });
 

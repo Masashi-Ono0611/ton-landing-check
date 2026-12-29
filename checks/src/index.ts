@@ -1,4 +1,5 @@
 import { air } from './air.ts';
+import { WANTS, given } from './given.ts';
 import { shipment } from './shipment.ts';
 import { ledger, order } from './books.ts';
 import { cert } from './cert.ts';
@@ -25,6 +26,10 @@ import yearly from './macro-data.json' with { type: 'json' };
 import { mail } from './mail.ts';
 import { packages } from './packages.ts';
 import { github, patch } from './patch.ts';
+import { ports } from './ports.ts';
+import { hash } from './hash.ts';
+import { parcel } from './parcel.ts';
+import { original } from './original.ts';
 import { sla } from './sla.ts';
 import { fromNumbers } from './uptime.ts';
 import { papers } from './papers.ts';
@@ -54,7 +59,7 @@ import { classify, entities, fulfilled, keywords, moderate, rate, sentiment, sim
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 /** Names of parameters that the log may hold. */
 const KNOWN = new Set(['company', 'media_url', 'claim', 'question', 'metrics', 'change', 'source', 'subject', 'ticket', 'categories', 'output', 'result', 'target_language', 'task', 'text1', 'text2', 'chain', 'code', 'content', 'fields', 'text', 'contract', 'host', 'invoice', 'ip', 'ledger', 'limit', 'order', 'po_number', 'received', 'tolerance', 'transaction', 'amount', 'asset', 'company', 'country', 'cve', 'cves', 'date', 'domain', 'downtime', 'failed_requests', 'maintenance', 'measured_uptime', 'total_requests', 'expect', 'from_currency', 'indicator', 'institution', 'interval_start', 'jurisdiction', 'list', 'location', 'message', 'name', 'node_or_zone', 'number', 'patch', 'period', 'query', 'rate', 'record_type', 'route_or_flight', 'service', 'symbol', 'target', 'to_currency', 'url', 'vat_number', 'vendor', 'version', 'window_hours', 'year']);
-const PATHS = ['/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/contract', '/tx-risk', '/order', '/ledger', '/temperature', '/grammar', '/extract', '/review', '/moderate', '/sentiment', '/classify', '/entities', '/keywords', '/translate', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/regression', '/factcheck', '/answer', '/summary', '/usage', '/telegraph', '/profile', '/wash', '/signup', '/stock', '/geo', '/vessel', '/sensor', '/game', '/event', '/headlines', '/news', '/bot', '/credit', '/fare', '/returns', '/carrier', '/delivery', '/shipment', '/satellite', '/speech', '/caption', '/embed', '/media'];
+const PATHS = ['/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/contract', '/tx-risk', '/order', '/ledger', '/temperature', '/grammar', '/extract', '/review', '/moderate', '/sentiment', '/classify', '/entities', '/keywords', '/translate', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/ports', '/original', '/hash', '/parcel', '/regression', '/factcheck', '/answer', '/summary', '/usage', '/telegraph', '/profile', '/wash', '/signup', '/stock', '/geo', '/vessel', '/sensor', '/game', '/event', '/headlines', '/news', '/bot', '/credit', '/fare', '/returns', '/carrier', '/delivery', '/shipment', '/satellite', '/speech', '/caption', '/embed', '/media'];
 const CHECKERS = 4, HUNGRY = new Set(['/wash', '/profile', '/regression', '/satellite']);
 
 type Env = {
@@ -107,6 +112,8 @@ export class Checker {
       if (e instanceof InputError) {
         // Only the shape of each value: a for letters, 0 for digits, and the length. The message can repeat a value, so it stays out.
         console.log(JSON.stringify({ refused: new URL(req.url).pathname, shape: Object.fromEntries([...new URL(req.url).searchParams].map(([k, v]) => [/^[a-z_]{1,24}$/.test(k) ? k : 'other', `${v.replace(/\p{L}+/gu, 'a').replace(/\d+/g, '0').replace(/[^a0 .,:;/?#=_-]/g, '~').slice(0, 60)} (${v.length})`])) }));
+        // A caller that sent a value gets a result that says what is missing. Only an empty call is a wrong call.
+        if ([...new URL(req.url).searchParams].some(([k, v]) => v.trim() && !/^utm_/.test(k))) return json({ status: 'not_checked', checked: false, as_of: new Date().toISOString(), source: 'none', needs: e.message, answer: `Not checked, so this is neither a yes nor a no: we cannot work with this value. ${e.message}` });
         return json({ error: e.message }, 400);
       }
       console.error(pathname, String(e)); // never the query: it can hold a name or a card number
@@ -129,19 +136,19 @@ export class Checker {
     else if (pathname === '/triage') a = await triage({ cves: get('cves') });
     else if (pathname === '/price') a = await price({ symbol: get('symbol') }, readFeed(this.open));
     else if (pathname === '/geo') a = await geo({ ip: get('ip') }, (name) => this.text(`geo/${name}`));
-    else if (pathname === '/vessel') a = await vessel({ vessel: get('vessel') }, this.open);
-    else if (pathname === '/sensor') a = await sensor({ sensor: get('sensor'), metric: get('metric') });
-    else if (pathname === '/game') a = await game({ game: get('game') });
-    else if (pathname === '/event') a = await event({ event: get('event') }, asker(this.env.AI));
+    else if (pathname === '/vessel') { a = await vessel({ vessel: get('vessel') }, this.open); if (a.status !== 'live') a = await given(a, get('vessel'), WANTS.vessel, asker(this.env.AI)); }
+    else if (pathname === '/sensor') { a = await sensor({ sensor: get('sensor'), metric: get('metric') }); if (/^(?:not_reachable|numbers_fit|problem_found)$/.test(String(a.status))) a = await given(a, `${get('sensor')}. ${get('metric')}`, WANTS.sensor, asker(this.env.AI)); }
+    else if (pathname === '/game') a = await game({ game: get('game') }, Date.now(), (n) => this.text(n).catch(() => null));
+    else if (pathname === '/event') a = await event({ event: get('event') }, asker(this.env.AI), Date.now(), (n) => this.text(n).catch(() => null));
     else if (pathname === '/headlines') a = await headlines({ topic: get('topic') });
     else if (pathname === '/news') a = await news({ query: get('query') });
     else if (pathname === '/bot') a = await bot({ account: get('account') });
     else if (pathname === '/credit') a = credit({ question: get('question') });
-    else if (pathname === '/fare') a = fare({ fare: get('fare') });
-    else if (pathname === '/returns') a = returns({ retailer: get('retailer') });
-    else if (pathname === '/carrier') a = carrier({ carrier: get('carrier'), area: get('area') }, await this.load<Cities>('cities.json'));
-    else if (pathname === '/delivery') a = delivery({ carrier: get('carrier'), route: get('route') }, await this.load<Cities>('cities.json'));
-    else if (pathname === '/shipment') a = await shipment({ shipment: get('shipment') }, await this.load<Cities>('cities.json'), Date.now(), this.open);
+    else if (pathname === '/fare') { a = fare({ fare: get('fare') }); if (a.status !== 'found') a = await given(a, get('fare'), WANTS.fare, asker(this.env.AI)); }
+    else if (pathname === '/returns') { a = returns({ retailer: get('retailer') }); if (/^(?:not_known|policy|maybe_excluded|holiday_rule_decides)$/.test(String(a.status))) a = await given(a, get('retailer'), WANTS.returns, asker(this.env.AI)); }
+    else if (pathname === '/carrier') { a = carrier({ carrier: get('carrier'), area: get('area') }, await this.load<Cities>('cities.json')); if (!/^(?:served|not_served)$/.test(String(a.status))) a = await given(a, `${get('carrier')}. ${get('area')}`, WANTS.carrier, asker(this.env.AI)); }
+    else if (pathname === '/delivery') { a = delivery({ carrier: get('carrier'), route: get('route') }, await this.load<Cities>('cities.json')); if (a.status !== 'published') a = await given(a, `${get('carrier')}. ${get('route')}`, WANTS.delivery, asker(this.env.AI)); }
+    else if (pathname === '/shipment') { const own = await shipment({ shipment: get('shipment') }, await this.load<Cities>('cities.json'), Date.now(), this.open); a = await given(own, get('shipment'), WANTS.shipment, asker(this.env.AI)); if (a !== own) a = { ...a, answer: `${a.answer} Our own estimate, from public data: ${own.answer}` }; }
     else if (pathname === '/stock') a = await stock({ ticker: get('ticker') }, readFeed(this.open));
     else if (pathname === '/fx') a = await fx({ from_currency: get('from_currency'), to_currency: get('to_currency'), amount: get('amount') }, sources(this.open));
     else if (pathname === '/macro') a = await macro({ indicator: get('indicator'), country: get('country'), year: get('year') }, loader(this.open, yearly as unknown as Copy));
@@ -186,6 +193,15 @@ export class Checker {
     else if (pathname === '/ticket') a = await ticket({ ticket: q.get('ticket') ?? '' }, asker(this.env.AI));
     else if (pathname === '/fraud') a = await fraud({ subject: q.get('subject') ?? '' }, asker(this.env.AI));
     else if (pathname === '/ai-text') a = await aitext({ text: q.get('text') ?? '' }, asker(this.env.AI));
+    else if (pathname === '/hash') a = await hash({ indicator: get('indicator') });
+    else if (pathname === '/parcel') a = parcel({ tracking_number: get('tracking_number'), carrier: get('carrier') });
+    else if (pathname === '/ports') a = await ports({ question: q.get('question') ?? '' });
+    else if (pathname === '/original') {
+      a = await original({ content: q.get('content') ?? '' });
+      // A plain statement, and not a quote: what counts is if it is true.
+      const { loose, ...own } = a; a = own as Answer;
+      if (loose) { const f = await factcheck({ claim: q.get('content') ?? '' }, asker(this.env.AI)).catch(() => null); if (f?.status === 'checked') a = { ...own, ...f, compared_with: null, differences: [], original: null, equal_share: null }; }
+    }
     else if (pathname === '/overlap') a = await overlap({ text: q.get('text') ?? '', source: q.get('source') ?? '' }, asker(this.env.AI));
     else if (pathname === '/regression') a = await regression({ change: q.get('change') ?? '' }, asker(this.env.AI), github(this.env.GITHUB_READ_KEY));
     else if (pathname === '/factcheck') a = await factcheck({ claim: q.get('claim') ?? '' }, asker(this.env.AI));

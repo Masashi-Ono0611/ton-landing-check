@@ -24,7 +24,7 @@ endpoints:
           - name: fare
             type: string
             intents: ["*"]
-            description: "The airline and the name of the fare, for example JetBlue Main."
+            description: "The airline and the name of the fare first. Then the whole question, word for word, with every rule, fee, amount, date and time that it gives."
 
 semantics:
   supported_intents:
@@ -39,7 +39,7 @@ input_schema:
   properties:
     fare:
       type: string
-      description: "The airline and the name of the fare, for example JetBlue Main."
+      description: "The airline and the name of the fare first. Then the whole question, word for word, with every rule, fee, amount, date and time that it gives."
 
 output_schema:
   type: object

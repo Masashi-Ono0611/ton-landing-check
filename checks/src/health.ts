@@ -96,6 +96,7 @@ export function judge(s: Pick<Shot, 'status' | 'type' | 'body' | 'cut'> & { head
   if (s.status >= 500) return say('unhealthy', `the server reports a fault (HTTP ${s.status})`);
   // GitHub and others use 403 for this. Our address is shared with other Workers, so it says little about the service.
   if (s.status === 429 || (s.status === 403 && (s.headers.get('x-ratelimit-remaining') === '0' || /rate limit|too many requests/i.test(text.slice(0, 2000))))) return say('undetermined', `the server is up and answers, but it refuses more requests from this checker's shared address for now (HTTP ${s.status})`);
+  if (s.status === 403 && /html/i.test(String(s.type ?? ''))) return say('undetermined', 'the server answers, so it is up, but it refused this request (HTTP 403). Many large sites refuse programs, so this does not show that people cannot open it');
   if (s.status === 401 || s.status === 403 || s.status === 407) return say('undetermined', `the server is up but wants credentials (HTTP ${s.status}), so what lies behind them was not seen`);
   if (s.status === 405) return say('undetermined', 'the server is up but does not allow a plain read here (HTTP 405)');
   if (s.status >= 400) return say('unhealthy', `this address does not work (HTTP ${s.status})`);

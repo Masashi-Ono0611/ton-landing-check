@@ -39,6 +39,8 @@ export function listed(file: string, bin: string): Listed | null {
 }
 
 /** The answer never repeats the number: a caller may have sent a real card. */
+/** How many digits after the check digits name the bank, by the IBAN registry. */
+const BANK_DIGITS: Record<string, number> = { DE: 8, FR: 5, ES: 4, CH: 5, AT: 5, BE: 3, PL: 8, PT: 4, SE: 3, NO: 4, DK: 4, LU: 3, CZ: 4, SK: 4, HU: 3, GR: 3 };
 export function payment(q: { number: string; institution: string }, known: Listed | null = null): Answer {
   if (!q.number) throw new InputError('Give "number": a card BIN, an IBAN, a BIC or a US routing number.');
   if (q.number.length > 60) throw new InputError('"number" is too long.');
@@ -62,7 +64,7 @@ export function payment(q: { number: string; institution: string }, known: Liste
     if (s.length !== need) return bad('an IBAN', `an IBAN of ${country} has ${need} characters, and this one has ${s.length}.`, { country });
     if (!ibanOk(s)) return bad('an IBAN', 'the check digits do not match, so at least one character is wrong.', { country });
     if (!shape(format).test(s.slice(4))) return bad('an IBAN', `the check digits match, but ${country} does not use letters and digits in this order.`, { country });
-    const bank = s.slice(4).match(/^[A-Z]{4}/)?.[0] ?? null;
+    const bank = s.slice(4).match(/^[A-Z]{4}/)?.[0] ?? (country === 'IT' || country === 'SM' ? s.slice(5, 10) : BANK_DIGITS[country] ? s.slice(4, 4 + BANK_DIGITS[country]!) : null);
     return out('IBAN', true, 'well_formed', `The IBAN is well formed: ${need} characters for ${country}, and the check digits match.${bank ? ` It names the bank with the code ${bank}.` : ''}${claim} ${NOT_PROOF}`, { country, bank_code: bank });
   }
   if (kind === 'BIC' || /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(s)) {

@@ -24,7 +24,7 @@ endpoints:
           - name: event
             type: string
             intents: ["*"]
-            description: "The question to settle, with its day, for example: Did BTC close above $50,000 on 2026-12-25?"
+            description: "The whole question to settle, word for word, with its day, its clock time and time zone, and every rule, number and source that it gives."
 
 semantics:
   supported_intents:
@@ -39,7 +39,7 @@ input_schema:
   properties:
     event:
       type: string
-      description: "The question to settle, with its day, for example: Did BTC close above $50,000 on 2026-12-25?"
+      description: "The whole question to settle, word for word, with its day, its clock time and time zone, and every rule, number and source that it gives."
 
 output_schema:
   type: object

@@ -28,7 +28,7 @@ endpoints:
           - name: area
             type: string
             intents: ["*"]
-            description: "The address, postal code or country, and the weight or the goods."
+            description: "The address, postal code or country. Then the whole question, word for word, with the weight, the size, the goods and every rule that it gives."
 
 semantics:
   supported_intents:
@@ -46,7 +46,7 @@ input_schema:
       description: "The carrier, for example USPS or Canada Post."
     area:
       type: string
-      description: "The address, postal code or country, and the weight or the goods."
+      description: "The address, postal code or country. Then the whole question, word for word, with the weight, the size, the goods and every rule that it gives."
 
 output_schema:
   type: object
