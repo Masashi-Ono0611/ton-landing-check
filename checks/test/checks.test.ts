@@ -343,6 +343,7 @@ describe('vulnerabilities', () => {
   it('puts known attacks before a higher score, and says so', async () => {
     const r = await triage({ cves: 'CVE-2020-0001, cve 2020-0002 and CVE-2020-0003' }, from([a, b, c]));
     expect(r.order).toEqual(['CVE-2020-0002', 'CVE-2020-0003', 'CVE-2020-0001']);
+    expect(r).toMatchObject({ first: 'CVE-2020-0002', cvss_base_score: 5.3, scored_by: 'vendor' }); // of the first, not the highest
     expect(r.answer).toContain('By score alone, CVE-2020-0001 would come first, but attackers already use CVE-2020-0002');
   });
   it('names the source that it could not read, and does not rank without both', async () => {
