@@ -31,11 +31,11 @@ curl "https://false-green.ton-direct-miners.workers.dev/health?url=https%3A%2F%2
 
 | Validation by the network | Miners |
 |---|---|
-| Passed | Landing check, supply, liquidity, gas, names, authenticity, transaction lookup, validator, signed text, API health, email security, payment number, Bitcoin hashprice, CVE score, order of fixes, reserves, crypto price, currency, yearly indicators |
-| Waiting for a first result | Balance on TON, state at a past block |
+| Passed | Landing check, supply, balance on TON, liquidity, gas, names, authenticity, transaction lookup, validator, signed text, API health, email security, payment number, Bitcoin hashprice, CVE score, order of fixes, reserves, crypto price, currency, yearly indicators |
+| Waiting for a first result | State at a past block |
 | Failed, given up | Swap routes, invoice check and sanctions names (three times each), yields (twice) |
 
-"Passed" means that the network asked two to five questions, and more than half of the answers were right. It is a small test. When we change a registration, the network tests that miner again. The validator check and the gift check are in that queue now, and they stay in service.
+"Passed" means that the network asked two to five questions, and more than half of the answers were right. It is a small test. When we change a registration, the network tests that miner again. The gift check is in that queue now, and it stays in service. The balance check has passed, but the network has not switched it on yet.
 
 The service runs on Cloudflare Workers. It is registered on the Telegraph test network (Ethereum Sepolia), and it reads the real TON and EVM networks.
 

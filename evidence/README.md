@@ -49,6 +49,8 @@ A green light from the validation is also only a green light. The failed calls a
 
 On 29 December 2026 we asked 16 miners again, each with three different inputs, most of them new. The first round answered 46 of 48. The two failures were typed questions about names: the network also wants the type of record for them, and a typed question does not carry it. With that field, both answered. The BNB Chain payment above was one of the 46, so "answered" does not mean "complete".
 
+Three more miners went live later that day: crypto price, currency and yearly indicators. All nine first questions to them were answered. We compared the answers with other readings taken a few minutes later. The three prices and three currency amounts were within 0.4% of Coinbase. The three unemployment rates were the same as in the World Bank data, which is also their source.
+
 ## Gaps that are still open
 
 - **Names** need the type of record next to the name, so a typed question alone is turned away.
