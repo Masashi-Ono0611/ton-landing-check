@@ -79,7 +79,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/rates?rate=3-month%20ter
 - **"Florida" is also a town in Cuba.** Our own `/storm` once gave the weather of that town. A US state or a country now gives its largest city, and the answer says that it is only that.
 - **BMW AG is not in the company register.** Its legal name is Bayerische Motoren Werke. `/registry` follows the well-known name through Wikidata, only when exactly one item has that name, and says that it did.
 - **Wirecard is "active".** The company went bankrupt in 2020. The global register still lists it as active, because nobody renewed the record. `/registry` shows when the check was due.
-- **A package that does not exist has 0 known flaws.** Ask a flaw database about lodash 99.9.9 and it finds nothing. `/packages` first asks if the version was ever released. For a real version with 0 known flaws it still does not say "secure".
+- **A package that does not exist has 0 known flaws.** Ask a flaw database about lodash 99.9.9 and it finds nothing. `/packages` first asks if the version was ever released. For a real version with 0 known flaws it still does not say "secure". Our own first version made the opposite mistake: it did not know PHP packages, so it called `smarty/smarty` a package that does not exist. Now it reads Packagist too, and a "not found" names the places where it did not look.
 - **A valid VAT number can belong to somebody else.** A false invoice can carry the real number of a real company. `/vendor` compares the names. Germany does not show the name, so there we say "valid, owner not confirmed".
 - **Term SOFR is not SOFR**, and LIBOR has ended. `/rates` does not give a similar rate in place of the one that was asked for.
 - **"DD" is also called Germany.** Our country list first took the old code of East Germany, and every German company was "not found". A test of 16 real companies showed it before release.
@@ -108,8 +108,8 @@ curl "https://false-green.ton-direct-miners.workers.dev/rates?rate=3-month%20ter
 - `/patch` reads public repositories on GitHub. It counts the results of CI and does not run the code.
 - **A cloud region can be down for months, and the average hides it.** The history of AWS lists EC2 in `me-central-1` (UAE) and `me-south-1` (Bahrain) with an event from March 2026 that had no end on 29 December 2026. A question about "AWS" without a region gets the answer for `us-east-1`, and the answer names the other two.
 - `/sla` knows only the outages that a company publishes. A contract counts the failed requests of one customer. AWS and Google list incidents by region and do not give an uptime. Slack, Azure and many smaller services have no record that we can read, and get no number.
-- `/power` has day-ahead prices for California, New York and some European zones, and no real-time prices. We found no licence text for the prices of the two US grids, only that they are public.
-- `/rates` has the newest value only. It has no mortgage rates: the terms of Freddie Mac do not let a program collect them.
+- `/power` has day-ahead prices for California, New York and some European zones, and no real-time prices. For Great Britain it has the index of short-term trades for each half hour, not the day-ahead auction. We found no licence text for the prices of the two US grids, only that they are public.
+- `/rates` has the newest value only. From Canada it reads the policy rate and the usual prime rate, and from the US Treasury the average rates on bills, notes and bonds. It has no mortgage rates: the terms of Freddie Mac do not let a program collect them.
 - Cost so far: 0. It runs on the free plan of Cloudflare Workers.
 
 ## Sources
@@ -136,6 +136,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/rates?rate=3-month%20ter
 | [DataCite](https://datacite.org/), CC0 | Preprints of arXiv |
 | [OSV](https://osv.dev/) and [deps.dev](https://deps.dev/), CC BY 4.0 | Known flaws and released versions |
 | [California ISO](https://oasis.caiso.com/), [New York ISO](https://www.nyiso.com/), and SMARD.de of the Bundesnetzagentur, directly or through [Energy-Charts](https://www.energy-charts.info/), CC BY 4.0 | Power prices |
+| [Elexon](https://www.elexon.co.uk/bsc/data/balancing-mechanism-reporting-agent/copyright-licence-bmrs-data/): contains BMRS data © Elexon Limited copyright and database right 2026 | Power prices of Great Britain |
 | [New York Fed](https://www.newyorkfed.org/markets/reference-rates), [ECB](https://data.ecb.europa.eu/), [Bank of England](https://www.bankofengland.co.uk/boeapps/database/) (Open Government Licence v3.0) | Interest rates |
 | Public status pages of each company, [Google Cloud](https://status.cloud.google.com/summary) and [AWS Health](https://health.aws.amazon.com/health/status). Targets from the SLA page of each company | Outages and SLA targets |
 | [BIN list of venelinkochev](https://github.com/venelinkochev/bin-list-data) (CC BY 4.0; we use 5 of its 10 columns) | Bank, country and type of a card BIN |

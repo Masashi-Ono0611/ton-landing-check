@@ -504,6 +504,17 @@ describe('power', () => {
     web([['energy-charts', 500]]);
     await expect(power({ node_or_zone: 'NL', interval_start: '2026-12-28T17:00:00Z' }, new Map(), NOW)).rejects.toThrow(/energy-charts/);
   });
+  it('gives Great Britain its own index, and no price when nothing was traded', async () => {
+    const row = (startTime: string, price: number, volume: number, dataProvider = 'APXMIDP') => ({ startTime, dataProvider, price, volume });
+    web([['elexon', { data: [row('2026-12-28T17:30:00Z', 90, 100), row('2026-12-28T17:00:00Z', 80, 100), row('2026-12-28T17:00:00Z', 0, 0, 'N2EXMIDP'), row('2026-12-28T18:00:00Z', 0, 0)] }]]);
+    const ask = (interval_start: string, node_or_zone = 'GB') => power({ node_or_zone, interval_start }, new Map(), NOW);
+    expect(await ask('2026-12-28T17:10:00Z')).toMatchObject({ status: 'published', price_per_mwh: 80, hour_average_per_mwh: 85, interval_minutes: 30, currency: 'GBP', lmp_usd_per_mwh: null, market: 'short-term market index' });
+    expect(await ask('2026-12-28T18:00:00Z', 'the UK')).toMatchObject({ status: 'no_price', price_per_mwh: null });
+    expect(await ask(new Date(NOW + 3600_000).toISOString(), 'Scotland')).toMatchObject({ status: 'not_published_yet', node_or_zone: 'GB' });
+    expect((await ask('2026-12-28T17:00:00Z')).source).toContain('© Elexon Limited');
+    expect(zone('London, UK')).toMatchObject({ grid: 'GB' });
+    for (const t of ['Northern Ireland', 'Britain and Northern Ireland', 'New Britain, Connecticut', 'Scotland, Connecticut', 'Belfast, UK', 'Wales, Maine', 'New England', 'New South Wales']) expect(zone(t)).toBeNull();
+  });
   it('does not put euros in the dollar field, and does not guess the future', async () => {
     const s = Date.parse('2026-12-28T12:00:00Z') / 1000;
     web([['bzn=NL', { license_info: 'CC BY 4.0', unit: 'EUR / MWh', unix_seconds: Array.from({ length: 96 }, (_, i) => s - 13 * 3600 + i * 900), price: Array.from({ length: 96 }, (_, i) => i) }], ['bzn=HU', { license_info: 'private use only', unit: 'EUR / MWh', unix_seconds: [s], price: [1] }]]);

@@ -4,7 +4,7 @@ import { conflicts, describesTx, succeeded } from '../src/verify';
 import { describe, expect, it, vi } from 'vitest';
 import { findChain, findTonAddress, resolveChain } from '../src/chains';
 import { units } from '../src/num';
-import { blockIn, gas, nextBaseFee, readGasPrice, sqrtToPrice, valueMany, valuePool } from '../src/services';
+import { blockIn, rangeIn, gas, nextBaseFee, readGasPrice, sqrtToPrice, valueMany, valuePool } from '../src/services';
 import { isStable, tokenBySymbol } from '../src/tokens';
 
 const TON = 'EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs';
@@ -66,9 +66,17 @@ describe('a whole question in one field', () => {
     expect(blockIn('19000000')).toBe('19000000');
     expect(blockIn('latest')).toBe('');
     expect(blockIn('block 19000000')).toBe('19000000');
-    expect(() => blockIn('What was the average from block 19,000,000 to block 19,000,100?')).toThrow(/one block/);
+    expect(() => blockIn('What was the average from block 19,000,000 to block 19,000,100?')).toThrow(/one range|last number/);
     expect(() => blockIn('What was gas last Friday?')).toThrow(/another time/);
     for (const t of ['What was the gas price two days ago?', 'gas price on 2024-03-01 please', 'the average gas price this year']) expect(() => blockIn(t)).toThrow(/another time/);
+  });
+  it('reads a range of blocks', () => {
+    for (const t of ['What was the average from block 19,000,000 to block 19,000,100?', '19000000-19000100', 'blocks 19000000 to 19000100', 'average base fee between blocks 19000100 and 19000000', 'between block 19000000 and block 19000100', 'blocks 19000000..19000100', 'L2 gas for blocks 19000000 to 19000100 (EIP-1559)']) expect(rangeIn(t)).toEqual([19_000_000n, 19_000_100n]);
+    for (const t of ['19000000', '19,000,000', 'block 19000000', 'latest', '', '2024-03-01', 'the gas price from 5 to 6 pm', 'Compare blocks 19,000,000 and 19,000,100', '5-6 gwei at block 19,000,000?', 'between 5 and 6 gwei per block', 'Compare block 19000000 to block 19000500']) expect(rangeIn(t)).toBeNull();
+    expect(rangeIn('100-100')).toEqual([100n, 100n]);
+    for (const t of ['Blocks 19,000,000 to 19,000,010 and block 500', 'block 19000000 to 19000100 at 5 gwei']) expect(() => rangeIn(t)).toThrow(/one range|last number/);
+    for (const t of ['Compare blocks 19,000,000 and 19,000,100', 'blocks 1, 2', 'Compare block 19000000 to block 19000500']) expect(() => blockIn(t)).toThrow(/at a time|last number/);
+    expect(blockIn('5-6 gwei at block 19,000,000?')).toBe('19,000,000');
   });
   it('finds a token by its full name', () => {
     expect(tokenByName('ethereum', 'Tether Gold')).toBe('XAUT');
