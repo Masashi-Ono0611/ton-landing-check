@@ -32,6 +32,16 @@ export function countryOf(text: string): string | null {
   // The list says "Trinidad & Tobago", and people write "and".
   return codes.get(t) ?? codes.get(t.replace(/ and /g, ' ')) ?? (/^[a-z]{2}$/.test(t) && [...codes.values()].includes(t.toUpperCase()) ? t.toUpperCase() : null);
 }
+/** "Boise Mountains area of Idaho" is the area "boise mountains" in ID. Null when no state is named, or nothing else is. */
+export function areaIn(text: string): { name: string; state: string } | null {
+  const t = plain(text);
+  if (STATES[t]) return null; // "West Virginia" is not the west of Virginia
+  const long = Object.keys(STATES).sort((a, b) => b.length - a.length).find((s) => t.endsWith(` ${s}`)), code = (/[,\s]([A-Z]{2})\s*$/.exec(text) ?? /,\s*([a-z]{2})\s*$/.exec(text))?.[1].toUpperCase();
+  const state = long ? STATES[long] : code && CODES.has(code) ? code : null;
+  if (!state) return null;
+  const name = t.slice(0, -(long ?? code!).length).trim().replace(/ (?:of|in)$/, '').replace(/ (?:area|region|zone)$/, '').replace(/^the /, '').replace(/^(?:area|region) of (?:the )?/, '').trim();
+  return name ? { name, state } : null;
+}
 export const stateOf = (text: string) => STATES[plain(text)] ?? (CODES.has(text.trim().toUpperCase()) ? text.trim().toUpperCase() : null);
 
 const books = new WeakMap<Cities, Map<string, Row[]>>();

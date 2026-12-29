@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forget } from '../src/price.ts';
 import { merge, packages, target } from '../src/packages.ts';
 import { papers, standing, words } from '../src/papers.ts';
-import { countryOf, localDay, moment, resolve, type Cities, locate } from '../src/place.ts';
+import { areaIn, countryOf, localDay, moment, resolve, type Cities, locate } from '../src/place.ts';
 import { power, start, unzip, zone } from '../src/power.ts';
 import { rates, type Table } from '../src/rates.ts';
 import { core, registry, vendor } from '../src/registry.ts';
@@ -152,6 +152,15 @@ describe('weather', () => {
     const a = await storm({ location: 'Point A to Point B Bay', window_hours: '24' }, cities, NOW);
     expect(a).toMatchObject({ location: 'Point A to Point B Bay out to 10 NM, US', status: 'no_alert_in_force' }); expect(a.answer).toContain('(35.5, -121)');
     await expect(storm({ location: 'Point C to Point D Bay', window_hours: '24' }, cities, NOW)).rejects.toThrow(/No place/);
+  });
+  it('does not read a state as a part of another', () => { expect(areaIn('West Virginia')).toBeNull(); expect(areaIn('Eastern Tucker, West Virginia')).toEqual({ name: 'eastern tucker', state: 'WV' }); });
+  it('finds an area that is named with its state', async () => {
+    const area = (id: string, name: string, state: string) => ({ id: `https://api.weather.gov/zones/forecast/${id}`, properties: { name, state } }), square = { geometry: { type: 'Polygon', coordinates: [[[-116, 43], [-115, 43], [-115, 44], [-116, 44], [-116, 43]]] } };
+    web([['api.met.no', met(Array.from({ length: 30 }, (_, h) => hour(h, 10)))], ['zones?type=coastal', { features: [] }], ['zones?type=public', { features: [area('MTZ001', 'Boise Mountains', 'MT'), area('IDZ013', 'Boise Mountains', 'ID')] }], ['zones/forecast/IDZ013', { geometry: { type: 'GeometryCollection', geometries: [{ type: 'Polygon', coordinates: [[[-110, 40], [-109.9, 40], [-109.9, 40.1], [-110, 40.1], [-110, 40]]] }, square.geometry] } }], ['/points/', 404], ['/alerts/', { features: [] }], ['nominatim', []]]);
+    for (const location of ['Boise Mountains area of Idaho', 'the Boise Mountains, Idaho', 'Boise Mountains, ID', 'boise mountains, id'])
+      expect(await storm({ location, window_hours: '24' }, cities, NOW)).toMatchObject({ location: 'Boise Mountains, US', status: 'no_alert_in_force', answer: expect.stringContaining('(43.5, -115.5)') });
+    for (const location of ['Boise Mountains area of Utah', 'Boise area of Idaho Mountains'])
+      await expect(storm({ location, window_hours: '24' }, cities, NOW)).rejects.toThrow(/No place/);
   });
   it('leaves out an alert that ends before the window, and does not read an empty body as "no alert"', async () => {
     const steps = met(Array.from({ length: 60 }, (_, h) => hour(h, 10)));
