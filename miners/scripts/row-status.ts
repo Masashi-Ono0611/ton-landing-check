@@ -21,7 +21,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const known = new Map(((await res.json()) as { rows: { row_hash: string; status: string; reason_code?: string }[] }).rows.map((r) => [r.row_hash, r]));
   const table: Record<string, Record<string, number>> = {};
   const count = (line: string, state: string) => { (table[line] ??= {})[state] = (table[line][state] ?? 0) + 1; };
-  for (const file of readdirSync(folder).filter((f) => f.endsWith('.jsonl')).sort()) {
+  for (const file of readdirSync(folder).filter((f) => f.endsWith('.jsonl') && !f.startsWith('mcp-')).sort()) {
     const batch = file.replace('.jsonl', '');
     let kinds: string[] = [];
     try { kinds = (JSON.parse(readFileSync(`${folder}/${batch}.cases.json`, 'utf8')) as { kind: string }[]).map((c) => c.kind); } catch { /* the first TON batches have no such file */ }

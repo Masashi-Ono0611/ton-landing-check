@@ -327,7 +327,7 @@ describe('papers', () => {
     expect(a).toMatchObject({ status: 'found_some_flagged', total_matches: 2 });
     expect(a.answer).toContain('RETRACTED');
   });
-  const arx = (title: string, id = '10.48550/arxiv.1') => ({ id, attributes: { titles: [{ title }], creators: [{ familyName: 'Vaswani' }], publicationYear: 2017 } });
+  const arx = (title: string, id = '10.48550/arxiv.1') => ({ id, attributes: { titles: [{ title }], creators: [{ familyName: 'Vaswani', givenName: 'Ashish' }], publicationYear: 2017 } });
   it('puts the paper whose title was named before its copies', async () => {
     web([['crossref', found([work('Attention Is All You Need', { DOI: '10.1/copy' }), work('Attention in all birds you need')])], ['datacite', { data: [arx('Not All Attention Is All You Need', '10.48550/arxiv.2'), arx('Attention Is All You Need')] }]]);
     const a = await papers({ query: 'Find the paper "Attention Is All You Need"' });
@@ -336,6 +336,24 @@ describe('papers', () => {
     expect(a.answer).toContain('A preprint is not peer reviewed');
     web([['crossref', found([work('Deep Residual Learning', { DOI: '10.1/real', 'is-referenced-by-count': 9000, issued: { 'date-parts': [[2018]] } })])], ['datacite', { data: [arx('Deep Residual Learning')] }]]);
     expect(((await papers({ query: 'Deep Residual Learning' })).dois as string[])[0]).toBe('10.1/real');
+  });
+  it('puts the first paper before later records with its title, and asks for the title inside a longer question', async () => {
+    const copy = (n: number, more = {}) => work('Attention Is All You Need', { DOI: `10.9/copy${n}`, author: [{ family: 'Vaswani', given: 'Ashish' }], issued: { 'date-parts': [[2025]] }, ...more });
+    const asked = web([['crossref', found([copy(1), copy(2), copy(3, { 'updated-by': [{ DOI: '10.9/n', type: 'retraction' }] })])], ['datacite', { data: [arx('Attention Is All You Need')] }]]);
+    const a = await papers({ query: 'attention is all you need transformer' });
+    expect(decodeURIComponent(asked.find((u) => u.includes('datacite'))!).replace(/\+/g, ' ')).toContain('OR titles.title:"attention is all you need"');
+    expect(a.dois).toEqual(['10.48550/arxiv.1', '10.9/copy3']);
+    expect(a.answer).toContain('2 more records have the same title and first author under another DOI (10.9/copy1, 10.9/copy2)');
+  });
+  it('keeps two authors with one family name apart, and does not lose a retraction at the end of the list', async () => {
+    const by = (given: string, n: number) => work('Graph Models', { DOI: `10.7/${n}`, author: [{ family: 'Chen', given }] });
+    web([['crossref', found([by('Alice', 1), by('Bob', 2), by('Alice J.', 3), ...[4, 5, 6].map((n) => work(`Graph Models part ${n}`, { DOI: `10.7/${n}` })), work('RETRACTED: Graph Models of cells', { DOI: '10.7/bad' })])], ['datacite', { data: [] }]]);
+    const a = await papers({ query: 'graph models' });
+    expect(a).toMatchObject({ status: 'found_some_flagged', dois: ['10.7/1', '10.7/2', '10.7/4', '10.7/5', '10.7/bad'] });
+    expect(a.answer).toContain('1 more record has the same title and first author under another DOI (10.7/3)');
+    const asked = web([['crossref', found([])], ['datacite', { data: [] }]]);
+    await papers({ query: 'explain "Attention Is All You Need" for beginners' });
+    expect(decodeURIComponent(asked.find((u) => u.includes('datacite'))!).replace(/\+/g, ' ')).toContain('OR titles.title:"attention is all you need"');
   });
   it('says so when arXiv is silent, and looks there for a DOI that Crossref lacks', async () => {
     web([['crossref', found([work('Graph networks')])], ['datacite', 500]]);
@@ -468,6 +486,15 @@ describe('power', () => {
     await expect(ask()).rejects.toThrow(/missing/);
     web([['oasis', zip('INTERVALSTARTTIME_GMT,LMP_TYPE,MW\n2026-12-28T17:00:00-00:00,LMP,\n')]]);
     await expect(power({ node_or_zone: 'SP15', interval_start: '2026-12-28T17:00:00Z' }, new Map(), NOW)).rejects.toThrow(/empty/);
+  });
+  it('takes the German price from SMARD when Energy-Charts does not answer, and only the German one', async () => {
+    const day = Date.parse('2026-12-27T23:00:00Z'), week = day;
+    web([['energy-charts', 500], ['index_quarterhour', { timestamps: [week + 7 * 86400_000, week, week - 7 * 86400_000] }], [`quarterhour_${week}`, { series: Array.from({ length: 192 }, (_, i) => [day + i * 900_000, i < 100 ? i : null]) }]]);
+    expect(await power({ node_or_zone: 'DE-LU', interval_start: '2026-12-28T17:00:00Z' }, new Map(), NOW)).toMatchObject({ status: 'published', price_per_mwh: 72, hour_average_per_mwh: 73.5, interval_minutes: 15, currency: 'EUR' });
+    web([['energy-charts', 404], ['index_quarterhour', { timestamps: [week] }], [`quarterhour_${week}`, { series: [[Date.parse('2026-12-28T17:00:00Z'), 5]] }]]);
+    expect((await power({ node_or_zone: 'DE-LU', interval_start: '2026-12-28T17:00:00Z' }, new Map(), NOW)).price_per_mwh).toBe(5);
+    web([['energy-charts', 500]]);
+    await expect(power({ node_or_zone: 'NL', interval_start: '2026-12-28T17:00:00Z' }, new Map(), NOW)).rejects.toThrow(/energy-charts/);
   });
   it('does not put euros in the dollar field, and does not guess the future', async () => {
     const s = Date.parse('2026-12-28T12:00:00Z') / 1000;

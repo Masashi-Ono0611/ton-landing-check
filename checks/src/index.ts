@@ -8,6 +8,7 @@ import { loader, macro, type Copy } from './macro.ts';
 import yearly from './macro-data.json' with { type: 'json' };
 import { mail } from './mail.ts';
 import { packages } from './packages.ts';
+import { github, patch } from './patch.ts';
 import { papers } from './papers.ts';
 import { payment } from './payment.ts';
 import type { Cities } from './place.ts';
@@ -20,12 +21,14 @@ import { sanctions, type Lists } from './sanctions.ts';
 import { forecast, recorded, storm } from './weather.ts';
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
-const PATHS = ['/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates'];
+const PATHS = ['/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch'];
 const CHECKERS = 4;
 
 type Env = {
   CHECKER: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } };
   ASSETS: { fetch(url: string): Promise<Response> };
+  /** A GitHub key without any permission: it raises the call limit for public data. */
+  GITHUB_READ_KEY?: string;
 };
 
 export default {
@@ -73,6 +76,7 @@ export class Checker {
       else if (pathname === '/papers') a = await papers({ query: get('query') });
       else if (pathname === '/packages') a = await packages({ target: get('target') });
       else if (pathname === '/power') a = await power({ node_or_zone: get('node_or_zone'), interval_start: get('interval_start') }, this.open);
+      else if (pathname === '/patch') a = await patch({ patch: get('patch') }, github(this.env.GITHUB_READ_KEY));
       else if (pathname === '/rates') a = await rates({ rate: get('rate') }, reader(this.open));
       else if (pathname !== '/sanctions') throw new Error('no such check in this version'); // two versions can run side by side during a deploy
       else a = sanctions({ name: get('name'), list: get('list') }, await this.load<Lists>('lists.json'), Date.now());

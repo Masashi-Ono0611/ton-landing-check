@@ -1,9 +1,10 @@
+import { tokenByName } from '../src/tokens';
 import { beginCell } from '@ton/core';
 import { conflicts, describesTx, succeeded } from '../src/verify';
 import { describe, expect, it } from 'vitest';
 import { findChain, findTonAddress, resolveChain } from '../src/chains';
 import { units } from '../src/num';
-import { gas, nextBaseFee, readGasPrice, sqrtToPrice, valuePool } from '../src/services';
+import { blockIn, gas, nextBaseFee, readGasPrice, sqrtToPrice, valueMany, valuePool } from '../src/services';
 import { isStable, tokenBySymbol } from '../src/tokens';
 
 const TON = 'EQCxE6mUtQJKFnGfaROTKOt1lZbDiiX1kCixRv7Nw2Id_sDs';
@@ -56,6 +57,32 @@ it('turns sqrtPriceX96 into a whole-token price', () => {
   expect(sqrtToPrice(2n ** 96n, 6, 6)).toBe(1);
   expect(sqrtToPrice(2n * 2n ** 96n, 18, 18)).toBe(4);
   expect(sqrtToPrice(2n ** 96n, 18, 6)).toBe(1e12);
+});
+
+describe('a whole question in one field', () => {
+  it('reads the block number, asks for now, or refuses another time', () => {
+    expect(blockIn('What does gas cost on this network at the moment?')).toBe('');
+    expect(blockIn('Base fee in block 19,000,000 on Ethereum')).toBe('19,000,000');
+    expect(blockIn('19000000')).toBe('19000000');
+    expect(blockIn('latest')).toBe('');
+    expect(blockIn('block 19000000')).toBe('19000000');
+    expect(() => blockIn('What was the average from block 19,000,000 to block 19,000,100?')).toThrow(/one block/);
+    expect(() => blockIn('What was gas last Friday?')).toThrow(/another time/);
+    for (const t of ['What was the gas price two days ago?', 'gas price on 2024-03-01 please', 'the average gas price this year']) expect(() => blockIn(t)).toThrow(/another time/);
+  });
+  it('finds a token by its full name', () => {
+    expect(tokenByName('ethereum', 'Tether Gold')).toBe('XAUT');
+    expect(tokenByName('ethereum', 'Tether')).toBe('USDT');
+    expect(tokenByName('ethereum', 'Coinbase Wrapped Staked ETH')).toBe('CBETH');
+    expect(tokenByName('arbitrum', 'the supply of UnlistedCoin')).toBe(null);
+    expect(tokenByName('ethereum', 'Pancakeswap')).toBe(null);
+  });
+  it('values a pool of many tokens only when it can', () => {
+    const side = (usd: number | null) => ({ symbol: 'X', address: '0x', amount: 1, usd });
+    expect(valueMany([side(null), side(20)], [0.8, 0.2]).usd).toBeCloseTo(100);
+    expect(valueMany([side(1), side(2), side(3)], null).usd).toBe(6);
+    expect(() => valueMany([side(null), side(2)], null)).toThrow(/priced/);
+  });
 });
 
 describe('valuePool', () => {

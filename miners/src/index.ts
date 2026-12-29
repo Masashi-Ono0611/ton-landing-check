@@ -1,5 +1,5 @@
 import { atBlock } from './atblock';
-import { authentic, codeIn } from './authentic';
+import { authentic, codeIn, unproven } from './authentic';
 import { InputError } from './errors';
 import { hashprice } from './hashprice';
 import { invoice } from './invoice';
@@ -8,11 +8,15 @@ import { lookupTx } from './lookup';
 import { route } from './route';
 import { signed } from './signed';
 import { validator } from './validator';
+import { crossing } from './crossing';
 import { conflicts, verify } from './verify';
 import { findTonAddress } from './chains';
 import { parseTonAddress } from './ton';
 import { yields } from './yields';
 import { balance, gas, liquidity, supply, type Answer } from './services';
+
+/** The network has its own words for a verdict. `finding` keeps the exact reason. A number that is only well formed stays "Inconclusive". */
+const inWords = (finding: unknown, real: unknown, no: string) => ({ verdict: real === true ? 'Authentic' : real === false ? no : 'Inconclusive', finding });
 
 const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
   '/invoice': async (q) => {
@@ -27,7 +31,7 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
     if (a.paid === true && order_id && order_id !== memo) Object.assign(a, { paid: null, status: 'payment_found', answer: `Not clear for this order: ${a.received} ${a.token} arrived with the memo that you sent, but the order number is a different text. If this memo belongs to the order, the order is paid.` });
     return { ...a, order_id: order_id || null, verified: a.paid === true, amount: a.received ?? null, currency: a.token ?? null };
   },
-  '/signed': async (q) => { const a = await signed({ document: q.get('document') ?? '', signature: q.get('signature') ?? '', signer: q.get('signer') ?? '', domain: (q.get('domain') ?? '').trim(), timestamp: (q.get('timestamp') ?? '').trim(), checksum: q.get('checksum') ?? '' }); return { ...a, authentic: a.genuine ?? null, verdict: a.status, evidence: a.answer }; },
+  '/signed': async (q) => { const a = await signed({ document: q.get('document') ?? '', signature: q.get('signature') ?? '', signer: q.get('signer') ?? '', domain: (q.get('domain') ?? '').trim(), timestamp: (q.get('timestamp') ?? '').trim(), checksum: q.get('checksum') ?? '' }); return { ...a, authentic: a.genuine ?? null, ...inWords(a.status, a.genuine, 'Likely forged'), evidence: a.answer }; },
   '/balance': (q) => balance({ address: q.get('address') ?? '', chain: q.get('chain'), token: q.get('token') ?? '' }),
   '/at-block': (q) => atBlock({ address: q.get('address') ?? '', block: q.get('block') ?? '', chain: q.get('chain'), metric: q.get('metric') ?? '' }),
   '/hashprice': async (q) => { const a = await hashprice({ network: q.get('network') ?? '', unit: q.get('unit') ?? '', efficiency: q.get('efficiency') ?? '', block_height: q.get('block_height') ?? '' }); return { ...a, block_height: a.block ?? null }; },
@@ -41,8 +45,9 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
     const a = await dns({ name: q.get('name') ?? '', type: q.get('record_type') ?? q.get('type') ?? '' });
     return { ...a, has_record: a.exists === null ? null : a.network === 'dns' ? (a.records as unknown[]).length > 0 : a.exists };
   },
-  '/authentic': async (q) => { const a = await authentic({ code: q.get('code') || (q.get('product')?.trim() ? codeIn(q.get('product')!) : ''), brand: [q.get('brand'), q.get('product')].filter(Boolean).join(' ') }); return { ...a, evidence: a.answer }; },
+  '/authentic': async (q) => { const product = q.get('product')?.trim() ?? '', code = q.get('code')?.trim() || codeIn(product); const a = !code && product ? unproven(product) : await authentic({ code, brand: [q.get('brand'), product].filter(Boolean).join(' ') }); return { ...a, ...inWords(a.verdict, a.authentic, 'Likely counterfeit'), evidence: a.answer }; },
   '/tx': (q) => lookupTx({ tx_hash: q.get('tx_hash') ?? '', chain: q.get('chain'), account: q.get('account') ?? '' }),
+  '/crossing': (q) => crossing({ reference: q.get('reference') ?? '', chains: q.get('chains') ?? '' }),
   '/route': (q) => route({ from: q.get('from') ?? '', to: q.get('to') ?? '', amount: q.get('amount') ?? '', chain: q.get('chain') }),
 };
 
