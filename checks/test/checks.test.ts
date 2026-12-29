@@ -249,6 +249,8 @@ describe('found in review', () => {
     expect(ask('659999')).toMatchObject({ network: null, valid_format: true });
     expect(ask('659999').answer).toContain('RuPay in India');
     expect(ask('424242')).toMatchObject({ network: 'Visa', issuing_bank: null });
+    expect(ask('411111')).toMatchObject({ test_card_prefix: true, answer: expect.stringContaining('test card number') });
+    expect(ask('659999')).toMatchObject({ test_card_prefix: false });
     expect(ask('999999')).toMatchObject({ status: 'undetermined', network: null });
     expect(binOf('BIN 4242 4242')).toBe('424242');
     expect(binOf('4242 4242 4242 4242')).toBe('424242');

@@ -86,7 +86,8 @@ export function payment(q: { number: string; institution: string }, known: Liste
   const from = known ? { source: 'arithmetic check on the number itself, and the list github.com/venelinkochev/bin-list-data (CC BY 4.0, February 2025)' } : {};
   if (s.length === 6 || s.length === 8) {
     const what = shared ? 'The BIN starts with 65. Discover, RuPay in India and Elo in Brazil all use numbers there, so the range does not show the network, and the BIN is not in our list.' : net ? `The BIN belongs to ${net.name}${range && range.name !== net.name ? `, although its first digits are in a range of ${range.name}` : ''}.` : 'The BIN is not in a range of the large card networks that this service knows, and not in our list.';
-    return out('card BIN', net ? true : null, net ? 'well_formed' : 'undetermined', `${what}${says} A BIN has no check digit, so this does not show that the BIN is active or that a card exists.${claim}`, { ...card, ...from });
+    const test = [...TEST_CARDS].some((c) => c.startsWith(s)) ? ' A test card number that payment companies publish for developers has the same first digits. The first digits alone do not show if a card is a test card.' : '';
+    return out('card BIN', net ? true : null, net ? 'well_formed' : 'undetermined', `${what}${says} A BIN has no check digit, so this does not show that the BIN is active or that a card exists.${test}${claim}`, { ...card, test_card_prefix: test !== '', ...from });
   }
   if (s.length >= 12 && s.length <= 19) {
     const care = ' Do not send full card numbers to a service like this one. The first 6 to 8 digits are enough to ask about the network.';
