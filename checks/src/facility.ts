@@ -1,0 +1,174 @@
+import { InputError, clean, type Answer } from './errors.ts';
+import { list, plain, round } from './get.ts';
+
+/**
+ * Almost no data centre shows its meters to the public. So there are three honest answers: what the operator published for a year or a
+ * quarter, what the open record of one site in Luleå measured hour by hour in 2023, and the arithmetic on the numbers in the question.
+ */
+const HOUR = 3_600_000;
+export type Line = { first: number; v: (number | null)[] };
+export type Lulea = { start: string; servers: Record<string, Record<string, Line>>; site: Record<'tank' | 'full' | 'it', Line> };
+
+const GOOGLE_PAGE = 'https://datacenters.google/efficiency/';
+/** Google, second quarter of 2026: the PUE of that quarter for each campus. Read on 2026-12-30. */
+const GOOGLE: [RegExp, string, number][] = [
+  [/berkeley county|berkeley co\b/, 'Berkeley County, South Carolina', 1.11], [/bristow/, 'Bristow, Virginia', 1.10], [/columbus/, 'Columbus, Ohio', 1.06], [/lancaster/, 'Lancaster, Ohio', 1.04], [/new albany/, 'New Albany, Ohio', 1.08],
+  [/changhua/, 'Changhua County, Taiwan', 1.13], [/council bluffs.{0,30}(?:2nd|second)|(?:2nd|second).{0,30}council bluffs/, 'Council Bluffs, Iowa (second site)', 1.08], [/council bluffs/, 'Council Bluffs, Iowa', 1.12], [/douglas county|douglas co\b/, 'Douglas County, Georgia', 1.10],
+  [/dublin/, 'Dublin, Ireland', 1.08], [/eemshaven/, 'Eemshaven, Netherlands', 1.07], [/fort wayne/, 'Fort Wayne, Indiana', 1.05], [/fredericia/, 'Fredericia, Denmark', 1.06], [/hamina/, 'Hamina, Finland', 1.09], [/henderson/, 'Henderson, Nevada', 1.10],
+  [/inzai/, 'Inzai, Japan', 1.11], [/jackson county|jackson co\b/, 'Jackson County, Alabama', 1.12], [/lenoir/, 'Lenoir, North Carolina', 1.10], [/loudoun/, 'Loudoun County, Virginia', 1.09], [/mayes county|mayes co\b|pryor/, 'Mayes County, Oklahoma', 1.11], [/\bmesa\b/, 'Mesa, Arizona', 1.28],
+  [/midlothian/, 'Midlothian, Texas', 1.12], [/montgomery county|montgomery co\b|clarksville/, 'Montgomery County, Tennessee', 1.12], [/omaha/, 'Omaha, Nebraska', 1.06], [/papillion/, 'Papillion, Nebraska', 1.09], [/quilicura/, 'Quilicura, Chile', 1.07], [/red oak/, 'Red Oak, Texas', 1.14],
+  [/singapore/, 'Singapore (first site)', 1.13], [/ghislain/, 'St. Ghislain, Belgium', 1.08], [/storey county|storey co\b/, 'Storey County, Nevada', 1.17], [/the dalles/, 'The Dalles, Oregon (first site)', 1.10],
+];
+type Published = { name: string; pue: number; period: string; source: string; more?: string; years: string[] };
+/** The PUE that the operator of the named data centre publishes. */
+export function published(text: string): Published | null {
+  const t = plain(text);
+  if (/\bgoogle\b/.test(t)) {
+    const hit = GOOGLE.find(([re]) => re.test(t)); if (hit) return { name: `Google, ${hit[1]}`, pue: hit[2], period: 'the second quarter of 2026', source: GOOGLE_PAGE, years: ['2026'], more: 'The average of all large Google data centres over the four quarters to that date is 1.09.' };
+    return { name: 'Google, all large data centres', pue: 1.09, period: 'the calendar year 2025, and also the four quarters to the second quarter of 2026', source: GOOGLE_PAGE, years: ['2025', '2026'] };
+  }
+  if (/\baws\b|amazon web services|\bamazon\b/.test(t)) { const old = /\b2024\b/.test(t) && !/\b2025\b/.test(t); return { name: 'AWS, all data centres', pue: old ? 1.15 : 1.14, period: `the calendar year ${old ? 2024 : 2025}`, source: 'https://sustainability.aboutamazon.com/products-services/aws-cloud', years: [old ? '2024' : '2025'], more: old ? 'It was 1.14 in 2025.' : 'It was 1.15 in 2024.' }; }
+  if (/\bmicrosoft\b|\bazure\b/.test(t)) {
+    const at = /asia|pacific|apac|japan|singapore|australia|india\b/.test(t) ? ['Asia Pacific', 1.28] as const : /europe|emea|africa|middle east|dublin|amsterdam|sweden|netherlands/.test(t) ? ['Europe, Middle East and Africa', 1.16] as const : /americas?|united states|\bus\b|virginia|iowa|texas|quincy|canada|brazil/.test(t) ? ['the Americas', 1.16] as const : null;
+    return { name: `Microsoft, ${at ? `own data centres in ${at[0]}` : 'all own data centres'}`, pue: at ? at[1] : 1.17, period: 'its fiscal year 2025 (July 2024 to June 2025)', source: 'https://datacenters.microsoft.com/sustainability/efficiency/', years: ['2025'], ...(at && { more: 'The average of all its own data centres is 1.17.' }) };
+  }
+  return null;
+}
+
+const num = (s: string) => Number(s.replace(/,/g, ''));
+type Role = 'it' | 'total' | 'cooling' | 'other';
+const ROLE: [Role, RegExp][] = [
+  ['total', /\b(?:total|facility|whole|entire|utility|site|incoming|overall|building)\b(?! (?:it|cooling)\b)/g],
+  ['it', /\b(?:it|servers?|compute|computing|equipment)\b/g],
+  ['cooling', /\b(?:cooling|chillers?|crac|crah|fans?|ups|losses|lighting|overhead)\b/g],
+];
+/** The role that stands nearest to a number: right after it with "of", or before it. */
+function role(before: string, after: string): Role {
+  const near = /^\s*(?:(?:of|for|in|at|by|as|on|is|was)\s+)?(?:(?:the|all|its)\s+)*(\w+)/.exec(after)?.[1] ?? '';
+  for (const [r, re] of ROLE) if (near && new RegExp(re.source).test(near)) return r;
+  let best: Role = 'other', at = -1;
+  for (const [r, re] of ROLE) for (const m of before.matchAll(re)) if (m.index! > at) { at = m.index!; best = r; }
+  if (at >= 0) return best;
+  at = Infinity; for (const [r, re] of ROLE) for (const m of after.matchAll(re)) if (m.index! < at) { at = m.index!; best = r; }
+  return best;
+}
+export type Said = { mixed?: boolean; pue: number | null; total: number | null; it: number | null; cooling: number[]; other: number[]; energy: boolean; temps: { c: number; what: 'inlet' | 'outlet' | 'cpu' | 'other'; as: string }[]; humidity: number | null; rack: { volts: number; amps: number; pf: number; phases: 1 | 3 } | null; fuel: { litres: number; rate: number } | null };
+/** The readings that stand in the question. */
+export function said(text: string): Said {
+  const t = text.toLowerCase().replace(/(\d),(?=\d{3}(?!\d))/g, '$1').replace(/[–—]/g, '-');
+  const pues = [...t.matchAll(/\bpue\b[^.\d]{0,45}?(\d\.\d{1,3})(?!\d|\.\d|\s*(?:[kmg]?wh?|watts?|kilowatts?|megawatts?|°|%|v|a|hours?)\b)/g)].map((m) => num(m[1]!)), back = /(\d\.\d{1,3})\s+pue\b/.exec(t);
+  const all = [...t.matchAll(/(\d+(?:\.\d+)?)\s*(mwh|kwh|gwh|mw|kw|w|watts?|kilowatts?|megawatts?)\b(?!\s*(?:\/|per)\s*(?:rack|cabinet|m2|sq))/g)], out: Said = { pue: pues[0] ?? (back ? num(back[1]!) : null), total: null, it: null, cooling: [], other: [], energy: all.some((m) => m[2]!.endsWith('h')), temps: [], humidity: null, rack: null, fuel: null };
+  all.forEach((m, i) => {
+    const u = m[2]!, kw = num(m[1]!) * (u.startsWith('g') ? 1e6 : u.startsWith('m') ? 1000 : u.startsWith('k') ? 1 : 0.001), prev = all[i - 1], next = all[i + 1];
+    const r = role(t.slice(Math.max(0, prev ? prev.index! + prev[0].length : 0, m.index! - 70), m.index!), t.slice(m.index! + m[0].length, Math.min(next ? next.index! : t.length, m.index! + m[0].length + 45)));
+    if (r === 'total') out.total ??= kw; else if (r === 'it') out.it ??= kw; else if (r === 'cooling') out.cooling.push(kw); else out.other.push(kw);
+  });
+  // Power and energy do not divide into a PUE.
+  const kinds = new Set(all.map((m) => m[2]!.endsWith('h'))); if (kinds.size > 1) { out.mixed = true; out.total = out.it = null; out.cooling = []; out.other = []; }
+  for (const m of t.matchAll(/(-?\d+(?:\.\d+)?)\s*(?:°\s*|deg(?:rees)?\s*)?(c|f|celsius|fahrenheit)\b/g)) {
+    const v = num(m[1]!), f = m[2]!.startsWith('f'), around = t.slice(Math.max(0, m.index! - 55), m.index!), tail = t.slice(m.index! + m[0].length, m.index! + m[0].length + 25), w = /.*\b(inlet|intake|cold aisle|supply|outlet|exhaust|return|hot aisle|cpu|gpu|chip|core)\b/s.exec(around)?.[1] ?? /\b(inlet|intake|cold aisle|supply|outlet|exhaust|return|hot aisle|cpu|gpu|chip|core)\b/.exec(tail)?.[1] ?? '';
+    out.temps.push({ c: round(f ? (v - 32) / 1.8 : v, 1), as: `${v}°${f ? 'F' : 'C'}`, what: /inlet|intake|cold|supply/.test(w) ? 'inlet' : /outlet|exhaust|return|hot/.test(w) ? 'outlet' : /cpu|gpu|chip|core/.test(w) ? 'cpu' : 'other' });
+  }
+  const h = /(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:rh\b|(?:relative )?humidity)|humidity[^\d.]{0,25}(\d+(?:\.\d+)?)\s*(?:%|percent)/.exec(t); if (h) out.humidity = num(h[1] ?? h[2]!);
+  const v = /(\d+(?:\.\d+)?)\s*(?:v|volts?)\b/.exec(t), a = /(\d+(?:\.\d+)?)\s*(?:a|amps?|amperes?)\b/.exec(t), pf = /power factor[^\d]{0,15}(0?\.\d+|1(?:\.0+)?)|\bpf[^\d]{0,6}(0?\.\d+|1(?:\.0+)?)/.exec(t);
+  if (v && a) out.rack = { volts: num(v[1]!), amps: num(a[1]!), pf: pf ? num(pf[1] ?? pf[2]!) : 1, phases: /three[- ]phase|3[- ]?(?:phase|ph\b|φ)/.test(t) ? 3 : 1 };
+  const l = /(\d+(?:\.\d+)?)\s*(l|lit(?:er|re)s?|gal(?:lons?)?)\b(?!\s*(?:\/|per|an)\s*(?:h|hour|an hour))/.exec(t), burn = /(\d+(?:\.\d+)?)\s*(l|lit(?:er|re)s?|gal(?:lons?)?)\s*(?:\/|per|an)\s*h(?:our|r)?\b/.exec(t);
+  if (l && burn && l[2]![0] === burn[2]![0]) out.fuel = { litres: num(l[1]!), rate: num(burn[1]!) };
+  return out;
+}
+
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'], M = '(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?';
+/** The hours of the record that a text names, counted from its start. */
+export function hoursOf(text: string, start: number): { from: number; to: number; label: string } | null {
+  const t = text.toLowerCase(), at = (y: number, m: number, d: number) => Date.UTC(y, m, d), month = (s: string) => MONTHS.findIndex((x) => x.startsWith(s.slice(0, 3)));
+  const iso = /\b(20\d\d)-(\d\d)-(\d\d)\b/.exec(t), a = new RegExp(`\\b${M}\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(20\\d\\d)\\b`).exec(t), b = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${M},?\\s+(20\\d\\d)\\b`).exec(t);
+  const d = iso ? at(+iso[1]!, +iso[2]! - 1, +iso[3]!) : a ? at(+a[3]!, month(a[1]!), +a[2]!) : b ? at(+b[3]!, month(b[2]!), +b[1]!) : null;
+  if (d === null) {
+    // "January to June 2023": the first month can stand without its year.
+    const span = new RegExp(`\\b${M}\\s*(20\\d\\d)?\\s*(?:to|until|through|and|-|–)\\s*${M}\\s+(20\\d\\d)\\b`).exec(t);
+    if (span) { const from = at(+(span[2] ?? span[4]!), month(span[1]!), 1), to = at(+span[4]!, month(span[3]!) + 1, 1); if (to > from) return { from: (from - start) / HOUR, to: (to - start) / HOUR, label: `${new Date(from).toISOString().slice(0, 7)} to ${span[4]}-${String(month(span[3]!) + 1).padStart(2, '0')}` }; }
+    const m = new RegExp(`\\b${M}\\s+(20\\d\\d)\\b`).exec(t); if (!m) return null;
+    const from = at(+m[2]!, month(m[1]!), 1), to = at(+m[2]!, month(m[1]!) + 1, 1); return { from: (from - start) / HOUR, to: (to - start) / HOUR, label: `${MONTHS[month(m[1]!)]!.replace(/^./, (c) => c.toUpperCase())} ${m[2]}` };
+  }
+  const rest = t.replace(iso?.[0] ?? a?.[0] ?? b![0], ' '), c = /\b([01]?\d|2[0-3]):([0-5]\d)(?::\d\d)?\s*(am|pm)?/.exec(rest) ?? /\b(1[0-2]|0?[1-9])()\s*(am|pm)\b/.exec(rest), day = new Date(d).toISOString().slice(0, 10), base = (d - start) / HOUR;
+  if (!c) return { from: base, to: base + 24, label: day };
+  const h = c[3] ? (Number(c[1]) % 12) + (c[3] === 'pm' ? 12 : 0) : Number(c[1]); return { from: base + h, to: base + h + 1, label: `${day} ${String(h).padStart(2, '0')}:00` };
+}
+type Cut = { n: number; avg: number; min: number; max: number; sum: number };
+export function cut(line: Line, from: number, to: number): Cut | null {
+  const v = line.v.slice(Math.max(0, from - line.first), Math.max(0, to - line.first)).filter((x): x is number => x !== null); if (!v.length) return null;
+  const sum = v.reduce((x, y) => x + y, 0); return { n: v.length, avg: sum / v.length, min: Math.min(...v), max: Math.max(...v), sum };
+}
+
+const SOURCE = 'RISE and the EU project WEDISTRICT: "Operational data from the Luleå demosite", Zenodo record 14163174 (https://zenodo.org/records/14163174), CC BY 4.0. We add up the hourly values';
+/** The hourly record of the small data centre in Luleå. */
+function lulea(text: string, data: Lulea, base: Record<string, unknown>): Answer {
+  const start = Date.parse(`${data.start}Z`), asked = hoursOf(text, start), id = /\bc(\d{1,2})[\s_-]*s(?:rv|vr)[\s_-]*(\d{1,2})\b/i.exec(text), name = id ? `c${id[1]!.padStart(2, '0')}srv${id[2]!.padStart(2, '0')}` : null;
+  const stamp = (h: number) => `${new Date(start + h * HOUR).toISOString().slice(0, 13).replace('T', ' ')}:00`, F = 'Luleå, Sweden: liquid-cooled micro data centre of the WEDISTRICT project';
+  if (name && !data.servers[name]) return { ...base, status: 'no_reading', facility: F, source: SOURCE, answer: `The open record of the Luleå data centre has no server ${name}. It holds ${list(Object.keys(data.servers))}.` };
+  const lines = name ? data.servers[name]! : data.site, main = name ? data.servers[name]!.power! : data.site.it, last = main.first + main.v.length, w = asked ?? { from: main.first, to: last, label: `the whole record, ${stamp(main.first)} to ${stamp(last - 1)}` };
+  const one = w.to - w.from === 1, got = cut(main, w.from, w.to), at = asked ? w.label : `${stamp(main.first)} to ${stamp(last - 1)}`, live = asked ? '' : ' This is a record of 2023 and not a live reading.';
+  if (!got) return { ...base, status: 'no_reading', facility: F, observed_at: null, source: SOURCE, answer: `There is no public reading for ${w.label}: the open record of ${name ? `server ${name}` : 'the Luleå data centre'} runs from ${stamp(main.first)} to ${stamp(last - 1)}, local time as in the file, and has gaps.` };
+  const at_ = one ? `in the hour from ${w.label}` : /^\d{4}-\d\d-\d\d$/.test(w.label) ? `on ${w.label}` : /^\d/.test(w.label) ? `from ${w.label}` : /^the/.test(w.label) ? `over ${w.label}` : `in ${w.label}`;
+  const range = (c: Cut, unit: string, d = 1) => (one ? `${round(c.avg, d)} ${unit}` : `${round(c.avg, d)} ${unit} on average (lowest ${round(c.min, d)}, highest ${round(c.max, d)})`);
+  if (name) {
+    const c1 = cut(lines['cpu1_temp' as never] as Line, w.from, w.to), c2 = cut(lines['cpu2_temp' as never] as Line, w.from, w.to), p1 = cut(lines['cpu1_power' as never] as Line, w.from, w.to), p2 = cut(lines['cpu2_power' as never] as Line, w.from, w.to);
+    const temp = c1 && c2 ? Math.max(c1.avg, c2.avg) : (c1 ?? c2)?.avg ?? null;
+    return { ...base, status: 'measured', facility: `${F}, server ${name}`, power_kw: round(got.avg / 1000, 4), temperature_c: temp === null ? null : round(temp, 1), pue: null, observed_at: at, hours: got.n, basis: 'hourly averages of the server itself', source: SOURCE,
+      answer: `Server ${name} of the Luleå data centre drew ${range(got, 'W')} ${at_}.${c1 && c2 ? ` CPU 1 was at ${range(c1, '°C')} and CPU 2 at ${range(c2, '°C')}.` : ''}${p1 && p2 ? ` The two CPUs took ${round(p1.avg, 1)} W and ${round(p2.avg, 1)} W of the power.` : ''} The server sits in a liquid, so there is no inlet air temperature.${live}` };
+  }
+  // Both meters must have the hour. A gap in one of them would bend the ratio.
+  let full = 0, it = 0, n = 0; for (let h = Math.max(0, w.from); h < Math.min(w.to, last); h++) { const a = data.site.full.v[h - data.site.full.first], b = data.site.it.v[h - data.site.it.first]; if (typeof a === 'number' && typeof b === 'number') { full += a; it += b; n++; } }
+  const pue = n && it > 0 ? round(full / it, 3) : null, tank = cut(data.site.tank, w.from, w.to);
+  if (!n) return { ...base, status: 'no_reading', facility: F, observed_at: null, source: SOURCE, answer: `The open record of the Luleå data centre has no hour ${at_} in which both electricity meters gave a value, so there is no PUE.` };
+  return { ...base, status: 'measured', facility: F, power_kw: round(full / n, 2), it_power_kw: round(it / n, 2), temperature_c: tank ? round(tank.avg, 1) : null, pue, observed_at: at, hours: n, basis: 'hourly electricity meters of the whole site and of the IT equipment', source: SOURCE,
+    answer: `The Luleå data centre had a PUE of ${pue} ${at_}: the whole site used ${round(full, 1)} kWh and the IT equipment ${round(it, 1)} kWh in ${n} hour${n === 1 ? '' : 's'}, which is ${round(full / n, 2)} kW and ${round(it / n, 2)} kW.${tank ? ` The liquid in the cooling tank was at ${range(tank, '°C')}.` : ''} The servers sit in a liquid, so there is no inlet air temperature. The site ran on fuel cells and the grid; the record has no state of a backup generator.${live}` };
+}
+
+const LIMITS = 'ASHRAE recommends 18 to 27°C at the inlet of air-cooled servers; class A1 allows 15 to 32°C';
+export async function facility(q: { facility: string; question: string }, load: () => Promise<Lulea>, now: number): Promise<Answer> {
+  const text = clean(!q.question || q.facility.includes(q.question) ? q.facility : q.question.toLowerCase().includes(q.facility.toLowerCase()) ? q.question : `${q.facility}. ${q.question}`, 1500), t = plain(text);
+  if (!text) throw new InputError('Name the data centre, or give its readings.');
+  const base = { facility: clean(q.facility || text, 120), power_kw: null as number | null, temperature_c: null as number | null, pue: null as number | null, observed_at: null as string | null, as_of: new Date(now).toISOString() };
+  if (/lulea|wedistrict|14163174|\bc\d{1,2}[\s_-]*s(?:rv|vr)[\s_-]*\d{1,2}\b/.test(t)) return lulea(text, await load(), base);
+
+  const s = said(text), out: string[] = [], bad: string[] = [], inlets = s.temps.filter((x) => x.what === 'inlet'), temps = inlets.length ? inlets : /\brack|aisle|hall\b|inlet/.test(t) ? s.temps.filter((x) => x.what === 'other').slice(0, 1) : [], away = (c: number) => Math.max(18 - c, c - 27);
+  // Of several inlets, the one that is furthest out of the range decides.
+  const temp = [...temps].sort((x, y) => away(y.c) - away(x.c))[0];
+  let total = s.total; const u = s.energy ? 'kWh' : 'kW';
+  if (total === null && s.it !== null && s.cooling.length) total = s.it + s.cooling.reduce((x, y) => x + y, 0);
+  const made = total !== null && s.it ? round(total / s.it, 3) : null, idle = s.it === 0; let pue = made, kw = s.energy ? null : total ?? s.it;
+  if (s.mixed) out.push('Your question mixes power (kW) and energy (kWh). A PUE needs both readings in the same unit, over the same time, so we did not divide them.');
+  if (idle) out.push('With an IT load of 0 there is no PUE: nothing can be divided by zero.');
+  else if (made !== null) {
+    if (total! < s.it!) { bad.push('pue'); out.push(`These two readings cannot both be right: ${round(total!, 3)} ${u} for the whole site is less than ${round(s.it!, 3)} ${u} for the IT equipment, and a PUE is never below 1.`); pue = null; }
+    else {
+      out.push(`The PUE is ${made}: ${round(total!, 3)} ${u} for the whole site${s.total === null ? ' (IT equipment plus the rest that you name)' : ''} divided by ${round(s.it!, 3)} ${u} for the IT equipment. So ${round(total! - s.it!, 3)} ${u}, ${round((1 - s.it! / total!) * 100, 1)}% of the power, goes to cooling and losses.`);
+      if (s.pue !== null) { const same = Math.abs(s.pue - made) <= 0.0051; if (!same) bad.push('pue'); out.push(same ? `The stated PUE of ${s.pue} fits.` : `The stated PUE of ${s.pue} does not fit these readings.`); }
+    }
+  } else if (s.pue !== null && s.pue < 1) { bad.push('pue'); out.push(`A PUE of ${s.pue} is not possible: the whole site cannot use less than its IT equipment.`); }
+  else if (s.pue !== null && s.it !== null) { kw = s.energy ? null : round(s.it * s.pue, 3); pue = s.pue; out.push(`With a PUE of ${s.pue}, an IT load of ${round(s.it, 3)} ${u} needs ${round(s.it * s.pue, 3)} ${u} for the whole site, so ${round(s.it * (s.pue - 1), 3)} ${u} for cooling and losses.`); }
+  else if (s.pue !== null && total !== null) { pue = s.pue; out.push(`With a PUE of ${s.pue}, ${round(total, 3)} ${u} for the whole site leave ${round(total / s.pue, 3)} ${u} for the IT equipment.`); }
+  if (kw === null && !s.energy && s.other.length === 1 && !s.rack) { kw = s.other[0]!; out.push(`The stated power draw is ${round(kw, 3)} kW.`); }
+  if (s.rack) { const p = s.rack.volts * s.rack.amps * s.rack.pf * (s.rack.phases === 3 ? Math.sqrt(3) : 1) / 1000; kw ??= round(p, 3); out.push(`${s.rack.volts} V and ${s.rack.amps} A${s.rack.phases === 3 ? ' on three phases (line to line)' : ''}${s.rack.pf === 1 ? '' : ` with a power factor of ${s.rack.pf}`} make ${round(p, 2)} ${s.rack.pf === 1 ? 'kVA, or kW at a power factor of 1' : 'kW'}.`); }
+  if (temp) {
+    const good = temp.c >= 18 && temp.c <= 27, allowed = temp.c >= 15 && temp.c <= 32; if (!good) bad.push('temperature');
+    out.push(`An inlet temperature of ${temp.as}${temp.as.endsWith('F') ? ` (${temp.c}°C)` : ''} is ${good ? 'inside the recommended range' : allowed ? 'outside the recommended range but still allowed for class A1' : 'outside the allowed range of class A1'}.${temps.length > 1 ? ` It is the worst of the ${temps.length} inlet readings: ${list(temps.map((x) => x.as))}.` : ''} ${LIMITS}.`);
+  }
+  if (s.humidity !== null) { const good = s.humidity <= 60; if (!good) bad.push('humidity'); out.push(`A relative humidity of ${s.humidity}% is ${good ? 'under' : 'over'} the 60% that ASHRAE recommends as the upper limit; the lower limit is a dew point, for which the air temperature is needed too.`); }
+  if (s.fuel && s.fuel.rate > 0) out.push(`The fuel lasts ${round(s.fuel.litres / s.fuel.rate, 1)} hours: ${s.fuel.litres} divided by ${s.fuel.rate} per hour.`);
+
+  const p = published(text);
+  if (p) {
+    const stated = s.pue !== null && made === null && s.it === null && total === null ? s.pue : null, live = /\b(?:current|currently|right now|now|today|live|real[- ]?time|rack|inlet|hall|generator)\b/.test(t);
+    const year = [...t.matchAll(/\b(20[012]\d)\b/g)].map((m) => m[1]!).find((y) => !p.years.includes(y)), verdict = year ? `We have no published figure for ${year}. ` : stated === null ? '' : Math.abs(stated - p.pue) < 0.0051 ? `The stated PUE of ${stated.toFixed(2)} is the published value. ` : `The stated PUE of ${stated} is not the published value. `;
+    return { ...base, status: 'published', facility: p.name, pue: p.pue, observed_at: p.period, matches: stated === null || year ? null : Math.abs(stated - p.pue) < 0.0051, basis: 'the figure that the operator publishes, not a live meter', readings: out, source: `${p.source} (read on 2026-12-30)`,
+      answer: `${verdict}The published PUE is ${p.pue.toFixed(2)} for ${p.name}, in ${p.period}.${p.more ? ` ${p.more}` : ''}${live ? ' That is an average and not a live reading: the operator shows no live power, rack inlet temperature or generator state to the public, so we cannot confirm those.' : ''}${out.length ? ` From the numbers in your question: ${out.join(' ')}` : ''}` };
+  }
+  if (/\b(?:industry|global|worldwide|world) (?:average|mean)|average pue|uptime institute/.test(t) && made === null) return { ...base, status: 'published', facility: 'Data centres worldwide, survey average', pue: 1.54, observed_at: 'the survey of 2025', basis: 'a survey of operators', source: `Uptime Institute survey of 2025, as Google quotes it on ${GOOGLE_PAGE} (read on 2026-12-30)`, answer: `The average PUE of data centres in the Uptime Institute survey of 2025 is 1.54, as Google quotes it.${s.pue !== null ? ` A PUE of ${s.pue} is ${s.pue < 1.54 ? 'better' : s.pue > 1.54 ? 'worse' : 'the same'}.` : ''} For comparison, Google publishes 1.09 for its own data centres in 2025, AWS 1.14 and Microsoft 1.17.` };
+  const missing = [s.pue === null && made === null && /\bpue\b/.test(t) && 'the PUE (give the power of the whole site and of the IT equipment)', !temp && /inlet|temperature/.test(t) && 'the inlet temperature', /generator|genset/.test(t) && 'the state of the generator (look at its control panel, the last test run and the fuel level)', kw === null && /power draw|\bdraw\b|consumption|\bload\b/.test(t) && 'the power draw'].filter((x): x is string => !!x);
+  if (out.length) return { ...base, status: bad.length ? 'out_of_range' : 'calculated', power_kw: kw === null ? null : round(kw, 3), temperature_c: temp?.c ?? null, pue: pue ?? (bad.includes('pue') ? null : s.pue), within_limits: !bad.length, problems: bad, basis: 'the numbers in the question, not read from the site', readings: out, source: 'The numbers in your question. Limits: ASHRAE TC 9.9 thermal guidelines',
+    answer: `${out.join(' ')}${missing.length ? ` Not known from here: ${list(missing)}.` : ''} We did not read the meters of the site: these results rest on the numbers in your question.` };
+  return { ...base, status: 'no_reading', basis: 'no public meter', needs: missing, source: 'none',
+    answer: `There is no public reading for this site, so we cannot confirm a value, and we do not make one up. Data centres show their meters only to their own staff.${missing.length ? ` Missing: ${list(missing)}.` : ''} Send the readings and we check them: PUE is the power of the whole site divided by that of the IT equipment, and ${LIMITS}. For comparison, published PUE values: Google 1.09 and AWS 1.14 for 2025, Microsoft 1.17 for its fiscal year 2025, and 1.54 as the survey average of the Uptime Institute in 2025.` };
+}

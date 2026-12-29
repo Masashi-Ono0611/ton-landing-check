@@ -172,3 +172,10 @@ describe('/profile and a busy Wikidata', () => {
     expect(await profile({ company: 'SAP SE' })).toMatchObject({ status: 'legal_data_only', lei: 'A' }); expect(await profile({ company: 'SAP' })).toMatchObject({ status: 'several_companies' }); vi.unstubAllGlobals();
   });
 });
+
+it('finds a file on Wikimedia Commons by its name', async () => {
+  const asked: string[] = [], get = async (u: string) => { asked.push(u); return { problem: 'the server answered 404' }; };
+  const a = await media({ media_url: 'Capileira seen (DSCF5861).jpg' }, get);
+  expect(asked).toEqual(['https://commons.wikimedia.org/wiki/Special:FilePath/Capileira_seen_(DSCF5861).jpg']); expect(a.answer).toContain('gave us no file with this name');
+  await media({ media_url: 'my holiday photo' }, get); await media({ media_url: 'C:/x/y.jpg' }, get); expect(asked.length).toBe(1);
+});

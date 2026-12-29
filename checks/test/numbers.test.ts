@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FIAT, fx, readEcb, said, type Ecb } from '../src/fx.ts';
-import { fromCopy, loader, macro, readSeries, said as heard, type Series } from '../src/macro.ts';
+import { fromCopy, loader, macro, readSeries, said as heard, type Series, INDICATORS } from '../src/macro.ts';
 import { coin, COINS, price, readFeed, type Feed } from '../src/price.ts';
 
 const now = Date.parse('2026-12-29T10:00:00Z'); // a Tuesday
@@ -181,8 +181,12 @@ describe('macro', () => {
     for (const t of ['what was inflation in tokyo, Japan?', 'New Mexico', 'Mexico City', 'Northern Ireland', 'South America', 'california usa', 'unemployment rate in Bavaria, Germany', 'Taiwan', 'Atlantis']) expect(() => heard('country', t, 2026), t).toThrow();
   });
   it('refuses index levels, months and parts of the total', async () => {
-    for (const [i, c, y] of [['CPI index level', 'Japan', '2020'], ['CPI', 'Japan', '2020'], ['inflation in May', 'Japan', '2020'], ['unemployment rate', 'What was it in Japan in March 2020?', ''], ['youth unemployment rate', 'Japan', ''], ['core inflation', 'Japan', ''], ['GDP per capita growth', 'Japan', ''], ['GDP', 'Japan', '']] as const) await expect(ask(i, c, y), i).rejects.toThrow();
+    for (const [i, c, y] of [['CPI index level', 'Japan', '2020'], ['CPI', 'Japan', '2020'], ['inflation in May', 'Japan', '2020'], ['unemployment rate', 'What was it in Japan in March 2020?', ''], ['youth unemployment rate', 'Japan', ''], ['core inflation', 'Japan', ''], ['GDP per capita growth', 'Japan', ''], ['real GDP', 'Japan', ''], ['GDP %', 'Japan', '2023'], ['government debt', 'Japan', '']] as const) await expect(ask(i, c, y), i).rejects.toThrow();
     for (const c of ['Korea', 'Congo', 'France and Spain', '']) await expect(ask('unemployment rate', c), c).rejects.toThrow();
+  });
+  it('reads the amounts in dollars and the population, with their unit', async () => {
+    expect(INDICATORS.map((i) => i.id)).toContain('NY.GDP.MKTP.CD');
+    for (const [text, id] of [['nominal GDP', 'NY.GDP.MKTP.CD'], ['GDP (current US$)', 'NY.GDP.MKTP.CD'], ['GDP per capita', 'NY.GDP.PCAP.CD'], ['GDP growth', 'NY.GDP.MKTP.KD.ZG'], ['GDP rate', 'NY.GDP.MKTP.KD.ZG'], ['total population', 'SP.POP.TOTL'], ['current account balance (% of GDP)', 'BN.CAB.XOKA.GD.ZS'], ['central government debt to GDP', 'GC.DOD.TOTL.GD.ZS']] as const) expect(heard('indicator', text, 2026).ids, text).toEqual([id]);
   });
   it('keeps US as a country after "show"', async () => {
     await expect(ask('Show US inflation in 2020', 'Japan')).rejects.toThrow('More than one country');

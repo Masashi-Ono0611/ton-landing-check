@@ -25,6 +25,11 @@ endpoints:
             type: string
             intents: ["*"]
             description: "The kind of transport and the lane first. Then the whole question, word for word, with every date, buffer, event and number that it gives."
+        optional:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word. Put it here even when the other field is filled."
 
 semantics:
   supported_intents:
@@ -40,6 +45,9 @@ input_schema:
     shipment:
       type: string
       description: "The kind of transport and the lane first. Then the whole question, word for word, with every date, buffer, event and number that it gives."
+    question:
+      type: string
+      description: "The full question of the user, word for word. Put it here even when the other field is filled."
 
 output_schema:
   type: object
@@ -61,6 +69,7 @@ intent_mapping:
     endpoint: /shipment
     input:
       shipment: { from: shipment }
+      question: { from: question }
     output:
       risk_level: { path: risk_level }
       delay_probability: { path: delay_probability }

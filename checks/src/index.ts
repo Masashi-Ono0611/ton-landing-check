@@ -7,6 +7,7 @@ import { contract } from './contract.ts';
 import { ip } from './ip.ts';
 import { bot } from './bots.ts';
 import { credit } from './credit.ts';
+import { facility, type Lulea } from './facility.ts';
 import { event } from './event.ts';
 import { game } from './game.ts';
 import { headlines, news } from './news.ts';
@@ -22,6 +23,7 @@ import { fx, sources } from './fx.ts';
 import { geo } from './geo.ts';
 import { health } from './health.ts';
 import { loader, macro, type Copy } from './macro.ts';
+import { changedPlace, companyIn, cveIn, siteIn, withoutDate, withoutMonth, withoutTopic } from './asked.ts';
 import yearly from './macro-data.json' with { type: 'json' };
 import { mail } from './mail.ts';
 import { packages } from './packages.ts';
@@ -31,10 +33,11 @@ import { hash } from './hash.ts';
 import { parcel } from './parcel.ts';
 import { original } from './original.ts';
 import { sla } from './sla.ts';
-import { fromNumbers } from './uptime.ts';
+import { fromNumbers, numbersIn } from './uptime.ts';
+import { upptime } from './upptime.ts';
 import { papers } from './papers.ts';
 import { binOf, listed, payment } from './payment.ts';
-import type { Cities } from './place.ts';
+import { UnknownPlace, type Cities } from './place.ts';
 import { power } from './power.ts';
 import { price, readFeed, type Open } from './price.ts';
 import { rates, reader } from './rates.ts';
@@ -59,7 +62,7 @@ import { classify, entities, fulfilled, keywords, moderate, rate, sentiment, sim
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 /** Names of parameters that the log may hold. */
 const KNOWN = new Set(['company', 'media_url', 'claim', 'question', 'metrics', 'change', 'source', 'subject', 'ticket', 'categories', 'output', 'result', 'target_language', 'task', 'text1', 'text2', 'chain', 'code', 'content', 'fields', 'text', 'contract', 'host', 'invoice', 'ip', 'ledger', 'limit', 'order', 'po_number', 'received', 'tolerance', 'transaction', 'amount', 'asset', 'company', 'country', 'cve', 'cves', 'date', 'domain', 'downtime', 'failed_requests', 'maintenance', 'measured_uptime', 'total_requests', 'expect', 'from_currency', 'indicator', 'institution', 'interval_start', 'jurisdiction', 'list', 'location', 'message', 'name', 'node_or_zone', 'number', 'patch', 'period', 'query', 'rate', 'record_type', 'route_or_flight', 'service', 'symbol', 'target', 'to_currency', 'url', 'vat_number', 'vendor', 'version', 'window_hours', 'year']);
-const PATHS = ['/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/contract', '/tx-risk', '/order', '/ledger', '/temperature', '/grammar', '/extract', '/review', '/moderate', '/sentiment', '/classify', '/entities', '/keywords', '/translate', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/ports', '/original', '/hash', '/parcel', '/regression', '/factcheck', '/answer', '/summary', '/usage', '/telegraph', '/profile', '/wash', '/signup', '/stock', '/geo', '/vessel', '/sensor', '/game', '/event', '/headlines', '/news', '/bot', '/credit', '/fare', '/returns', '/carrier', '/delivery', '/shipment', '/satellite', '/speech', '/caption', '/embed', '/media'];
+const PATHS = ['/facility', '/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/contract', '/tx-risk', '/order', '/ledger', '/temperature', '/grammar', '/extract', '/review', '/moderate', '/sentiment', '/classify', '/entities', '/keywords', '/translate', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/ports', '/original', '/hash', '/parcel', '/regression', '/factcheck', '/answer', '/summary', '/usage', '/telegraph', '/profile', '/wash', '/signup', '/stock', '/geo', '/vessel', '/sensor', '/game', '/event', '/headlines', '/news', '/bot', '/credit', '/fare', '/returns', '/carrier', '/delivery', '/shipment', '/satellite', '/speech', '/caption', '/embed', '/media'];
 const CHECKERS = 4, HUNGRY = new Set(['/wash', '/profile', '/regression', '/satellite']);
 
 type Env = {
@@ -78,7 +81,9 @@ export default {
     if (pathname === '/') return json({ service: 'false-green', about: 'Checks what is behind a green light.', routes: PATHS });
     if (!PATHS.includes(pathname)) return json({ error: 'Not found.' }, 404);
     try {
-      return await env.CHECKER.get(env.CHECKER.idFromName(`checker-${await seat(req)}`)).fetch(req);
+      const ask = (name: unknown) => env.CHECKER.get(env.CHECKER.idFromName(`checker-${name}`)).fetch(req), at = await seat(req);
+      // Two large checks in one place can use up its memory. The second try sits elsewhere.
+      return await (HUNGRY.has(pathname) ? ask(at).catch(() => ask(`second-${at}`)) : ask(at));
     } catch (e) {
       console.error(pathname, String(e));
       return json({ error: 'The check stopped before it had an answer. Try again.' }, 502);
@@ -123,57 +128,65 @@ export class Checker {
     }
   }
 
+  /** Asks again without the words around the place, when the map did not know the full text. */
+  private async place(text: string, ask: (location: string) => Promise<Answer>): Promise<Answer> {
+    try { return await ask(text); } catch (e) { const short = withoutTopic(text); if (!(e instanceof UnknownPlace) || short === text) throw e; return ask(short); }
+  }
+
   private async check(pathname: string, q: URLSearchParams): Promise<Answer> {
     const get = (k: string) => (q.get(k) ?? '').trim();
+    // The full question holds the rules and the dates that the one field leaves out.
+    const full = (k: string) => { const v = get(k), w = get('question'); return !w || v.includes(w) ? v : w.toLowerCase().includes(v.toLowerCase()) ? w : `${v}. ${w}`; };
     let a: Answer;
-    if (pathname === '/health') a = await health({ url: get('url'), expect: get('expect') });
-    else if (pathname === '/mail') a = await mail({ domain: get('domain'), message: q.get('message') ?? '', record_type: get('record_type') });
+    if (pathname === '/health') a = await health({ url: siteIn(get('url')), expect: get('expect') });
+    else if (pathname === '/mail') a = await mail({ domain: siteIn(get('domain')), message: q.get('message') ?? '', record_type: get('record_type') });
     else if (pathname === '/payment') {
       const number = get('number'), bin = binOf(number), res = bin ? await this.env.ASSETS.fetch(`https://assets.local/bins/${bin.slice(0, 3)}.txt`) : null;
       a = payment({ number, institution: get('institution') }, bin && res?.ok ? listed(await res.text(), bin) : null); a = { ...a, valid: a.valid_format }; }
     else if (pathname === '/reserves') a = await reserves({ asset: get('asset') });
-    else if (pathname === '/cve') a = await cve({ cve: get('cve'), version: get('version') });
+    else if (pathname === '/cve') a = await cve({ cve: cveIn(get('cve')), version: get('version') });
     else if (pathname === '/triage') a = await triage({ cves: get('cves') });
     else if (pathname === '/price') a = await price({ symbol: get('symbol') }, readFeed(this.open));
     else if (pathname === '/geo') a = await geo({ ip: get('ip') }, (name) => this.text(`geo/${name}`));
-    else if (pathname === '/vessel') { a = await vessel({ vessel: get('vessel') }, this.open); if (a.status !== 'live') a = await given(a, get('vessel'), WANTS.vessel, asker(this.env.AI)); }
+    else if (pathname === '/vessel') { a = await vessel({ vessel: get('vessel') || get('question') }, this.open); if (a.status !== 'live') a = await given(a, full('vessel'), WANTS.vessel, asker(this.env.AI)); }
     else if (pathname === '/sensor') { a = await sensor({ sensor: get('sensor'), metric: get('metric') }); if (/^(?:not_reachable|numbers_fit|problem_found)$/.test(String(a.status))) a = await given(a, `${get('sensor')}. ${get('metric')}`, WANTS.sensor, asker(this.env.AI)); }
     else if (pathname === '/game') a = await game({ game: get('game') }, Date.now(), (n) => this.text(n).catch(() => null));
+    else if (pathname === '/facility') a = await facility({ facility: get('facility'), question: get('question') }, async () => JSON.parse(await this.text('dc/lulea.json')) as Lulea, Date.now());
     else if (pathname === '/event') a = await event({ event: get('event') }, asker(this.env.AI), Date.now(), (n) => this.text(n).catch(() => null));
     else if (pathname === '/headlines') a = await headlines({ topic: get('topic') });
     else if (pathname === '/news') a = await news({ query: get('query') });
     else if (pathname === '/bot') a = await bot({ account: get('account') });
     else if (pathname === '/credit') a = credit({ question: get('question') });
-    else if (pathname === '/fare') { a = fare({ fare: get('fare') }); if (a.status !== 'found') a = await given(a, get('fare'), WANTS.fare, asker(this.env.AI)); }
-    else if (pathname === '/returns') { a = returns({ retailer: get('retailer') }); if (/^(?:not_known|policy|maybe_excluded|holiday_rule_decides)$/.test(String(a.status))) a = await given(a, get('retailer'), WANTS.returns, asker(this.env.AI)); }
+    else if (pathname === '/fare') { a = fare({ fare: get('fare') || get('question') }); if (a.status !== 'found') a = await given(a, full('fare'), WANTS.fare, asker(this.env.AI)); }
+    else if (pathname === '/returns') { a = returns({ retailer: get('retailer') || get('question') }); if (/^(?:not_known|policy|maybe_excluded|holiday_rule_decides)$/.test(String(a.status))) a = await given(a, full('retailer'), WANTS.returns, asker(this.env.AI)); }
     else if (pathname === '/carrier') { a = carrier({ carrier: get('carrier'), area: get('area') }, await this.load<Cities>('cities.json')); if (!/^(?:served|not_served)$/.test(String(a.status))) a = await given(a, `${get('carrier')}. ${get('area')}`, WANTS.carrier, asker(this.env.AI)); }
     else if (pathname === '/delivery') { a = delivery({ carrier: get('carrier'), route: get('route') }, await this.load<Cities>('cities.json')); if (a.status !== 'published') a = await given(a, `${get('carrier')}. ${get('route')}`, WANTS.delivery, asker(this.env.AI)); }
-    else if (pathname === '/shipment') { const own = await shipment({ shipment: get('shipment') }, await this.load<Cities>('cities.json'), Date.now(), this.open); a = await given(own, get('shipment'), WANTS.shipment, asker(this.env.AI)); if (a !== own) a = { ...a, answer: `${a.answer} Our own estimate, from public data: ${own.answer}` }; }
+    else if (pathname === '/shipment') { const own = await shipment({ shipment: get('shipment') || get('question') }, await this.load<Cities>('cities.json'), Date.now(), this.open); a = await given(own, full('shipment'), WANTS.shipment, asker(this.env.AI)); if (a !== own) a = { ...a, answer: `${a.answer} Our own estimate, from public data: ${own.answer}` }; }
     else if (pathname === '/stock') a = await stock({ ticker: get('ticker') }, readFeed(this.open));
     else if (pathname === '/fx') a = await fx({ from_currency: get('from_currency'), to_currency: get('to_currency'), amount: get('amount') }, sources(this.open));
-    else if (pathname === '/macro') a = await macro({ indicator: get('indicator'), country: get('country'), year: get('year') }, loader(this.open, yearly as unknown as Copy));
-    else if (pathname === '/forecast') a = await forecast({ location: get('location'), window_hours: get('window_hours') }, await this.load<Cities>('cities.json'), Date.now(), this.open);
-    else if (pathname === '/storm') a = await storm({ location: get('location'), window_hours: get('window_hours') }, await this.load<Cities>('cities.json'), Date.now(), this.open);
-    else if (pathname === '/recorded') a = await recorded({ location: get('location'), date: get('date') }, await this.load<Cities>('cities.json'), Date.now(), this.open);
-    else if (pathname === '/air') a = await air({ location: get('location') }, await this.load<Cities>('cities.json'), Date.now(), this.open);
+    else if (pathname === '/macro') a = await withoutMonth(get('indicator'), (indicator) => macro({ indicator, country: get('country'), year: get('year') }, loader(this.open, yearly as unknown as Copy)));
+    else if (pathname === '/forecast') a = await forecast({ location: get('location'), window_hours: get('window_hours'), question: get('question') }, await this.load<Cities>('cities.json'), Date.now(), this.open);
+    else if (pathname === '/storm') a = await this.place(get('location'), async (location) => storm({ location, window_hours: get('window_hours') || get('location').replace(/^\s*-?\d+(?:\.\d+)?\s*$/, '') }, await this.load<Cities>('cities.json'), Date.now(), this.open));
+    else if (pathname === '/recorded') a = await this.place(withoutDate(get('location')), async (location) => recorded({ location, date: get('date') || get('question') || get('location'), question: get('question') || get('location') }, await this.load<Cities>('cities.json'), Date.now(), this.open));
+    else if (pathname === '/air') a = await this.place(get('location'), async (location) => air({ location }, await this.load<Cities>('cities.json'), Date.now(), this.open));
     else if (pathname === '/travel') a = await travel({ route_or_flight: get('route_or_flight') }, Date.now(), this.open);
-    else if (pathname === '/registry') a = await registry({ company: get('company'), jurisdiction: get('jurisdiction') });
+    else if (pathname === '/registry') a = await registry({ company: companyIn(get('company')).name, jurisdiction: get('jurisdiction') === get('company') || !get('jurisdiction') ? companyIn(get('company')).where || get('jurisdiction') : get('jurisdiction') });
     else if (pathname === '/vendor') a = await vendor({ vendor: get('vendor'), vat_number: get('vat_number') });
     else if (pathname === '/papers') a = await papers({ query: get('query') });
     else if (pathname === '/packages') a = await packages({ target: get('target') });
     else if (pathname === '/power') a = await power({ node_or_zone: get('node_or_zone'), interval_start: get('interval_start') }, this.open);
     else if (pathname === '/sla') a = fromNumbers({ service: get('service'), period: get('period'), downtime: get('downtime'), maintenance: get('maintenance'), failed_requests: get('failed_requests'), total_requests: get('total_requests'), measured_uptime: get('measured_uptime'), target: get('target') })
-      ?? await sla({ service: get('service'), period: [get('period'), get('target') && `${get('target').replace(/%?\s*$/, '')}%`].filter(Boolean).join(', ') }, this.open);
+      ?? (get('question') ? numbersIn(get('question'), get('target') && `target ${get('target').replace(/%?\s*$/, '')}%`) : null) ?? await upptime({ service: get('service'), period: get('period'), target: get('target'), question: get('question') }, this.open) ?? numbersIn(get('service'), [get('period'), get('target') && `target ${get('target').replace(/%?\s*$/, '')}%`].filter(Boolean).join(', ')) ?? await sla({ service: get('service'), period: [get('period'), get('target') && `${get('target').replace(/%?\s*$/, '')}%`].filter(Boolean).join(', ') }, this.open);
     else if (pathname === '/patch') a = await patch({ patch: get('patch') }, github(this.env.GITHUB_READ_KEY));
-    else if (pathname === '/cert') a = await cert({ host: get('host') }, undefined, this.open);
-    else if (pathname === '/scan') a = await scan({ url: get('url') }, this.open);
+    else if (pathname === '/cert') a = await cert({ host: siteIn(get('host')) }, undefined, this.open);
+    else if (pathname === '/scan') a = await scan({ url: siteIn(get('url')) }, this.open);
     else if (pathname === '/signup') a = await signup({ subject: get('subject') }, async (d) => (await this.lines('disposable.txt')).has(d), (x) => ip(x, this.open));
     else if (pathname === '/speech') a = await speech({ audio: get('question') }, this.env.AI);
     else if (pathname === '/caption') a = await caption({ image: get('question') }, this.env.AI);
     else if (pathname === '/embed') a = await embed({ text: get('question') }, this.env.AI);
-    else if (pathname === '/satellite') a = await satellite({ location: q.get('location') ?? '', question: q.get('question') ?? '' }, await this.load<Cities>('cities.json'), Date.now(), this.open);
+    else if (pathname === '/satellite') a = await satellite({ location: changedPlace(q.get('location') ?? ''), question: q.get('question') ?? '' }, await this.load<Cities>('cities.json'), Date.now(), this.open);
     else if (pathname === '/ip') a = await ip({ ip: get('ip') }, this.open);
-    else if (pathname === '/contract') a = await contract({ contract: get('contract'), chain: get('chain') });
+    else if (pathname === '/contract') a = await contract({ contract: get('contract') || get('question'), chain: get('chain') });
     else if (pathname === '/tx-risk') a = await txrisk({ transaction: get('transaction'), chain: get('chain') }, await this.load<Lists>('lists.json'));
     else if (pathname === '/order') a = await order({ po_number: get('po_number'), vendor: get('vendor'), order: get('order'), invoice: get('invoice'), received: get('received'), limit: get('limit') });
     else if (pathname === '/ledger') a = await ledger({ invoice: get('invoice'), ledger: get('ledger'), tolerance: get('tolerance') });
@@ -209,7 +222,7 @@ export class Checker {
     else if (pathname === '/summary') a = await summarize({ text: q.get('text') ?? '' }, asker(this.env.AI));
     else if (pathname === '/usage') a = await usage({ metrics: q.get('metrics') ?? '' }, asker(this.env.AI));
     else if (pathname === '/telegraph') a = await telegraph({ question: q.get('question') ?? '' }, asker(this.env.AI));
-    else if (pathname === '/profile') a = await profile({ company: q.get('company') ?? '' });
+    else if (pathname === '/profile') a = await profile({ company: companyIn(q.get('company') ?? '').name });
     else if (pathname === '/wash') a = await wash({ subject: q.get('subject') ?? '' });
     else if (pathname === '/media') a = await media({ media_url: q.get('media_url') ?? '' });
     else if (pathname === '/review') a = await review({ code: q.get('code') ?? '' }, asker(this.env.AI), github(this.env.GITHUB_READ_KEY));

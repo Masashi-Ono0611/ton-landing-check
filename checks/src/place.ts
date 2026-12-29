@@ -185,7 +185,8 @@ type Spot = { category: string; type: string; importance: number; lat: string; l
 export async function locate(text: string, cities: Cities, open: Open = new Map()): Promise<Place> {
   try { return resolve(text, cities); } catch (e) {
     if (!(e instanceof UnknownPlace)) throw e;
-    const q = clean(e.asked, 120);
+    // Five digits alone are a postal code of the United States.
+    const q = /^\d{5}(?:-\d{4})?$/.test(e.asked.trim()) ? `${e.asked.trim().slice(0, 5)}, USA` : clean(e.asked, 120);
     const found = await cached(open, `osm ${q}`, 86_400, async () => (await grabJson<Spot[]>(`https://nominatim.openstreetmap.org/search?${new URLSearchParams({ q, format: 'jsonv2', limit: '3', addressdetails: '1', 'accept-language': 'en' })}`, {}, 12, 2, 1200, true)) ?? []);
     // A church or a shop can have the name of a region. Only a place on the map counts.
     // The map also returns names that only look alike: "Gaza City" gave a village in Tibet. Another name of a place counts only when the place is well known.

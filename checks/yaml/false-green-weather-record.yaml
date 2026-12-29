@@ -3,7 +3,7 @@ kind: miner
 slug: false-green-weather-record
 protocol: generic
 name: "False Green: Weather Record"
-description: "What the weather really was on a past day, measured at the nearest airport. It names the station and the distance. A number that comes from a model of NASA is always marked as an estimate."
+description: "What the weather really was on a past day, measured at the nearest airport. It names the station and the distance. A number that comes from a model of NASA is always marked as an estimate. When the question holds a forecast, it says first if the forecast came true, and by how much it missed."
 # The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
 base_url: https://false-green.ton-direct-miners.workers.dev
 
@@ -29,6 +29,11 @@ endpoints:
             type: string
             intents: ["*"]
             description: "The past date, as YYYY-MM-DD."
+        optional:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 semantics:
   supported_intents:
@@ -47,12 +52,16 @@ input_schema:
     date:
       type: string
       description: "The past date, as YYYY-MM-DD."
+    question:
+      type: string
+      description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 output_schema:
   type: object
   required: [status, answer]
   properties:
     status: { type: string }
+    forecast_verdict: { type: [string, "null"] }
     location: { type: string }
     date: { type: string }
     temp_max_c: { type: [number, "null"] }
@@ -72,6 +81,7 @@ intent_mapping:
     input:
       location: { from: location }
       date: { from: date }
+      question: { from: question }
     output:
       location: { path: location }
       date: { path: date }
