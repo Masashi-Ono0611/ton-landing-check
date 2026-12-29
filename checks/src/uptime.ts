@@ -41,27 +41,37 @@ export function lengthOf(text: string): { minutes: number; label: string; assume
   if (/\b(day|daily|today|yesterday)\b/.test(t)) return of(1, 'one day');
   return of(30, 'a month of 30 days', true);
 }
-const amount = (text: string, name: string): number | null => { const t = text.replace(/[,_\s%]/g, ''); if (!t) return null; if (!/^\d+(\.\d+)?$/.test(t)) throw new InputError(`"${name}" must be a number.`); return Number(t); };
+const MANY: Record<string, number> = { hundred: 1e2, thousand: 1e3, k: 1e3, million: 1e6, m: 1e6, mn: 1e6, billion: 1e9, bn: 1e9 };
+const amount = (text: string, name: string): number | null => {
+  const t = text.replace(/(\d)[,_\s](?=\d{3}(?!\d))/g, '$1').trim();
+  if (!t) return null;
+  const m = /^(\d+(?:\.\d+)?)\s*(?:%|percent)?(?:\s*(hundred|thousand|million|billion|k|mn|m|bn)\b)?\s*(?:(?:failed|total|successful|http|api)\s+)*(?:requests?|checks?|calls?|probes?|deliver(?:y|ies)|shipments?|orders?|tickets?|transactions?|errors?|failures?|excursions?|breaches|events?|uptime|availability)?\.?$/i.exec(t);
+  if (!m) throw new InputError(`"${name}" must be a number.`);
+  return Number((Number(m[1]) * (m[2] ? MANY[m[2].toLowerCase()]! : 1)).toPrecision(15));
+};
 /** Never rounds a miss up to the target: 99.9496 is not 99.95. */
 const show = (n: number, target: number | null) => { for (let d = 3; d <= 9; d++) { const r = round(n, d); if ((n === 100 || r < 100) && (target === null || Math.abs(n - target) < 1e-12 || (n < target) === (r < target) && r !== target)) return r; } return n; };
-const time = (m: number) => (m >= 120 ? `${round(m / 60, 2)} hours` : `${round(m, 2)} minutes`);
+const time = (m: number) => `${round(m, 2).toLocaleString('en-US')} minutes${m >= 120 ? ` (${round(m / 60, 2)} hours)` : ''}`;
 
+const kept100 = (x: number, target: number) => x >= target - 1e-9;
 /** `null` when the question brings no numbers of its own. */
 export function fromNumbers(q: Numbers, now = Date.now()): Answer | null {
-  const down = minutes(q.downtime, 'downtime'), planned = minutes(q.maintenance, 'maintenance') ?? 0, failed = amount(q.failed_requests, 'failed_requests'), total = amount(q.total_requests, 'total_requests'), told = amount(q.measured_uptime, 'measured_uptime'), target = amount(q.target || (/(\d+(?:\.\d+)?)\s*%/.exec(q.period)?.[1] ?? ''), 'target');
+  const down = minutes(q.downtime, 'downtime'), planned = minutes(q.maintenance, 'maintenance') ?? 0, failed = amount(q.failed_requests, 'failed_requests'), total = failed === null ? null : amount(q.total_requests, 'total_requests'), told = amount(q.measured_uptime, 'measured_uptime'), none = /^(?:zero|no|0)\s+(?:[a-z]+\s+)?(?:excursions?|failures?|errors?|downtime|outages?|breaches|violations?|incidents?|misses|missed)\b/i.test(q.target.trim()), without = /^(?:none|n\/a|unknown|not (?:given|stated|specified)|no (?:sla|target|promise)\b.*)$/i.test(q.target.trim()), target = none ? 100 : without ? null : amount(q.target || (/(\d+(?:\.\d+)?)\s*%/.exec(q.period)?.[1] ?? ''), 'target');
   if (target !== null && !(target > 0 && target <= 100)) throw new InputError('"target" must be a percentage up to 100.');
   if (down === null && failed === null && told === null) return null;
   const service = clean(q.service, 80) || 'the service', w = lengthOf(q.period.replace(/\d+(?:\.\d+)?\s*%/g, ' '));
-  let exact: number, how: string, other: number | null = null, allowed = '';
+  let exact: number, how: string, counts = down, other: number | null = null, third: number | null = null, allowed = '';
   if (failed !== null) {
     if (!total || failed > total) throw new InputError('Give "total_requests" too. It must be larger than "failed_requests".');
     exact = (100 * (total - failed)) / total; how = `${failed.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} requests failed`;
     if (target !== null) allowed = `${target}% allows ${Math.floor(Number((total * (100 - target) / 100).toPrecision(12))).toLocaleString('en-US')} failed requests`;
   } else if (down !== null) {
-    if (down + planned > w.minutes) throw new InputError('The outage is longer than the period.');
-    exact = 100 - (100 * down) / w.minutes; how = `${time(down)} of outage in ${w.label} (${round(w.minutes, 2).toLocaleString('en-US')} minutes)`;
-    // Some contracts also take the maintenance out of the period.
-    if (planned) other = 100 - (100 * down) / (w.minutes - planned);
+    if (down > w.minutes) throw new InputError('The outage is longer than the period.');
+    // Our input says that this maintenance is a part of the outage time. Longer than the outage it cannot be, so then it stood apart.
+    const inside = planned > 0 && planned <= down; counts = inside ? down - planned : down;
+    exact = 100 - (100 * counts) / w.minutes; if (inside && w.minutes > planned) third = 100 - (100 * counts) / (w.minutes - planned); how = `${time(counts)} of outage count in ${w.label} (${round(w.minutes, 2).toLocaleString('en-US')} minutes)`;
+    if (planned) other = inside ? 100 - (100 * down) / w.minutes : 100 - (100 * down) / Math.max(w.minutes - planned, down);
+    if (inside) how = `${time(down)} of outage minus ${time(planned)} of planned maintenance leaves ${how}`;
     if (target !== null) allowed = `${target}% allows ${time((w.minutes * (100 - target)) / 100)}`;
   } else {
     if (told! > 100) throw new InputError('"measured_uptime" must be a percentage up to 100.');
@@ -70,15 +80,18 @@ export function fromNumbers(q: Numbers, now = Date.now()): Answer | null {
   }
   // Counted in what may fail, so one failure among billions still breaks a target of 100%. The last digits of a decimal are noise.
   const bad = (x: number) => Number((100 - x).toPrecision(12)), lost = failed !== null ? Number(((100 * failed) / total!).toPrecision(12)) : null, spare = target === null ? 0 : Number((100 - target).toPrecision(12));
-  const kept = (x: number) => (lost ?? bad(x)) <= spare * (1 + 1e-9), split = target !== null && other !== null && kept(exact) !== kept(other), met = target === null || split ? null : kept(exact), pct = show(exact, target);
+  const kept = (x: number) => (lost ?? bad(x)) <= spare * (1 + 1e-9), inside = planned > 0 && down !== null && planned <= down, turn = target !== null && other !== null && failed === null && kept(exact) !== kept(other), window = target !== null && third !== null && kept(exact) !== kept(third), split = (turn && !inside) || window, met = target === null || split ? null : kept(exact), pct = show(exact, target);
   const rounded = target !== null && met === false && [1, 2, 3].some((d) => round(exact, d) >= target);
   return {
-    service, period: w.label, status: target === null ? 'computed_without_target' : split ? 'depends' : met ? 'met' : 'missed', uptime_pct: pct, sla_target_pct: target, compliant: met, period_minutes: round(w.minutes, 2), downtime_minutes: down === null ? null : round(down, 2), basis: 'your numbers', sla_source: target === null ? null : 'the question',
+    service, period: w.label, status: target === null ? 'computed_without_target' : split ? 'depends' : met ? 'met' : 'missed', uptime_pct: pct, sla_target_pct: target, compliant: met, period_minutes: round(w.minutes, 2), downtime_minutes: counts === null ? null : round(counts, 2), basis: 'your numbers', sla_source: target === null ? null : 'the question',
     source: 'arithmetic on the numbers in the question', as_of: new Date(now).toISOString(),
     answer: [
-      target === null ? `The uptime of ${service} is ${pct}%.` : split ? `It depends on the contract: ${service} is at ${pct}% of the whole period, and at ${show(other!, target)}% when the maintenance is also taken out of the period. The target is ${target}%.` : met ? `Yes, ${service} kept its target of ${target}%: the uptime is ${pct}%.` : `No, ${service} missed its target of ${target}%: the uptime is ${pct}%.`,
+      target === null ? `The uptime of ${service} is ${pct}%.` : split ? `It depends on the contract: ${service} is at ${pct}% of the whole period, and at ${show(window ? third! : other!, target)}% when the maintenance is also taken out of the period. The target is ${target}%.` : met ? `Yes, ${service} kept its target of ${target}%: the uptime is ${pct}%.` : `No, ${service} missed its target of ${target}%: the uptime is ${pct}%.`,
       `${how[0]!.toUpperCase()}${how.slice(1)}.`, allowed ? `${allowed}.` : '', rounded ? 'Be careful with a report that rounds this number: it then looks as if the target was kept.' : '',
-      planned ? `The maintenance of ${time(planned)} is not counted as an outage.` : '', w.assumed && failed === null ? `We took ${w.label}, because the period was not clear.` : '',
+      turn && inside && !window ? `This depends on the maintenance: if the contract counts it, or if your outage time did not include it, the uptime is ${show(other!, target)}% and the answer turns around.` : planned && !inside && failed === null ? `The maintenance of ${time(planned)} is not counted as an outage.` : '',
+      target !== null && met === false && failed === null && counts !== null ? `That is ${time(counts - (w.minutes * (100 - target)) / 100)} too much.` : '',
+      told !== null && down !== null && failed === null && ((target !== null && kept100(told, target) !== met) || (Math.abs(told - exact) >= 0.005 && (other === null || Math.abs(told - other) >= 0.005))) ? `Your numbers do not fit together: you also gave an uptime of ${told}%, which would be ${time((w.minutes * (100 - told)) / 100)} of outage${target !== null && kept100(told, target) !== met ? ', and that would turn the answer around' : ''}. We used the outage time.` : '',
+      failed !== null && down !== null ? `You also gave ${time(down)} of outage. We counted the requests, not the time.` : '', w.assumed && failed === null ? `We took ${w.label}, because the period was not clear.` : '',
       'We only did the arithmetic. We did not check the numbers.',
     ].filter(Boolean).join(' '),
   };

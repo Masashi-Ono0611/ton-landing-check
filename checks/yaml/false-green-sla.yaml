@@ -33,19 +33,19 @@ endpoints:
           - name: downtime
             type: string
             intents: ["*"]
-            description: "All outage time that counts, when the question states it. Minutes or a list, for example 43 minutes, or 12 min, 7 min, 1 h 5 min. Leave out planned maintenance."
+            description: "All outage time that counts, when the question states it. Minutes or a list, for example 43 minutes, or 12 min, 7 min, 1 h 5 min. Give the full time as stated, with planned maintenance if it is a part of it."
           - name: maintenance
             type: string
             intents: ["*"]
-            description: "Planned maintenance that the contract does not count, when the question states it, for example 60 minutes."
+            description: "Planned maintenance that is a part of the outage time above and that the contract does not count, for example 60 minutes. Leave it empty if the outage time is already without it."
           - name: failed_requests
             type: string
             intents: ["*"]
-            description: "Number of failed requests or checks, when the question states it."
+            description: "Number of failed requests, checks or deliveries, when the question counts them instead of time."
           - name: total_requests
             type: string
             intents: ["*"]
-            description: "Number of all requests or checks, when the question states it."
+            description: "Number of all requests, checks or deliveries. Never the length of the period."
           - name: measured_uptime
             type: string
             intents: ["*"]
@@ -53,7 +53,7 @@ endpoints:
           - name: target
             type: string
             intents: ["*"]
-            description: "The promised uptime in percent, when the question states it, for example 99.95."
+            description: "The promised uptime or success rate in percent, for example 99.95. For a promise of no failure at all, 100."
 
 semantics:
   supported_intents:
@@ -74,22 +74,22 @@ input_schema:
       description: "Period to measure, for example last 30 days or November 2026."
     downtime:
       type: string
-      description: "All outage time that counts, when the question states it. Minutes or a list, for example 43 minutes, or 12 min, 7 min, 1 h 5 min. Leave out planned maintenance."
+      description: "All outage time that counts, when the question states it. Minutes or a list, for example 43 minutes, or 12 min, 7 min, 1 h 5 min. Give the full time as stated, with planned maintenance if it is a part of it."
     maintenance:
       type: string
-      description: "Planned maintenance that the contract does not count, when the question states it, for example 60 minutes."
+      description: "Planned maintenance that is a part of the outage time above and that the contract does not count, for example 60 minutes. Leave it empty if the outage time is already without it."
     failed_requests:
       type: string
-      description: "Number of failed requests or checks, when the question states it."
+      description: "Number of failed requests, checks or deliveries, when the question counts them instead of time."
     total_requests:
       type: string
-      description: "Number of all requests or checks, when the question states it."
+      description: "Number of all requests, checks or deliveries. Never the length of the period."
     measured_uptime:
       type: string
       description: "The uptime in percent, when the question states it, for example 99.93."
     target:
       type: string
-      description: "The promised uptime in percent, when the question states it, for example 99.95."
+      description: "The promised uptime or success rate in percent, for example 99.95. For a promise of no failure at all, 100."
 
 output_schema:
   type: object

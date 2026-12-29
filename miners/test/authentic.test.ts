@@ -1,6 +1,6 @@
 import { beginCell, TupleReader, type Address, type TupleItem } from '@ton/core';
-import { describe, expect, it } from 'vitest';
-import { authentic, classify, codeIn, giftPage, gs1, gtinCheck, inspect, isbn10Check, luhn, officialItem, parseGift, unproven, vinCheck } from '../src/authentic';
+import { describe, expect, it, vi } from 'vitest';
+import { authentic, classify, codeIn, giftPage, gs1, gtinCheck, inspect, isbn10Check, luhn, ndcForms, officialItem, parseGift, unproven, vinCheck } from '../src/authentic';
 import { GIFTS } from '../src/gifts';
 import { MethodError, parseTonAddress, type Ton } from '../src/ton';
 
@@ -32,6 +32,17 @@ describe('product numbers', () => {
   it('gives no verdict for a name without a code, and says what is missing', async () => {
     for (const name of ['Rolex Submariner', 'Nike Air Max 90 shoes', 'a leather bag from a market stall with a certificate', 'Amoxicillin 250 mg capsules']) { expect(codeIn(name)).toBe(''); expect(unproven(name)).toMatchObject({ verdict: 'undetermined', authentic: null, answer: expect.stringMatching(/^Inconclusive: /) }); }
     expect(unproven('Amoxicillin 250 mg capsules').answer).toContain('pharmacist');
+  });
+  it('reads a US drug number from the FDA list', async () => {
+    expect(ndcForms('00002-8215-01')).toEqual(['0002-8215-01', '00002-8215-1']); expect(ndcForms('50580-0449-05')).toEqual(['50580-449-05', '50580-0449-5']); expect(ndcForms('0002-8215-01')).toEqual(['0002-8215-01']);
+    expect(ndcForms('01234-5678')).toEqual(['01234-5678']); expect(classify('NDC 85691020350')).toEqual({ kind: 'ndc', code: '85691-0203-50' }); expect(classify('NDC 85691-203')).toEqual({ kind: 'ndc', code: '85691-203' }); expect(classify('85691-203-50')?.kind).toBe('ndc'); expect(classify('serial 85691-203-50')?.kind).toBe('serial'); expect(classify('2026-12-29')?.kind).not.toBe('ndc'); expect(codeIn('drug package 85691-203-50')).toBe('85691-203-50');
+    let reply = () => Response.json({ results: [{ brand_name: 'Facial Sunscreen', generic_name: 'Zinc Oxide', labeler_name: 'LEDUC', dosage_form: 'LOTION', packaging: [{ package_ndc: '85691-203-50', description: '50 g in 1 TUBE' }] }] });
+    vi.stubGlobal('fetch', async () => reply());
+    const a = await authentic({ code: '85691-203-50', brand: '' });
+    expect(a).toMatchObject({ verdict: 'valid_number', authentic: null }); expect(a.answer).toContain('LEDUC');
+    reply = () => new Response('', { status: 404 }); expect(await authentic({ code: '85691-203-51', brand: '' })).toMatchObject({ verdict: 'undetermined', authentic: null });
+    reply = () => new Response('', { status: 429 }); await expect(authentic({ code: '85691-203-52', brand: '' })).rejects.toThrow(/openFDA/);
+    vi.unstubAllGlobals();
   });
   it('sorts codes into kinds', () => {
     const kind = (t: string) => classify(t)?.kind;

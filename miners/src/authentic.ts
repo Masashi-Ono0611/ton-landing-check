@@ -108,6 +108,27 @@ function imei(code: string): Finding {
     text: ok ? `IMEI ${code} is well formed: its check digit is correct. The device model registry (GSMA) is not public, so the model is not confirmed here. Dial *#06# on the phone and compare, then check the number with the maker. Fake phones often reuse a real IMEI.` : `IMEI ${code} is not valid: its check digit is wrong, so no maker can have issued it.` };
 }
 
+/** The spellings that one US drug number can have in the FDA list. Pharmacies write 11 digits (5-4-2) and add one zero, the list has 10. */
+export function ndcForms(code: string): string[] {
+  const [a, b, c] = code.split('-');
+  if (a.length !== 5 || b.length !== 4 || c?.length !== 2) return [code];
+  return [...(a[0] === '0' ? [`${a.slice(1)}-${b}-${c}`] : []), ...(b[0] === '0' ? [`${a}-${b.slice(1)}-${c}`] : []), ...(c[0] === '0' ? [`${a}-${b}-${c.slice(1)}`] : [])];
+}
+
+/** The number on a US medicine pack. The FDA publishes the whole list. */
+async function ndc(code: string): Promise<Finding> {
+  const base = { kind: 'US drug number (NDC)', code, source: 'FDA National Drug Code Directory, through openFDA' }, forms = ndcForms(code), field = code.split('-').length === 3 ? 'packaging.package_ndc' : 'product_ndc';
+  const q = forms.length ? await lookup(readJson(`https://api.fda.gov/drug/ndc.json?search=${forms.map((f) => `${field}:%22${f}%22`).join('+')}&limit=5`, 600_000, (b) => (b.results as any[]).map((x) => ({
+    name: String(x.brand_name || x.generic_name || ''), generic: String(x.generic_name || ''), by: String(x.labeler_name || ''), form: String(x.dosage_form || '').toLowerCase(), packs: (x.packaging ?? []).filter((k: any) => forms.includes(k.package_ndc)).map((k: any) => String(k.description ?? '')) as string[], ends: String(x.listing_expiration_date || '') })))) : { found: null, down: false };
+  if (q.down) throw new UpstreamError('openFDA could not be read');
+  const many = q.found ?? [], x = many[0];
+  if (!x) return { ...base, verdict: 'undetermined', text: `US drug number ${code} is not in the current drug list of the FDA. That is a warning, but not proof of a fake: the list leaves out products that are no longer sold, and some that were never listed. Do not use the medicine before a pharmacist or the maker has confirmed it.` };
+  if (many.length > 1 || x.packs.length > 1) return { ...base, verdict: 'undetermined', text: `US drug number ${code} fits more than one entry in the drug list of the FDA: ${many.slice(0, 3).map((m) => `${m.name} (${m.by})`).join('; ')}. Send it with its hyphens as printed on the pack.` };
+  const old = /^\d{8}$/.test(x.ends) && x.ends < new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  return { ...base, verdict: 'valid_number', product: x.name, brand: x.by,
+    text: `US drug number ${code} is a real listing: the FDA list has it as ${x.name}${x.generic && x.generic.toLowerCase() !== x.name.toLowerCase() ? ` (${x.generic})` : ''}${x.form ? `, ${x.form}` : ''}, by ${x.by}${x.packs[0] ? `, packed as ${x.packs[0]}` : ''}.${old ? ' The listing has run out.' : ''} If your pack shows another product, the number does not belong to it. The company in the list can be the seller and not the factory. A listing is not an approval by the FDA, and a copy can carry the same number, so this does not prove that this pack is genuine. Compare the lot number and the seal, and ask a pharmacist or the maker.` };
+}
+
 /** Pages where a maker lets anyone look up a serial number. */
 const OFFICIAL: [RegExp, string, string][] = [
   [/apple|iphone|ipad|macbook|airpods/i, 'Apple', 'checkcoverage.apple.com'],
@@ -119,7 +140,7 @@ const OFFICIAL: [RegExp, string, string][] = [
 function serial(code: string, brand: string): Finding {
   const maker = OFFICIAL.find(([re]) => re.test(brand));
   return { kind: 'serial number', code, source: 'none', verdict: 'undetermined',
-    text: `Serial number ${code}${brand ? ` (${brand})` : ''} cannot be confirmed as genuine from public data. ${maker ? `${maker[1]} answers this itself: enter the serial at ${maker[2]}, and compare the model and purchase date it shows with the item.` : `Serial numbers are kept in the private registry of ${brand || 'the maker'}, and no open registry holds them. Ask ${brand || 'the maker'} or an authorized dealer, and send a photo of the label.`} A page that shows the right model still does not exclude a copy with a stolen serial.` };
+    text: `Serial number ${code}${brand ? ` (${brand})` : ''} cannot be confirmed as genuine from public data. ${maker ? `${maker[1]} answers this itself: enter the serial at ${maker[2]}, and compare the model and purchase date it shows with the item.` : `Serial numbers are kept in the private registry of the maker, and no open registry holds them. Ask the maker or an authorized dealer, and send a photo of the label.`} A page that shows the right model still does not exclude a copy with a stolen serial.` };
 }
 
 // ---------------------------------------------------------------- Telegram collectibles on TON
@@ -277,12 +298,16 @@ async function name(input: string): Promise<Finding> {
 
 // ---------------------------------------------------------------- which kind of code is it
 
-export type Code = { kind: 'gtin' | 'isbn' | 'vin' | 'imei' | 'serial' | 'gift' | 'name' | 'contract'; code: string };
+export type Code = { kind: 'gtin' | 'ndc' | 'isbn' | 'vin' | 'imei' | 'serial' | 'gift' | 'name' | 'contract'; code: string };
 
 /** Sort one written code into its kind. A label such as "GTIN" or "IMEI" decides when the digits fit more than one. */
 export function classify(input: string): Code | null {
   const t = input.trim().replace(/^["'“”]+|["'“”.?]+$/g, '');
   if (!t) return null;
+  const drug = /^(?:.*\bNDC\b[\s:#]*(?:(?:no|number|code)\b\.?[\s:#]*)?)?(\d{4,5}-\d{3,4}(-\d{1,2})?)$/i.exec(t);
+  if (drug && (drug[2] || /\bNDC\b/i.test(t))) return { kind: 'ndc', code: drug[1] };
+  const plain = /\bNDC\b\D*(\d{5})(\d{4})(\d{2})$/i.exec(t);
+  if (plain) return { kind: 'ndc', code: plain.slice(1).join('-') };
   const label = /\b(gtin|upc|ean|barcode|isbn|imei|vin|serial|s\/n|sn)\b/i.exec(t)?.[1].toLowerCase();
   const bare = t.replace(/\b(gtin|upc|ean|isbn)(-?(8|10|12|13|14|a))?(?=[\s:#])/gi, '').replace(/\b(barcode|imei|vin|serial|s\/n|sn|number|no|code|is|the|a)\b\.?/gi, ' ').replace(/^[\s:#]+|[\s:#]+$/g, '').trim();
   if (findTonAddress(t)) return { kind: 'contract', code: findTonAddress(t)! };
@@ -306,6 +331,8 @@ export function codeIn(product: string): string {
   if (whole && whole.kind !== 'serial') return t;
   const said = /\b(?:serial(?: number| no\.?)?|s\/n|sn)\s*[:#]?\s*(?:is\s+)?([A-Z0-9][A-Z0-9-]{3,29})\b/i.exec(t)?.[1];
   if (said && (/\d/.test(said) || /^[A-Z-]{5,}$/.test(said))) return `serial ${said}`;
+  const drug = [...new Set(t.match(/(?<![\w-])\d{4,5}-\d{3,4}-\d{1,2}(?![\w-])/g) ?? [])];
+  if (drug.length) return drug.join(', ');
   const found = [...new Set([...(t.match(/\b\d(?:[ -]?\d){7,14}\b|\b\d(?:-?\d){8}-?X\b/g) ?? []), ...(t.match(/\b[A-HJ-NPR-Z0-9]{17}\b/g) ?? []), ...(t.match(/(?:https?:\/\/)?t\.me\/\S+|(?:^|\s)@\w{4,32}|\+888[\d ]{4,15}/g) ?? [])]
     .map((x) => x.trim()).filter((x) => { const k = classify(x)?.kind; return k && k !== 'serial'; }))];
   if (found.length) return found.join(', ');
@@ -334,6 +361,7 @@ export async function authentic(q: { code: string; brand: string }): Promise<Ans
   if (!codes.length) throw new InputError(`"${q.code.trim().slice(0, 80)}" is not a product number, serial number, Telegram gift or TON address.`);
   const found = await Promise.allSettled(codes.map((c): Promise<Finding> | Finding => {
     if (c.kind === 'gtin') return gtin(c.code);
+    if (c.kind === 'ndc') return ndc(c.code);
     if (c.kind === 'isbn') return isbn(c.code);
     if (c.kind === 'vin') return vin(c.code);
     if (c.kind === 'imei') return imei(c.code);

@@ -9,8 +9,8 @@ const ROUND = [{ type: 'function', name: 'latestRoundData', stateMutability: 'vi
 const DAY_BLOCKS = 144, EPOCH = 2016, HALVING = 210_000;
 
 type Call = { method: string; params: unknown[] };
-async function btc(calls: Call[]): Promise<any[]> {
-  const res = await fetch(NODE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(calls.map((c, id) => ({ jsonrpc: '1.0', id, ...c }))), signal: AbortSignal.timeout(4500) });
+async function btc(calls: Call[], wait = 4500): Promise<any[]> {
+  const res = await fetch(NODE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(calls.map((c, id) => ({ jsonrpc: '1.0', id, ...c }))), signal: AbortSignal.timeout(wait) });
   if (!res.ok) throw new UpstreamError(`Bitcoin node: HTTP ${res.status}`);
   const got = (await res.json()) as { id: number; result: any }[];
   const by = new Map(Array.isArray(got) ? got.map((g) => [g.id, g.result]) : []);
@@ -42,8 +42,8 @@ const NODE_SOURCE: Source = {
     return sound({ height, time: own.time, difficulty: Number(head.difficulty), fees: own.totalfee });
   },
 };
-const space = async (path: string): Promise<any> => {
-  const res = await fetch(`https://mempool.space/api/${path}`, { signal: AbortSignal.timeout(4500) });
+const space = async (path: string, wait = 4500): Promise<any> => {
+  const res = await fetch(`https://mempool.space/api/${path}`, { signal: AbortSignal.timeout(wait) });
   if (!res.ok) { await res.body?.cancel(); throw new UpstreamError(`mempool.space: HTTP ${res.status}`); }
   return path.startsWith('block-height/') ? res.text() : res.json();
 };
@@ -74,11 +74,11 @@ async function read<T>(ask: (s: Source) => Promise<T>): Promise<T & { name: stri
 /** The fees of the last 144 blocks. One request for the whole list, because 144 requests make the free node refuse. */
 async function averageFees(height: number): Promise<{ fees: number; blocks: number }> {
   try {
-    const list = ((await space('v1/mining/blocks/fees/24h')) as { avgHeight: number; avgFees: number }[]).filter((b) => b.avgHeight > height - DAY_BLOCKS && b.avgHeight <= height);
+    const list = ((await space('v1/mining/blocks/fees/24h', 2500)) as { avgHeight: number; avgFees: number }[]).filter((b) => b.avgHeight > height - DAY_BLOCKS && b.avgHeight <= height);
     // Each entry must stand for one block. It may lag behind the tip by a few.
     if (new Set(list.map((b) => b.avgHeight)).size === list.length && list.length >= DAY_BLOCKS - 6 && list.every((b) => whole(b.avgHeight) && whole(b.avgFees))) return { fees: list.reduce((s, b) => s + b.avgFees, 0) / list.length, blocks: list.length };
   } catch { /* ask the node */ }
-  const blocks = await btc(Array.from({ length: DAY_BLOCKS }, (_, i) => ({ method: 'getblockstats', params: [height - i, ['totalfee']] })));
+  const blocks = await btc(Array.from({ length: DAY_BLOCKS }, (_, i) => ({ method: 'getblockstats', params: [height - i, ['totalfee']] })), 13_000); // The node needs 5 to 7 seconds for 144 blocks.
   if (!blocks.every((b) => whole(b.totalfee))) throw new UpstreamError('Bitcoin node: broken fees');
   return { fees: blocks.reduce((s, b) => s + b.totalfee, 0) / DAY_BLOCKS, blocks: DAY_BLOCKS };
 }

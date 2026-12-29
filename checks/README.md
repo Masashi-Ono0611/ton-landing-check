@@ -155,6 +155,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/rates?rate=3-month%20ter
 ```bash
 npm install
 npm run lists      # reads the lists again and writes yaml/lists.json
+node scripts/bins.ts   # card number ranges, needed once in a new copy
 npm test
 npx wrangler dev --port 8792
 ```

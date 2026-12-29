@@ -27,6 +27,20 @@ describe('an SLA from the numbers in the question', () => {
   });
   it('says when maintenance decides, and refuses numbers that cannot be', () => {
     expect(ask({ downtime: '43.1', maintenance: '10 hours', target: '99.9' })).toMatchObject({ status: 'depends', compliant: null });
+    const inside = ask({ period: '31 days', downtime: '457 minutes', maintenance: '120 minutes', target: '99.0%' })!;
+    expect(inside).toMatchObject({ compliant: true, downtime_minutes: 337, uptime_pct: 99.245 }); expect(inside.answer).toContain('turns around');
+    expect(ask({ period: '28 days', downtime: '679 minutes', maintenance: '120 minutes', target: '99' })!.answer).not.toContain('turns around');
+    expect(ask({ failed_requests: '1', total_requests: '120 shipments', downtime: '40 min', target: 'zero excursions >8°C' })).toMatchObject({ compliant: false, sla_target_pct: 100 });
+    expect(ask({ downtime: '62 min', total_requests: '43,200 min', target: '99.90%' })).toMatchObject({ compliant: false, uptime_pct: 99.856 });
+    expect(ask({ downtime: '100 minutes', measured_uptime: '99.83', target: '99.8' })!.answer).toMatch(/do not fit together.*turn the answer around/);
+    expect(ask({ downtime: '43.2', measured_uptime: '99.9', target: '99.8' })!.answer).not.toContain('fit');
+    expect(ask({ period: '1 hour', downtime: '12 min', maintenance: '10 min', target: '96.5' })).toMatchObject({ status: 'depends', compliant: null });
+    expect(ask({ failed_requests: '1 thousand requests', total_requests: '10\u202f000', target: '99' })).toMatchObject({ compliant: false, uptime_pct: 90 });
+    expect(ask({ failed_requests: '600', total_requests: '1.2 million requests', target: '99.95' })).toMatchObject({ compliant: true });
+    expect(ask({ measured_uptime: '99.9', target: 'no SLA specified' })).toMatchObject({ status: 'computed_without_target', compliant: null });
+    expect(ask({ period: '1 day', downtime: '86.401 seconds', measured_uptime: '99.901', target: '99.9' })!.answer).toContain('do not fit');
+    expect(() => ask({ failed_requests: '3 dozen', total_requests: '100' })).toThrow(/number/);
+    expect(() => ask({ measured_uptime: 'about 99', target: '99' })).toThrow(/number/);
     expect(ask({ downtime: '10', maintenance: '10 hours', target: '99.9' })).toMatchObject({ compliant: true });
     expect(() => ask({ downtime: '40 days' })).toThrow(/longer/); expect(() => ask({ failed_requests: '5' })).toThrow(/total/); expect(() => ask({ downtime: '5', target: '120' })).toThrow(/percentage/);
     expect(ask({ target: '99.9' })).toBeNull();
