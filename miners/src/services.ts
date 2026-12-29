@@ -122,6 +122,27 @@ export function nextBaseFee(base: bigint, used: bigint, limit: bigint): bigint {
   return base - (base * (target - used)) / target / 8n;
 }
 
+/** Chainlink price feeds in US dollars, all with 8 decimals. `beat` is the time in seconds after which a feed must be written again. */
+const COIN_USD: Record<string, { chain: string; feed: `0x${string}`; beat: number }> = {
+  ETH: { chain: 'bsc', feed: '0x9ef1B8c0E4F7dc8bF5719Ea496883DC6401d5b2e', beat: 60 },
+  BNB: { chain: 'bsc', feed: '0x0567F2323251f0Aab15c8dFb1967E4e8A7D42aeE', beat: 27 },
+  POL: { chain: 'bsc', feed: '0x081195B56674bb87b2B92F6D58F7c5f449aCE19d', beat: 600 },
+  AVAX: { chain: 'arbitrum', feed: '0x8bf61728eeDCE2F32c456454d87B5d6eD6150208', beat: 86400 },
+};
+const LAST_ROUND = [{ type: 'function', name: 'latestRoundData', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint80' }, { type: 'int256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint80' }] }] as const;
+/** The price of a coin, or null when the feed is late or silent. A gas price without dollars is still a good answer. */
+export function usablePrice(round: readonly [bigint, bigint, bigint, bigint, bigint], beat: number, now: number): number | null {
+  const age = now / 1000 - Number(round[3]);
+  return round[1] > 0n && age > -60 && age < beat + 300 ? Number(round[1]) / 1e8 : null;
+}
+async function coinUsd(symbol: string): Promise<number | null> {
+  const f = COIN_USD[symbol];
+  if (!f) return null;
+  return evm(f.chain).readContract({ address: f.feed, abi: LAST_ROUND, functionName: 'latestRoundData' }).then((r) => usablePrice(r, f.beat, Date.now()), () => null);
+}
+/** Small amounts in full digits, not as 1.2e-7. */
+export const smallUsd = (n: number) => `$${n.toLocaleString('en-US', { maximumSignificantDigits: 3 })}`;
+
 export async function gas(q: { chain: string; block?: string }): Promise<Answer> {
   if (!q.chain.trim()) throw new InputError('Missing "chain".');
   const chain = resolveChain(q.chain, '');
@@ -153,10 +174,11 @@ export async function gas(q: { chain: string; block?: string }): Promise<Answer>
     return { gas_price_gwei: gwei(b.baseFeePerGas), base_fee_gwei: gwei(b.baseFeePerGas), unit: 'gwei', gas_used: Number(b.gasUsed), gas_limit: Number(b.gasLimit), chain, block: Number(b.number), source: evmSource(chain), as_of: at,
       answer: `In block ${b.number} on ${chain} (${at}) the base fee was ${formatGwei(b.baseFeePerGas)} gwei. The block used ${b.gasUsed} of its ${b.gasLimit} gas limit (${full}%). This is the price in that block, not the current one.` };
   }
-  const [b, price, history] = await Promise.all([
+  const [b, price, history, usd] = await Promise.all([
     client.getBlock(),
     client.getGasPrice(),
     client.getFeeHistory({ blockCount: 5, rewardPercentiles: [50] }).catch(() => null), // only adds the usual tip
+    coinUsd(symbol),
   ]);
   const tips = (history?.reward ?? []).map((r) => r[0]).sort((x, y) => (x < y ? -1 : 1));
   const tip = tips.length ? tips[Math.floor(tips.length / 2)] : null;
@@ -164,9 +186,10 @@ export async function gas(q: { chain: string; block?: string }): Promise<Answer>
   const next = chain === 'ethereum' && base !== null ? nextBaseFee(base, b.gasUsed, b.gasLimit) : null;
   const rollup = ['base', 'optimism', 'arbitrum'].includes(chain);
   const cost = formatUnits(price * 21000n, 18);
-  return { gas_price_gwei: gwei(price), base_fee_gwei: base === null ? null : gwei(base), next_base_fee_gwei: next === null ? null : gwei(next), priority_fee_gwei: tip === null ? null : gwei(tip), transfer_cost_native: cost, unit: 'gwei',
+  const dollars = usd === null ? null : Number((Number(cost) * usd).toPrecision(3));
+  return { gas_price_gwei: gwei(price), base_fee_gwei: base === null ? null : gwei(base), next_base_fee_gwei: next === null ? null : gwei(next), priority_fee_gwei: tip === null ? null : gwei(tip), ...(rollup ? {} : { transfer_cost_native: cost }), execution_cost_native: cost, transfer_fee_usd: rollup ? null : dollars, execution_fee_usd: dollars, posting_fee_included: !rollup, unit: 'gwei',
     chain, block: Number(b.number), source: evmSource(chain), as_of: new Date(Number(b.timestamp) * 1000).toISOString(),
-    answer: `The current gas price on ${chain} is ${formatGwei(price)} gwei. The latest block is ${b.number} (${new Date(Number(b.timestamp) * 1000).toISOString()}).${base === null ? '' : ` Its base fee is ${formatGwei(base)} gwei${next === null ? '' : ` and the next block's will be ${formatGwei(next)} gwei`}.`}${tip === null ? '' : ` The usual priority fee (tip) is ${formatGwei(tip)} gwei, the middle of the medians of the last 5 blocks.`} A plain ${symbol} transfer (21,000 gas) costs about ${cost} ${symbol} at this price${rollup ? ', plus a small charge for posting data to Ethereum' : ''}.` };
+    answer: `The current gas price on ${chain} is ${formatGwei(price)} gwei. The latest block is ${b.number} (${new Date(Number(b.timestamp) * 1000).toISOString()}).${base === null ? '' : ` Its base fee is ${formatGwei(base)} gwei${next === null ? '' : ` and the next block's will be ${formatGwei(next)} gwei`}.`}${tip === null ? '' : ` The usual priority fee (tip) is ${formatGwei(tip)} gwei, the middle of the medians of the last 5 blocks.`} A plain ${symbol} transfer (21,000 gas) costs about ${cost} ${symbol}${dollars === null ? '' : ` (${smallUsd(dollars)})`} at this price${rollup ? ', plus a small charge for posting data to Ethereum' : ''}.` };
 }
 
 /** gas_flat_pfx#d1 flat_gas_limit:uint64 flat_gas_price:uint64 other:GasLimitsPrices; gas_prices_ext#de gas_price:uint64 */

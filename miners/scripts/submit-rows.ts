@@ -3,7 +3,7 @@
 // The key is read from the macOS Keychain and is never printed.
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { privateKeyToAccount } from 'viem/accounts';
 
 const NODE = 'https://devnode.telegraphprotocol.com';
@@ -26,6 +26,8 @@ if (flag === '--send') {
     method: 'POST', body,
     headers: { 'content-type': 'application/x-ndjson', 'x-evalpool-signature': await account.signMessage({ message }), 'x-evalpool-nonce': nonce },
   });
-  console.log(res.status, await res.text());
+  const reply = await res.text();
+  writeFileSync(`${file}.reply-${Date.now()}.json`, reply, { flag: 'wx', mode: 0o600 }); // It holds the reasons why rows were held back, and the network does not show them again.
+  console.log(res.status, reply);
   if (!res.ok) process.exitCode = 1;
 }

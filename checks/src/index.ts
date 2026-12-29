@@ -1,3 +1,5 @@
+import { air } from './air.ts';
+import { travel } from './travel.ts';
 import { cve, triage } from './cve.ts';
 import { InputError, type Answer } from './errors.ts';
 import { fx, sources } from './fx.ts';
@@ -18,7 +20,7 @@ import { sanctions, type Lists } from './sanctions.ts';
 import { forecast, recorded, storm } from './weather.ts';
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
-const PATHS = ['/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates'];
+const PATHS = ['/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates'];
 const CHECKERS = 4;
 
 type Env = {
@@ -54,7 +56,7 @@ export class Checker {
       let a: Answer;
       if (pathname === '/health') a = await health({ url: get('url'), expect: get('expect') });
       else if (pathname === '/mail') a = await mail({ domain: get('domain'), message: q.get('message') ?? '', record_type: get('record_type') });
-      else if (pathname === '/payment') a = payment({ number: get('number'), institution: get('institution') });
+      else if (pathname === '/payment') { a = payment({ number: get('number'), institution: get('institution') }); a = { ...a, valid: a.valid_format }; }
       else if (pathname === '/reserves') a = await reserves({ asset: get('asset') });
       else if (pathname === '/cve') a = await cve({ cve: get('cve'), version: get('version') });
       else if (pathname === '/triage') a = await triage({ cves: get('cves') });
@@ -63,7 +65,9 @@ export class Checker {
       else if (pathname === '/macro') a = await macro({ indicator: get('indicator'), country: get('country'), year: get('year') }, loader(this.open, yearly as unknown as Copy));
       else if (pathname === '/forecast') a = await forecast({ location: get('location'), window_hours: get('window_hours') }, await this.load<Cities>('cities.json'), Date.now(), this.open);
       else if (pathname === '/storm') a = await storm({ location: get('location'), window_hours: get('window_hours') }, await this.load<Cities>('cities.json'), Date.now(), this.open);
-      else if (pathname === '/recorded') a = await recorded({ location: get('location'), date: get('date') }, await this.load<Cities>('cities.json'));
+      else if (pathname === '/recorded') a = await recorded({ location: get('location'), date: get('date') }, await this.load<Cities>('cities.json'), Date.now(), this.open);
+      else if (pathname === '/air') a = await air({ location: get('location') }, await this.load<Cities>('cities.json'), Date.now(), this.open);
+      else if (pathname === '/travel') a = await travel({ route_or_flight: get('route_or_flight') }, Date.now(), this.open);
       else if (pathname === '/registry') a = await registry({ company: get('company'), jurisdiction: get('jurisdiction') });
       else if (pathname === '/vendor') a = await vendor({ vendor: get('vendor'), vat_number: get('vat_number') });
       else if (pathname === '/papers') a = await papers({ query: get('query') });

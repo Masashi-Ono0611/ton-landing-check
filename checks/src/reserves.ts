@@ -43,10 +43,13 @@ export const word = (hex: string, i: number) => { const w = /^0x[0-9a-f]*$/i.tes
 export const mint = (data: string) => { const b = Uint8Array.from(atob(data), (c) => c.charCodeAt(0)); if (b.length < 82) throw new UpstreamError('not a mint account'); return new DataView(b.buffer).getBigUint64(36, true); };
 const to18 = (v: bigint, decimals: number) => v * 10n ** BigInt(18 - decimals);
 
-export type Reading = { reserve: bigint; at: number; supply: { chain: string; amount: bigint | null }[] };
+export type Reading = { reserve: bigint; at: number; block?: number; supply: { chain: string; amount: bigint | null }[] };
 export type Read = (f: Feed) => Promise<Reading>;
 const live: Read = async (f) => {
-  const call = (chain: Place['chain'], to: string, data: string) => rpc(chain, 'eth_call', [{ to, data }, 'latest']) as Promise<string>;
+  // The feed and the token are read at one block. Two blocks back, so that a slower node has it as well.
+  const block = Number(await rpc('Ethereum', 'eth_blockNumber', [])) - 2;
+  if (!(block > 0)) throw new UpstreamError('no block number');
+  const call = (chain: Place['chain'], to: string, data: string) => rpc(chain, 'eth_call', [{ to, data }, chain === 'Ethereum' ? `0x${block.toString(16)}` : 'latest']) as Promise<string>;
   const supply = Promise.all(f.places.map(async (p) => {
     try {
       const raw = p.chain === 'Solana' ? mint((await rpc('Solana', 'getAccountInfo', [p.token, { encoding: 'base64' }])).value.data[0]) : word(await call(p.chain, p.token, '0x18160ddd'), 0);
@@ -54,7 +57,7 @@ const live: Read = async (f) => {
     } catch { return { chain: p.chain, amount: null }; }
   }));
   const round = await call('Ethereum', f.feed, '0xfeaf968c');
-  return { reserve: to18(BigInt.asIntN(256, word(round, 1)), f.decimals), at: Number(word(round, 3)), supply: await supply };
+  return { reserve: to18(BigInt.asIntN(256, word(round, 1)), f.decimals), at: Number(word(round, 3)), block, supply: await supply };
 };
 
 const show = (v: bigint, unit: string) => { const n = Number(v / 10n ** 14n) / 1e4; return unit === 'USD' ? `$${Math.round(n).toLocaleString('en-US')}` : `${n.toLocaleString('en-US', { maximumFractionDigits: n < 1000 ? 4 : 2 })} ${unit}`; };
@@ -106,8 +109,8 @@ export async function reserves(q: { asset: string }, read: Read = live, now = Da
     const sum = `The reserve feed of Chainlink reports ${show(r.reserve, f.what)}, ${!timed ? 'with a time that cannot be right' : `written ${hours < 1 / 60 ? 'less than a minute' : hours < 1 ? 'less than an hour' : `${Math.round(hours)} hours`} ago`}. The supply on ${list(got.map((s) => s.chain))} is ${show(supply, f.what)}${parts} now.`;
     const lead = { undetermined: `Not clear: the reserve feed for ${f.asset} is late or carries a wrong time, so it is not relied on.`, short: `No: the reported reserves of ${f.asset} are smaller than its supply, at ${pct}.`, slightly_below: `Almost: the reported reserves of ${f.asset} are ${pct} of its supply. The two numbers were not taken at the same moment, so a small gap can be timing.`, covered: `Yes, by the latest numbers: the reported reserves of ${f.asset} cover its supply, at ${pct}. The reserves were counted earlier than the supply, so changes in between are not seen.`, covered_where_read: ratio < 1.05 ? `Yes for the supply that was read: the reported reserves of ${f.asset} are a little larger. The full supply is not confirmed.` : `Not confirmed: the reserves of ${f.asset} back several chains, and only the supply on ${list(got.map((s) => s.chain))} was read.` }[status];
     const gap = whole ? '' : ` ${f.asset} on ${list([...lost, ...(f.rest ? [f.rest] : [])])} was not read, and the reserves must cover that as well. So ${pct} is not the real ratio.`;
-    return { asset: f.asset, status, backed: status === 'covered' ? true : status === 'short' ? false : null, reserves: plain(r.reserve), attested_reserve: micro(r.reserve), supply: plain(supply), ratio, unit: f.what, reserves_as_of: timed ? new Date(r.at * 1000).toISOString() : null, attested_by: `Chainlink proof-of-reserve feed; from ${f.by}`, report_url: null, supply_complete: whole, supply_by_chain: Object.fromEntries(got.map((s) => [s.chain, plain(s.amount)])), source: `Chainlink feed ${f.feed} and the token contracts, read from public nodes`, as_of,
-      answer: `${lead} ${sum}${gap} The number comes from ${f.by}. It does not show debts, who controls the keys, or that you can redeem.` };
+    return { asset: f.asset, status, backed: status === 'covered' ? true : status === 'short' ? false : null, reserves: plain(r.reserve), attested_reserve: micro(r.reserve), supply: plain(supply), ratio, unit: f.what, reserves_as_of: timed ? new Date(r.at * 1000).toISOString() : null, block: r.block ?? null, attested_by: `Chainlink proof-of-reserve feed; from ${f.by}`, report_url: null, supply_complete: whole, supply_by_chain: Object.fromEntries(got.map((s) => [s.chain, plain(s.amount)])), source: `Chainlink feed ${f.feed} and the token contracts, read from public nodes`, as_of,
+      answer: `${lead} ${sum} In exact form the attested reserve is ${plain(r.reserve)} ${f.what}${r.block ? `, at Ethereum block ${r.block}` : ''}.${gap} The number comes from ${f.by}. It does not show debts, who controls the keys, or that you can redeem.` };
   }
 
   const r = hit.report!, days = Math.floor((now - Date.parse(`${r.as_of}T00:00:00Z`)) / 86_400_000), ratio = Math.round((r.reserves / r.circulation) * 1e6) / 1e6, ok = r.reserves >= r.circulation;

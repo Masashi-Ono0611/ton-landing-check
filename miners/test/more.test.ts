@@ -3,7 +3,22 @@ import { finished, type Round } from '../src/elector';
 import { constantProduct, encodePath, filled, impact, parseAmount, parts, rawAmount, route, short } from '../src/route';
 import { describeName, encodeName, hostOf, parseName, parseTypes, readRecords, type Item } from '../src/names';
 import { effectiveness } from '../src/validator';
+import { smallUsd, usablePrice } from '../src/services';
 import { annual, compounded, pickGrowth, yields } from '../src/yields';
+
+describe('gas in dollars', () => {
+  const round = (value: bigint, at: number) => [1n, value, 0n, BigInt(at), 1n] as const;
+  it('uses a price only while it is fresh', () => {
+    expect(usablePrice(round(250_000_000_000n, 1000), 60, 1_100_000)).toBe(2500);
+    expect(usablePrice(round(250_000_000_000n, 1000), 60, 1_361_000)).toBeNull();
+    expect(usablePrice(round(0n, 1000), 60, 1_100_000)).toBeNull();
+    expect(usablePrice(round(1n, 2000), 60, 1_100_000)).toBeNull();
+  });
+  it('writes small amounts in full', () => {
+    expect(smallUsd(0.000000324)).toBe('$0.000000324');
+    expect(smallUsd(1.5)).toBe('$1.5');
+  });
+});
 
 describe('routes', () => {
   it('shortens amounts without changing them much', () => {

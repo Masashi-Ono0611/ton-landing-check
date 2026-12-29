@@ -1,17 +1,19 @@
 import { InputError, clean } from './errors.ts';
-import { plain } from './get.ts';
-import { esc } from './price.ts';
+import { grabJson, plain, round } from './get.ts';
+import { cached, esc, type Open } from './price.ts';
 
 /** name, latitude, longitude, country, first-level region, thousands of people, index into `zones` */
 export type Row = [string, number, number, string, string, number, number];
 export type Cities = { zones: string[]; rows: Row[] };
-export type Place = { name: string; lat: number; lon: number; country: string; region: string; zone: string | null; also: string | null };
+export type Place = { name: string; lat: number; lon: number; country: string; region: string; zone: string | null; also: string | null; /** Set when a whole state or country was named, and this is only its largest city. */ area?: string; /** Said after the answer: where the place came from, and how large it is. */ note?: string };
+/** A place that is not in our list of cities. A map can still know it. */
+export class UnknownPlace extends InputError { asked: string; constructor(asked: string) { super(`No place "${clean(asked, 60)}" was found. Give a larger city nearby, or "latitude, longitude".`); this.asked = asked; } }
 
 const STATES: Record<string, string> = Object.fromEntries('AL Alabama,AK Alaska,AZ Arizona,AR Arkansas,CA California,CO Colorado,CT Connecticut,DE Delaware,DC District of Columbia,FL Florida,GA Georgia,HI Hawaii,ID Idaho,IL Illinois,IN Indiana,IA Iowa,KS Kansas,KY Kentucky,LA Louisiana,ME Maine,MD Maryland,MA Massachusetts,MI Michigan,MN Minnesota,MS Mississippi,MO Missouri,MT Montana,NE Nebraska,NV Nevada,NH New Hampshire,NJ New Jersey,NM New Mexico,NY New York,NC North Carolina,ND North Dakota,OH Ohio,OK Oklahoma,OR Oregon,PA Pennsylvania,RI Rhode Island,SC South Carolina,SD South Dakota,TN Tennessee,TX Texas,UT Utah,VT Vermont,VA Virginia,WA Washington,WV West Virginia,WI Wisconsin,WY Wyoming'.split(',').map((s) => [plain(s.slice(3)), s.slice(0, 2)]));
 const CODES = new Set(Object.values(STATES));
 const COUNTRY: Record<string, string> = { uk: 'GB', 'great britain': 'GB', usa: 'US', 'u s': 'US', 'u s a': 'US', america: 'US', uae: 'AE', turkey: 'TR', 'czech republic': 'CZ', holland: 'NL', 'the netherlands': 'NL', korea: 'KR', 'hong kong': 'HK', macau: 'MO', burma: 'MM', myanmar: 'MM', 'democratic republic of the congo': 'CD', 'republic of the congo': 'CG', palestine: 'PS', macao: 'MO', 'cape verde': 'CV', 'ivory coast': 'CI' };
 const NATION: Record<string, string> = { england: 'ENG', scotland: 'SCT', wales: 'WLS', 'northern ireland': 'NIR' };
-const ALIAS: Record<string, string> = { 'new york': 'new york city', nyc: 'new york city', la: 'los angeles', sf: 'san francisco', bombay: 'mumbai', calcutta: 'kolkata', madras: 'chennai', bangalore: 'bengaluru', saigon: 'ho chi minh city', 'quebec city': 'quebec', kiev: 'kyiv', peking: 'beijing', delhi: 'delhi', 'mexico': 'mexico city', cologne: 'koln' };
+const ALIAS: Record<string, string> = { 'port elizabeth': 'gqeberha', 'new york': 'new york city', nyc: 'new york city', la: 'los angeles', sf: 'san francisco', bombay: 'mumbai', calcutta: 'kolkata', madras: 'chennai', bangalore: 'bengaluru', saigon: 'ho chi minh city', 'quebec city': 'quebec', kiev: 'kyiv', peking: 'beijing', delhi: 'delhi', 'mexico': 'mexico city', cologne: 'koln' };
 
 let codes: Map<string, string> | null = null;
 /** ISO code of a country named in words or by its code. */
@@ -27,7 +29,8 @@ export function countryOf(text: string): string | null {
     }
   }
   const t = plain(text);
-  return codes.get(t) ?? (/^[a-z]{2}$/.test(t) && [...codes.values()].includes(t.toUpperCase()) ? t.toUpperCase() : null);
+  // The list says "Trinidad & Tobago", and people write "and".
+  return codes.get(t) ?? codes.get(t.replace(/ and /g, ' ')) ?? (/^[a-z]{2}$/.test(t) && [...codes.values()].includes(t.toUpperCase()) ? t.toUpperCase() : null);
 }
 export const stateOf = (text: string) => STATES[plain(text)] ?? (CODES.has(text.trim().toUpperCase()) ? text.trim().toUpperCase() : null);
 
@@ -53,7 +56,11 @@ function nearZone(lat: number, lon: number, c: Cities): string | null {
 export function resolve(text: string, cities: Cities): Place {
   const t = clean(text, 300).replace(/\bwashington,? d\.? ?c\b\.?/i, 'Washington, DC');
   if (!t) throw new InputError('Give "location", for example Tokyo or Austin, Texas.');
-  const at = /^\(?\s*(-?\d{1,2}(?:\.\d+)?)\s*°?\s*([NS])?\s*[,\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*°?\s*([EW])?\s*\)?$/i.exec(t);
+  // With its label, a number can stand first or last.
+  const axis = (names: string) => new RegExp(`\\b(?:${names})\\b\\s*[:=]?\\s*(-?\\d{1,3}(?:\\.\\d+)?\\s*°?\\s*[NSEW]?)(?![\\w.])`, 'i').exec(t)?.[1].trim();
+  if ([/\blat(?:itude)?\b/gi, /\b(?:lon|lng|long|longitude)\b/gi].some((r) => (t.match(r) ?? []).length > 1 && /\d/.test(t))) throw new InputError('Give one latitude and one longitude.');
+  const [la, lo] = [axis('lat|latitude'), axis('lon|lng|long|longitude')];
+  const at = /^\(?\s*(-?\d{1,2}(?:\.\d+)?)\s*°?\s*([NS])?\s*[,\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*°?\s*([EW])?\s*\)?$/i.exec(la && lo ? `${la}, ${lo}` : t.replace(/^\(?\s*lat(?:itude)?\s*[:=]?\s*(?=-?\d)/i, '').replace(/([,\s])\s*(?:lon|lng|long|longitude)\s*[:=]?\s*(?=-?\d)/i, '$1'));
   if (at) {
     if ((at[2] && at[1].startsWith('-')) || (at[4] && at[3].startsWith('-'))) throw new InputError('Give a minus sign or a letter such as S, not both.');
     const lat = Number(at[1]) * (/s/i.test(at[2] ?? '') ? -1 : 1), lon = Number(at[3]) * (/w/i.test(at[4] ?? '') ? -1 : 1);
@@ -88,12 +95,32 @@ export function resolve(text: string, cities: Cities): Place {
     return rows.length ? rows : null;
   };
   const label = (r: Row) => `${r[0]}, ${r[3] === 'US' ? `${r[4]}, ` : ''}${r[3]}`;
+  /** A state or a country alone. "Florida" is also a small town in Uruguay, and nobody means that one. */
+  const areaOf = (one: string): Row[] | null => {
+    const k = plain(one), state = STATES[k], country = countryOf(one);
+    if (['new york', 'washington', 'mexico'].includes(k)) return null;
+    // "DE" is Delaware and Germany, so two letters count only when they are one thing.
+    if (one.trim().length < 3) {
+      if (country && CODES.has(one.trim().toUpperCase())) throw new InputError(`"${clean(one, 10)}" is a country and a US state. Write the name in full.`);
+      if (!country || one.trim() !== one.trim().toUpperCase()) return null;
+    }
+    if (state && country) throw new InputError(`"${clean(one, 40)}" is a US state and a country. Name a city in the one that you mean.`);
+    if (!state && !country) return null;
+    if (country && (b.get(k) ?? []).some((r) => r[3] === country && r[5] >= 100)) return null; // Singapore is a city as well
+    const inside = cities.rows.filter((r) => (state ? r[3] === 'US' && r[4] === state : r[3] === country));
+    return inside.length ? [inside.reduce((x, y) => (y[5] > x[5] ? y : x))] : null;
+  };
   const all: Row[][] = [];
+  let area: string | undefined;
   for (const one of asked) {
     let rows: Row[] | null = null;
-    const parts = one.split(',').map((s) => s.trim()).filter(Boolean);
-    rows = parts.length ? find(parts[0], parts.slice(1)) : null;
-    const w = one.split(/\s+/);
+    // The port, the bay or the airport of a city has the weather of that city.
+    const parts = one.replace(/^(?:the\s+)?(?:port of|city of|greater) (?=\p{Lu})/iu, (m) => (b.has(plain(one.split(',')[0])) ? m : '')).split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length && !b.has(plain(parts[0]))) parts[0] = parts[0].replace(/\s+(?:bay|harbou?r|(?:metro(?:politan)? )?area|(?:international )?airport)$/i, '');
+    const wide = parts.length === 1 ? areaOf(parts[0]) : null;
+    if (wide) area = clean(parts[0], 40);
+    rows = wide ?? (parts.length ? find(parts[0], parts.slice(1)) : null);
+    const w = parts.join(', ').split(/\s+/);
     if (parts.length === 1) for (let n = w.length - 1; n > 0 && !rows; n--) rows = find(w.slice(0, n).join(' '), [w.slice(n).join(' ')]);
     if (rows) all.push([...rows].sort((x, y) => y[5] - x[5]));
     // "Paris and London": the second name must not be lost.
@@ -102,11 +129,32 @@ export function resolve(text: string, cities: Cities): Place {
     if (second) all.push([...second].sort((x, y) => y[5] - x[5]));
   }
   if (new Set(all.map((r) => label(r[0]))).size > 1) throw new InputError(`More than one place was named: ${all.map((r) => label(r[0])).join(' and ')}. Ask for one at a time.`);
-  if (!all.length) throw new InputError(`No place "${clean(t, 60)}" is in the list of cities with at least 15,000 people. Give a larger city nearby, or "latitude, longitude".`);
+  if (!all.length) throw new UnknownPlace(asked.length === 1 ? asked[0] : t);
   const [top, next] = all[0];
-  return { name: label(top), lat: top[1], lon: top[2], country: top[3], region: top[4], zone: cities.zones[top[6]] ?? null, also: next && next[5] * 20 > top[5] ? label(next) : null };
+  return { name: label(top), lat: top[1], lon: top[2], country: top[3], region: top[4], zone: cities.zones[top[6]] ?? null, also: /^(washington|new york)$/i.test(asked[0].trim()) ? `the state of ${clean(asked[0].trim())}` : next && next[5] * 20 > top[5] ? label(next) : null, ...(area ? { area } : {}) };
 }
-export const which = (p: Place) => p.also ? ` There is also ${p.also}; add the country or state if you meant that one.` : '';
+export const which = (p: Place) => p.note ? ` ${p.note}` : p.area ? ` You asked about ${p.area}. It is too large for one answer, so this is only for its largest city, ${p.name}. Other parts can be very different.` : p.also ? ` There is also ${p.also}; add the country or state if you meant that one.` : '';
+
+type Spot = { category: string; type: string; importance: number; lat: string; lon: string; display_name: string; boundingbox: string[]; address?: Record<string, string> };
+/** Like `resolve`, and asks OpenStreetMap for a village, an island, a sea or an airport that is not in the list. */
+export async function locate(text: string, cities: Cities, open: Open = new Map()): Promise<Place> {
+  try { return resolve(text, cities); } catch (e) {
+    if (!(e instanceof UnknownPlace)) throw e;
+    const q = clean(e.asked, 120);
+    const found = await cached(open, `osm ${q}`, 86_400, async () => (await grabJson<Spot[]>(`https://nominatim.openstreetmap.org/search?${new URLSearchParams({ q, format: 'jsonv2', limit: '3', addressdetails: '1', 'accept-language': 'en' })}`, {}, 12, 2, 1200, true)) ?? []);
+    // A church or a shop can have the name of a region. Only a place on the map counts.
+    const s = found.find((x) => ['place', 'boundary', 'natural', 'aeroway'].includes(x.category) && x.importance >= 0.1);
+    if (!s) throw e;
+    const lat = round(Number(s.lat), 3), lon = round(Number(s.lon), 3), [south, north, west, east] = s.boundingbox.map(Number);
+    if (![lat, lon].every(Number.isFinite)) throw e;
+    const cc = (s.address?.country_code ?? '').toUpperCase(), name = clean(s.display_name.split(',')[0], 60);
+    const large = north - south > 1.5 || east - west > 1.5;
+    return {
+      name: `${name}${cc ? `, ${cc}` : ''}`, lat, lon, country: cc, region: (s.address?.['ISO3166-2-lvl4'] ?? '').split('-')[1] ?? '', zone: nearZone(lat, lon, cities), also: null,
+      note: `${large ? `${name} is large, and this is only for one point near its middle` : 'The point that we used is'} (${lat}, ${lon}${large ? '). Other parts can be very different.' : ').'} The map data is from OpenStreetMap contributors (ODbL).`,
+    };
+  }
+}
 
 /** The date in a time zone. */
 export const localDay = (ms: number, zone: string | null) => new Intl.DateTimeFormat('en-CA', { timeZone: zone ?? 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
