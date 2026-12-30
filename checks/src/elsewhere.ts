@@ -24,10 +24,10 @@ export function placesOf(all: Result[]): Place[] {
     return r.status === 'failed' && r.failureSource === 'target' ? [{ country, code: null, ms: null }] : [];
   });
 }
-export async function elsewhere(site: string, end = Date.now() + 9000, get: typeof fetch = (u, i) => fetch(u, i)): Promise<Place[]> {
+export async function elsewhere(site: string, end = Date.now() + 9000, get: typeof fetch = (u, i) => fetch(u, i), key = ''): Promise<Place[]> {
   const door = frontDoor(site); if (!door) return [];
   let some: Place[] = []; // what has come in so far: one slow place must not take the others with it
-  const left = () => AbortSignal.timeout(Math.max(1, end - Date.now())), headers = { 'content-type': 'application/json', 'user-agent': AGENT };
+  const left = () => AbortSignal.timeout(Math.max(1, end - Date.now())), headers = { 'content-type': 'application/json', 'user-agent': AGENT, ...(key ? { authorization: `Bearer ${key}` } : {}) }; // without a key the limit is shared with every other user of our address
   try {
     const made = await get(API, { method: 'POST', headers, signal: left(), body: JSON.stringify({ type: 'http', target: door.host, locations: ['EU', 'NA', 'AS'].map((continent) => ({ continent, limit: 1 })), measurementOptions: { protocol: door.http ? 'HTTP' : 'HTTPS', request: { method: 'HEAD', path: '/' } } }) });
     if (!made.ok) console.log(JSON.stringify({ elsewhere: made.status }));

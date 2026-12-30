@@ -18,6 +18,10 @@ describe('a second view from other places', () => {
     const get = (async (_: string, i?: RequestInit) => Response.json(i?.method === 'POST' ? { id: '2Ba42HD0Jm25Ilvs' } : { status: 'in-progress', results: [{ probe: { country: 'FI' }, result: { status: 'finished', statusCode: 200 } }, { probe: { country: 'US' }, result: { status: 'in-progress' } }] })) as typeof fetch;
     expect(await elsewhere('fsf.org', Date.now() + 1500, get)).toEqual([{ country: 'FI', code: 200, ms: null }]);
   });
+  it('sends a key only when there is one', async () => {
+    const seen: (string | null)[] = [], get = (async (_u: string, i: RequestInit) => { seen.push(new Headers(i.headers).get('authorization')); return new Response('', { status: 429 }); }) as unknown as typeof fetch;
+    await elsewhere('fsf.org', Date.now() + 2000, get); await elsewhere('fsf.org', Date.now() + 2000, get, 'test'); expect(seen).toEqual([null, 'Bearer test']);
+  });
   it('gives nothing when the service is over its limit', async () => expect(await elsewhere('fsf.org', Date.now() + 2000, (async () => new Response('', { status: 429 })) as typeof fetch)).toEqual([]));
   it('says "up" when all others get in, "down" when nobody does, and neither when they differ', async () => {
     const a = await ask('Monitor www.fsf.org', [P('FI', 200), P('US', 200), P('JP', 200)]); expect(a).toMatchObject({ status: 'up', up: true }); expect(a.answer).toMatch(/^www\.fsf\.org is up: it answers in Finland \(HTTP 200, 200 ms\)/);

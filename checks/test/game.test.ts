@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ofCup } from '../src/matches.ts';
 import { boxes, final, game, isTeam, seasonOf, table, teamsIn } from '../src/game.ts';
 
 const now = Date.UTC(2026, 11, 29, 12), names = (s: string) => teamsIn(s).map((t) => t.name), team = (s: string) => teamsIn(s)[0]!;
@@ -65,5 +66,14 @@ describe('a pair that only the table of the league holds', () => {
     const r = await game({ game: 'Aris Saloniki against Asteras Tripolis' }, Date.parse('2026-12-30T00:00:00Z')); expect(r).toMatchObject({ status: 'final', home_team: 'Aris', home_score: 2, away_score: 1, winner: 'Aris', date: null }); expect(r.answer).toContain('holds no day');
     pages({ '2026–27 Super League Greece': '|name_ARIS= [[Aris]]\n|name_AST = [[Asteras Tripolis]]\n|match_AST_ARIS=0–1\n' });
     expect((await game({ game: 'Aris hosted Asteras Tripolis' }, Date.parse('2026-12-30T00:00:00Z'))).status).toBe('not_found'); expect((await game({ game: 'latest Aris v Asteras Tripolis' }, Date.parse('2026-12-30T00:00:00Z'))).status).toBe('not_found');
+  });
+});
+describe('the league and the side that the question names', () => {
+  it('are read from the question', () => { const m = (cup: string) => ({ cup }) as never; expect(ofCup([m('Primera División de España 2023/24'), m('UEFA Champions League')], 'La Liga 2024')).toHaveLength(1); expect(ofCup([m('Primera División de España 2023/24')], 'La Liga 2: A v B')).toHaveLength(1); });
+  const rows = ['2025-02-23\tKöln\tFortuna Düsseldorf\t1\t1\t\tDeutsche 2. Bundesliga 2024/25\t\t', '2020-05-24\tKöln\tFortuna Düsseldorf\t2\t2\t\tDeutsche Bundesliga 2019/20\t\t', '2019-11-03\tFortuna Düsseldorf\tKöln\t2\t0\t\tDeutsche Bundesliga 2019/20\t\t'].join('\n'), files = async (n: string) => (/c-/.test(n) ? rows : null), ask = (q: string) => game({ game: q }, now, files);
+  it('choose the game', async () => {
+    pages({});
+    expect(await ask('Who won the Bundesliga (Germany) match Fortuna Düsseldorf v 1. FC Köln, and by what score (home goals first)?')).toMatchObject({ home_team: 'Fortuna Düsseldorf', home_score: 2, away_score: 0, date: '2019-11-03' });
+    expect(await ask('Bundesliga: Fortuna Düsseldorf v 1. FC Köln')).toMatchObject({ date: '2020-05-24' }); expect(await ask('2. Bundesliga: Fortuna Düsseldorf v 1. FC Köln')).toMatchObject({ date: '2025-02-23' }); expect(await ask('Fortuna Düsseldorf v 1. FC Köln')).toMatchObject({ date: '2025-02-23' });
   });
 });

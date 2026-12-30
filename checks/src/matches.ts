@@ -15,8 +15,11 @@ export const nationsIn = (text: string): string[] => {
   const t = ` ${plain(text)} `, hit = [...(NATIONS as string[]).map((n) => [plain(n), n] as const), ...Object.entries(ALSO)].flatMap(([w, n]) => { const at = t.indexOf(` ${w} `); return at < 0 ? [] : [{ n, at, len: w.length }]; });
   return [...new Set(hit.filter((h) => !hit.some((o) => o !== h && o.len > h.len && o.at <= h.at && o.at + o.len >= h.at + h.len)).sort((a, b) => a.at - b.at).map((h) => h.n))];
 };
-const CUPS: [RegExp, RegExp][] = [[/\bworld cup\b/i, /world cup/i], [/\bcopa am[eé]rica\b/i, /copa am[eé]rica/i], [/\b(?:euros?|european championship)\b/i, /uefa euro\b/i], [/\bnations league\b/i, /nations league/i], [/\bgold cup\b/i, /gold cup/i], [/\basian cup\b/i, /asian cup/i], [/\b(?:african? cup of nations|afcon)\b/i, /african cup of nations/i], [/\bfriendly\b/i, /friendly/i], [/\bchampions league\b/i, /champions league/i]];
+const CUPS: [RegExp, RegExp][] = [[/\bworld cup\b/i, /world cup/i], [/\bcopa am[eé]rica\b/i, /copa am[eé]rica/i], [/\b(?:euros?|european championship)\b/i, /uefa euro\b/i], [/\bnations league\b/i, /nations league/i], [/\bgold cup\b/i, /gold cup/i], [/\basian cup\b/i, /asian cup/i], [/\b(?:african? cup of nations|afcon)\b/i, /african cup of nations/i], [/\bfriendly\b/i, /friendly/i], [/\bchampions league\b/i, /champions league/i],
+  [/\b(?:2\.?|2nd|second|zweite)\s*bundesliga\b/i, /2\. bundesliga/i], [/(?<!austrian )\bbundesliga\b(?! \(austria)/i, /deutsche bundesliga/i], [/\b(?:english premier league|epl)\b|(?<!\b(?:scottish|russian|ukrainian|egyptian|welsh|irish|israeli|kazakhstan|belarusian|indian|women'?s) )\bpremier league\b/i, /english premier league/i], [/\b(?:efl|english) championship\b/i, /english championship/i], [/\bla ?liga\b(?! ?2\b)/i, /primera divisi/i], [/\bserie a\b(?! (?:femminile|women))/i, /serie a/i], [/\bligue 1\b/i, /ligue 1/i], [/\beredivisie\b/i, /eredivisie/i]];
 /** Only the games of the competition that the question names. A qualifier is not a game of the cup itself. */
+/** "Home goals first" says that the first team of the question played at home. */
+export const HOME_FIRST = /\bhome(?:[- ](?:goals?|teams?|sides?|scores?))? (?:is |are |comes? |listed |given )?first\b/i;
 export function ofCup(all: Match[], text: string): Match[] {
   const c = CUPS.find(([q]) => q.test(text)), q = /\bqualif/i.test(text); return !c && !q ? all : all.filter((m) => (!c || c[1].test(m.cup)) && q === /qualif/i.test(m.cup));
 }
