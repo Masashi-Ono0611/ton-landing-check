@@ -139,9 +139,17 @@ export async function packages(q: { target: string }): Promise<Answer> {
   }
   const has = (v: Versions) => v.versions.find((x) => x.versionKey.version.replace(/^v/, '') === t.version?.replace(/^v/, ''));
   const with_ = t.version ? got.filter((x) => has(x.v!)) : got;
-  const left = with_.length ? with_ : got;
+  let left = with_.length ? with_ : got;
+  // What the flaw database says about a version that no registry lists. Null: it gave no answer, and that is not "nothing known".
+  const asked = new Map<string, ReturnType<typeof merge> | null>(), removed = async (h: string) => { if (!asked.has(h)) asked.set(h, await known(h, h === 'composer' ? t.name.toLowerCase() : t.name, t.version!).then((v) => merge(v).filter((g) => g.rank === 9), (e) => { if (e instanceof UpstreamError) return null; throw e; })); return asked.get(h)!; };
+  const unsure = () => ([...asked.values()].includes(null) ? ' The records of malware could not be read just now, so this can also be a harmful version that was taken away. Do not install it before you know.' : '');
   if (left.length > 1 && t.version && !with_.length) {
-    const say = `"${t.name}" exists in ${list(left.map((x) => HOMES[x.h][0]))}, but none of them has a version ${t.version}. A database would show 0 flaws for it, and that 0 means nothing.`;
+    // "event-stream 3.3.6": npm took the harmful version away, so no registry lists it. The one that reports malware is the one that is meant.
+    const bad = await Promise.all(left.map(async (x) => !!(await removed(x.h))?.length));
+    const hit = left.filter((_, i) => bad[i]); if (hit.length === 1) left = hit;
+  }
+  if (left.length > 1 && t.version && !with_.length) {
+    const say = `"${t.name}" exists in ${list(left.map((x) => HOMES[x.h][0]))}, but none of them has a version ${t.version}. A database would show 0 flaws for it, and that 0 means nothing.${unsure()}`;
     return { ...base, status: 'no_such_version', ...none, package: t.name, version: t.version, summary: say, answer: say };
   }
   if (left.length > 1) {
@@ -158,12 +166,12 @@ export async function packages(q: { target: string }): Promise<Answer> {
   const label = `${HOMES[home][0]} ${t.name}`;
   if (!pick && t.version) {
     // A harmful version is taken off the registry, so "it does not exist" would hide the one thing that matters.
-    const gone = merge(await known(home, home === 'composer' ? t.name.toLowerCase() : t.name, t.version).catch((e) => { if (e instanceof UpstreamError) return []; throw e; })).filter((g) => g.rank === 9);
+    const gone = (await removed(home)) ?? [];
     const say = `${label} ${t.version} is reported as MALICIOUS: ${gone[0]?.id}${gone[0]?.summary ? ` (${gone[0].summary})` : ''}. It is not in the registry any more, so a copy can come only from a cache or a mirror. Do not install it. If a lock file names it, treat the machine that installed it, and its keys, as stolen.${newest ? ` The default version is now ${newest.versionKey.version}.` : ''}`;
     if (gone.length) return { ...base, status: 'malicious', ...none, package: t.name, ecosystem: HOMES[home][0], version: t.version, verdict: 'Insecure', vulnerability_count: gone.length, issues: gone.slice(0, 20).map((f) => f.id), summary: say, answer: say };
   }
   if (!pick) {
-    const say = t.version ? `${label} has no version ${t.version}. A database would show 0 flaws for it, and that 0 means nothing.${newest ? ` The default version is ${newest.versionKey.version}.` : ''}` : `${label} has no default version. Give the version that you use.`;
+    const say = t.version ? `${label} has no version ${t.version}. A database would show 0 flaws for it, and that 0 means nothing.${unsure()}${newest ? ` The default version is ${newest.versionKey.version}.` : ''}` : `${label} has no default version. Give the version that you use.`;
     return { ...base, status: 'no_such_version', ...none, package: t.name, ecosystem: HOMES[home][0], version: t.version, summary: say, answer: say };
   }
   const version = pick.versionKey.version;
