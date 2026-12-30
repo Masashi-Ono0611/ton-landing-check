@@ -125,6 +125,24 @@ function lulea(text: string, data: Lulea, base: Record<string, unknown>): Answer
     answer: `The Luleå data centre had a PUE of ${pue} ${at_}: the whole site used ${round(full, 1)} kWh and the IT equipment ${round(it, 1)} kWh in ${n} hour${n === 1 ? '' : 's'}, which is ${round(full / n, 2)} kW and ${round(it / n, 2)} kW.${tank ? ` The liquid in the cooling tank was at ${range(tank, '°C')}.` : ''} The servers sit in a liquid, so there is no inlet air temperature. The site ran on fuel cells and the grid; the record has no state of a backup generator.${live}` };
 }
 
+/** The named parts of the power, "UPS losses = 60 kW", against the total. Null when fewer than two parts stand there. */
+export function balance(text: string, total: number | null, it: number | null): string | null {
+  if (total === null || it === null || /\b(?:includ|incl\b|of which|contain)/i.test(text)) return null;
+  const t = text.toLowerCase().replace(/(\d),(?=\d{3}(?!\d))/g, '$1'), rows = [...t.matchAll(/\b(ups(?: loss(?:es)?)?|cooling|chillers?|lighting(?:\s*(?:\/|and|&)\s*misc\w*)?|misc\w*|(?:power )?distribution(?: loss(?:es)?)?|transformer(?: loss(?:es)?)?|fans?|pumps?|security|offices?)\s*(?:power|load)?\s*(?:=|:|is|of|at)?\s*(\d+(?:\.\d+)?)\s*(mw|kw)\b/g)].map((m) => ({ name: m[1]!, kw: num(m[2]!) * (m[3] === 'mw' ? 1000 : 1) }));
+  if (rows.length < 2 || new Set(rows.map((x) => x.name)).size < rows.length) return null;
+  const sum = it + rows.reduce((n, x) => n + x.kw, 0), gap = round(total - sum, 3), line = `${round(it, 3)} (IT) + ${rows.map((x) => `${round(x.kw, 3)} (${x.name.replace(/^ups/, 'UPS')})`).join(' + ')} = ${round(sum, 3)} kW`;
+  return Math.abs(gap) <= total * 0.001 ? `The parts balance: ${line}, which is the stated total.` : `The parts do not balance: ${line}, but the stated total is ${round(total, 3)} kW. ${gap > 0 ? `${gap} kW are not explained` : `The parts are ${-gap} kW more than the total`}.`;
+}
+/** A mining site: the machines of the claim need a certain power, and the site cannot draw less. */
+export function fleet(text: string): { ok: boolean; line: string } | null {
+  const t = text.toLowerCase().replace(/(\d),(?=\d{3}(?!\d))/g, '$1'), n = /\b(\d{2,7})\s+(?!(?:mw|kw|w|watts?|th|ph|eh)\b)(?:[\w+-]+\s+){0,4}?(?:miners|machines|asics|rigs|units)\b/.exec(t), th = /(\d+(?:\.\d+)?)\s*th\/?s?\b/.exec(t), w = /(\d{3,5}(?:\.\d+)?)\s*(?:w|watts?)\b/.exec(t), sites = [...t.matchAll(/(\d+(?:\.\d+)?)\s*(mw|kw)\b/g)], site = sites.length === 1 ? sites[0]! : null, rate = /(\d+(?:\.\d+)?)\s*(ph|eh)\/?s?\b/.exec(t);
+  if (!n || !w || !site || !/\bmin(?:ing|ers?)\b/.test(t)) return null;
+  const need = num(n[1]!) * num(w[1]!) / 1000, has = num(site[1]!) * (site[2] === 'mw' ? 1000 : 1), out: string[] = [`${n[1]} machines at ${w[1]} W need ${round(need, 1)} kW, before any cooling. The claim says ${round(has, 1)} kW for the site.`]; let ok = has >= need * 0.98;
+  if (!ok) { const j = rate ? has * 1000 / (num(rate[1]!) * (rate[2] === 'eh' ? 1e6 : 1000)) : null; out.push(`That is only ${round(has / need * 100, 0)}% of what they need${j !== null && th ? `; it would mean ${round(j, 1)} J/TH, and the rating of the machines is ${round(num(w[1]!) / num(th[1]!), 1)} J/TH` : ''}. So the claim is not plausible: some machines are off, the hash rate is too high, or the power meter does not see all of them.`); }
+  else out.push('The power fits the number of machines.');
+  if (th && rate) { const can = num(n[1]!) * num(th[1]!) / 1000, said = num(rate[1]!) * (rate[2] === 'eh' ? 1000 : 1), fits = said <= can * 1.05; if (!fits) ok = false; out.push(`At ${th[1]} TH/s each they make ${round(can, 1)} PH/s; the claim of ${round(said, 1)} PH/s is ${said <= can ? 'within that' : fits ? 'slightly over that, within 5%' : 'more than that'}.`); }
+  return { ok, line: out.join(' ') };
+}
 const LIMITS = 'ASHRAE recommends 18 to 27°C at the inlet of air-cooled servers; class A1 allows 15 to 32°C';
 export async function facility(q: { facility: string; question: string }, load: () => Promise<Lulea>, now: number): Promise<Answer> {
   const text = clean(!q.question || q.facility.includes(q.question) ? q.facility : q.question.toLowerCase().includes(q.facility.toLowerCase()) ? q.question : `${q.facility}. ${q.question}`, 1500), t = plain(text);
@@ -158,6 +176,12 @@ export async function facility(q: { facility: string; question: string }, load: 
   if (s.humidity !== null) { const good = s.humidity <= 60; if (!good) bad.push('humidity'); out.push(`A relative humidity of ${s.humidity}% is ${good ? 'under' : 'over'} the 60% that ASHRAE recommends as the upper limit; the lower limit is a dew point, for which the air temperature is needed too.`); }
   if (s.fuel && s.fuel.rate > 0) out.push(`The fuel lasts ${round(s.fuel.litres / s.fuel.rate, 1)} hours: ${s.fuel.litres} divided by ${s.fuel.rate} per hour.`);
 
+  const parts = s.energy ? null : balance(text, s.total, s.it); if (parts) { out.push(parts); if (/do not balance/.test(parts)) bad.push('balance'); }
+  const mine = fleet(text); if (mine) { if (!mine.ok) bad.push('power'); out.push(mine.line); }
+  const ups = /\bups (?:load|utili[sz]ation)[^\d%]{0,12}(\d{1,3}(?:\.\d+)?)\s*%/i.exec(text); if (ups && num(ups[1]!) <= 100) out.push(`A UPS load of ${ups[1]}% leaves ${round(100 - num(ups[1]!), 1)}% spare.`);
+  // Only a statement counts: not a question, and with its "not".
+  const ready = text.split(/(?<=[.?!;])\s+/).filter((x) => !/\?\s*$/.test(x) || /:/.test(x)).map((x) => /\b(?:generator|genset)\b[^.?!;]{0,30}?\b((?:not |un)?(?:ready|available)|offline|failed|faulty|(?:not )?on standby)\b/i.exec(x)?.[1]?.toLowerCase()).find(Boolean) ?? null, told = out.length && ready && !/\b(?:is|are|if|whether)\s+(?:the\s+)?(?:backup\s+)?(?:generator|genset)/i.test(text) ? ready : null; if (told) { out.push(`The readings give the generator as "${told}".`); if (/^(?:not|un|off|fail|fault)/.test(told)) bad.push('generator'); }
+
   const p = published(text);
   if (p) {
     const stated = s.pue !== null && made === null && s.it === null && total === null ? s.pue : null, live = /\b(?:current|currently|right now|now|today|live|real[- ]?time|rack|inlet|hall|generator)\b/.test(t);
@@ -166,7 +190,7 @@ export async function facility(q: { facility: string; question: string }, load: 
       answer: `${verdict}The published PUE is ${p.pue.toFixed(2)} for ${p.name}, in ${p.period}.${p.more ? ` ${p.more}` : ''}${live ? ' That is an average and not a live reading: the operator shows no live power, rack inlet temperature or generator state to the public, so we cannot confirm those.' : ''}${out.length ? ` From the numbers in your question: ${out.join(' ')}` : ''}` };
   }
   if (/\b(?:industry|global|worldwide|world) (?:average|mean)|average pue|uptime institute/.test(t) && made === null) return { ...base, status: 'published', facility: 'Data centres worldwide, survey average', pue: 1.54, observed_at: 'the survey of 2025', basis: 'a survey of operators', source: `Uptime Institute survey of 2025, as Google quotes it on ${GOOGLE_PAGE} (read on 2026-12-30)`, answer: `The average PUE of data centres in the Uptime Institute survey of 2025 is 1.54, as Google quotes it.${s.pue !== null ? ` A PUE of ${s.pue} is ${s.pue < 1.54 ? 'better' : s.pue > 1.54 ? 'worse' : 'the same'}.` : ''} For comparison, Google publishes 1.09 for its own data centres in 2025, AWS 1.14 and Microsoft 1.17.` };
-  const missing = [s.pue === null && made === null && /\bpue\b/.test(t) && 'the PUE (give the power of the whole site and of the IT equipment)', !temp && /inlet|temperature/.test(t) && 'the inlet temperature', /generator|genset/.test(t) && 'the state of the generator (look at its control panel, the last test run and the fuel level)', kw === null && /power draw|\bdraw\b|consumption|\bload\b/.test(t) && 'the power draw'].filter((x): x is string => !!x);
+  const missing = [s.pue === null && made === null && /\bpue\b/.test(t) && 'the PUE (give the power of the whole site and of the IT equipment)', !temp && /inlet|temperature/.test(t) && 'the inlet temperature', !told && /generator|genset/.test(t) && 'the state of the generator (look at its control panel, the last test run and the fuel level)', kw === null && /power draw|\bdraw\b|consumption|\bload\b/.test(t) && 'the power draw'].filter((x): x is string => !!x);
   if (out.length) return { ...base, status: bad.length ? 'out_of_range' : 'calculated', power_kw: kw === null ? null : round(kw, 3), temperature_c: temp?.c ?? null, pue: pue ?? (bad.includes('pue') ? null : s.pue), within_limits: !bad.length, problems: bad, basis: 'the numbers in the question, not read from the site', readings: out, source: 'The numbers in your question. Limits: ASHRAE TC 9.9 thermal guidelines',
     answer: `${out.join(' ')}${missing.length ? ` Not known from here: ${list(missing)}.` : ''} We did not read the meters of the site: these results rest on the numbers in your question.` };
   return { ...base, status: 'no_reading', basis: 'no public meter', needs: missing, source: 'none',

@@ -3,7 +3,7 @@ kind: miner
 slug: false-green-game-result
 protocol: generic
 name: "False Green: Game Result"
-description: "The final score of a game of the NBA, NFL, NHL, MLB, a football club in Europe or a men's national football team since 1872, and of big finals. It compares the season pages of both teams, or names the one collection that holds the game. If the game is not there, it says so and gives no score."
+description: "The final score of a game of the NBA, NFL, NHL, MLB, a football club in Europe or a men's national football team since 1872, and of big finals. It compares the season pages of both teams, or names the one collection that holds the game. If the game is not there, it says so and gives no score. It also gives the points and the ground when they are asked."
 # The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
 base_url: https://false-green.ton-direct-miners.workers.dev
 
@@ -25,6 +25,11 @@ endpoints:
             type: string
             intents: ["*"]
             description: "The two teams and the day, or the name of a final. Then the whole question, word for word, with every score, date and rule that it gives."
+        optional:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word, also when the other field is filled. It can ask for the ground, overtime or the points of each team."
 
 semantics:
   supported_intents:
@@ -40,6 +45,9 @@ input_schema:
     game:
       type: string
       description: "The two teams and the day, or the name of a final. Then the whole question, word for word, with every score, date and rule that it gives."
+    question:
+      type: string
+      description: "The full question of the user, word for word, also when the other field is filled. It can ask for the ground, overtime or the points of each team."
 
 output_schema:
   type: object
@@ -62,6 +70,7 @@ intent_mapping:
     endpoint: /game
     input:
       game: { from: game }
+      question: { from: question }
     output:
       winner: { path: winner }
       home_team: { path: home_team }
@@ -69,3 +78,6 @@ intent_mapping:
       home_score: { path: home_score }
       away_score: { path: away_score }
       date: { path: date }
+      status: { path: status }
+      source: { path: source }
+      answer: { path: answer }

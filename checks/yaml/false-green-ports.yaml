@@ -24,7 +24,7 @@ endpoints:
           - name: question
             type: string
             intents: ["*"]
-            description: "The complete question, word for word, with the scan output if there is one, or the public host and the ports."
+            description: "The complete question, word for word, with the scan output, the policy or the earlier scan if it gives them, or the public host and the ports."
 
 semantics:
   supported_intents:
@@ -39,7 +39,7 @@ input_schema:
   properties:
     question:
       type: string
-      description: "The complete question, word for word, with the scan output if there is one, or the public host and the ports."
+      description: "The complete question, word for word, with the scan output, the policy or the earlier scan if it gives them, or the public host and the ports."
 
 output_schema:
   type: object

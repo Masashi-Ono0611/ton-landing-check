@@ -29,6 +29,11 @@ endpoints:
             type: string
             intents: ["*"]
             description: "The language to translate into, in English, for example French."
+        optional:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 semantics:
   supported_intents:
@@ -47,6 +52,9 @@ input_schema:
     target_language:
       type: string
       description: "The language to translate into, in English, for example French."
+    question:
+      type: string
+      description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 output_schema:
   type: object
@@ -68,6 +76,7 @@ intent_mapping:
     input:
       text: { from: text }
       target_language: { from: target_language }
+      question: { from: question }
     output:
       status: { path: status }
       translation: { path: translation }

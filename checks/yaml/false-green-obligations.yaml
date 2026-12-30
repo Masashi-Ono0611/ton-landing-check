@@ -25,6 +25,11 @@ endpoints:
             type: string
             intents: ["*"]
             description: "The complete text of the contract, word for word, with the date of the check if the question names one."
+        optional:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 semantics:
   supported_intents:
@@ -40,6 +45,9 @@ input_schema:
     contract:
       type: string
       description: "The complete text of the contract, word for word, with the date of the check if the question names one."
+    question:
+      type: string
+      description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 output_schema:
   type: object
@@ -59,6 +67,7 @@ intent_mapping:
     endpoint: /obligations
     input:
       contract: { from: contract }
+      question: { from: question }
     output:
       status: { path: status }
       verdict: { path: verdict }

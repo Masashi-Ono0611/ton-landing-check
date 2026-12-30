@@ -4,7 +4,7 @@ import { entries, ledger, order, papersIn, read, sums } from '../src/books.ts';
 import { cert, covers, firstCert, hello, readLeaf, type Leaf, type Wire } from '../src/cert.ts';
 import { chainOf } from '../src/chain.ts';
 import { contract, read as rules } from '../src/contract.ts';
-import { inside, ip, num } from '../src/ip.ts';
+import { asked, inside, ip, num } from '../src/ip.ts';
 import { forget } from '../src/price.ts';
 import type { Lists } from '../src/sanctions.ts';
 import { UpstreamError } from '../src/errors.ts';
@@ -68,6 +68,18 @@ describe('ip', () => {
     expect(inside(num('1.10.31.255')!, '1.10.16.0/20')).toBe(true); expect(inside(num('1.10.32.0')!, '1.10.16.0/20')).toBe(false); expect(inside(num('::1')!, '0.0.0.0/0')).toBe(false);
   });
   it.each([['1.10.16.9', 'malicious'], ['6.6.6.6', 'malicious'], ['7.7.7.7', 'suspicious'], ['9.8.7.6', 'anonymous'], ['4.4.4.4', 'not listed'], ['7[.]7[.]7[.]7:443', 'suspicious']])('grades %s as %s', async (x, v) => { list(); expect((await ip({ ip: x })).verdict).toBe(v); });
+  it('reads the evidence, the labels and the names in a question about an address', () => {
+    const x = { ip: '9.9.9.1', special: null, verdict: 'not listed' }, own = 'Reputation of 9.9.9.1 from telemetry: [92% abuse confidence, 850 credential-stuffing hits]. Classify risk verdict (BENIGN, HIGH_RISK, INTERNAL_PRIVATE, or RESERVED_BOGON).';
+    expect(asked(own, x).lead).toMatch(/^HIGH_RISK\. Your own data \(92% abuse confidence, 850 credential-stuffing hits\) describes an attack/);
+    expect(asked(own, { ...x, special: 'it is a private network address' }).lead).toBe('INTERNAL_PRIVATE. ');
+    expect(asked(own.replace(/\[.*\]/, 'none'), x).lead).toBe('BENIGN. ');
+    expect(asked('Is 9.9.9.1 malicious? Answer true or false.', x).lead).toBe('Malicious: false. ');
+    expect(asked('0 failed logins and 5% abuse confidence for 9.9.9.1', x).lead).toMatch(/weak evidence/);
+    expect(asked('Is 9.9.9.1 on the Feodo Tracker, and which malware family?', x).note).toMatch(/do not read the Feodo Tracker.*malware family/);
+    expect(asked('Is 9.9.9.1 bad?', x)).toEqual({ lead: '', note: '', bad: false });
+    for (const t of ['100 requests with no failed logins from 9.9.9.1', '99% confidence that 9.9.9.1 is benign', '8.8.8.8 made 500 failed logins. Is 9.9.9.1 malicious?', '19.9.9.1 made 500 failed logins. Is 9.9.9.1 malicious?', '9.9.9.1 had fewer than 5 failed logins']) expect(asked(t, x).bad).toBe(false);
+    expect(asked('Classify 9.9.9.1 as UNSAFE or SAFE', x).lead).toBe('SAFE. ');
+  });
   it('gives no reputation to a private address, without any request', async () => { web(() => undefined); expect(await ip({ ip: '10.0.0.5:22' })).toMatchObject({ status: 'not_public', malicious: false }); });
   it('names the lists that it could not read, and stops when there are too few', async () => {
     list({ cinsscore: 500 }); expect((await ip({ ip: '4.4.4.4' })).answer).toMatch(/Not read at the moment: CINS Army/); forget();

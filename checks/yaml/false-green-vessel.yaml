@@ -77,3 +77,6 @@ intent_mapping:
       longitude: { path: longitude }
       course_deg: { path: course_deg }
       observed_at: { path: observed_at }
+      status: { path: status }
+      source: { path: source }
+      answer: { path: answer }

@@ -29,6 +29,11 @@ endpoints:
             type: string
             intents: ["*"]
             description: "The output of the model that is evaluated, complete, word for word."
+        optional:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 semantics:
   supported_intents:
@@ -47,6 +52,9 @@ input_schema:
     output:
       type: string
       description: "The output of the model that is evaluated, complete, word for word."
+    question:
+      type: string
+      description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 output_schema:
   type: object
@@ -68,6 +76,7 @@ intent_mapping:
     input:
       task: { from: task }
       output: { from: output }
+      question: { from: question }
     output:
       status: { path: status }
       rating: { path: rating }

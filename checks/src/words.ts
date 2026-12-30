@@ -162,10 +162,10 @@ const lost = (a: string, b: string) => {
   // "2 boxes" can become "two boxes". But if another number came in, the small one was changed.
   return [...marks, ...gone.filter((n) => n.length > 1 || extra.length > 0)];
 };
-export const translate = (q: { text: string; target_language: string }, ask: Ask): Promise<Answer> => quota(async () => {
+export const translate = (q: { text: string; target_language: string; request?: string }, ask: Ask): Promise<Answer> => quota(async () => {
   const text = input(q.text, 'text'), target = clean(q.target_language, 60);
   const rules = (more: string) => `You are a professional translator. ${FENCE} Form: {"translations":[""],"source_language":"","target_language":"","unsure":[""]}.
-${target ? `Translate the whole text into ${JSON.stringify(target)}.` : 'The request around the material names the language. Translate only the material.'} "translations": one entry with the translation alone. Natural, with the same meaning, tone and form of address. Keep every number, name, link, tag and placeholder. An idiom gets the idiom of the other language, not its words. "unsure": only if a word has a second possible meaning here that would change the translation: "the word = the other translation", at most 2, else []. The names of the languages in English.${more}`;
+${target ? `Translate the whole text into ${JSON.stringify(target)}.` : 'The request around the material names the language. Translate only the material.'} "translations": one entry with the translation alone. Natural, with the same meaning, tone and form of address. Keep every number, name, link, tag and placeholder. An idiom gets the idiom of the other language, not its words. "unsure": only if a word has a second possible meaning here that would change the translation: "the word = the other translation", at most 2, else []. The names of the languages in English.${q.request ? ` The request, ${target ? 'for its wishes on style, tone and variant only' : 'which names the language'}: ${JSON.stringify(clean(q.request, 500))}` : ''}${more}`;
   let r = await ask(rules(''), text, 'translations', 'strong');
   const out = () => (Array.isArray(r.translations) ? r.translations : []).map(str).filter(Boolean).join('\n');
   let gone = target ? lost(text, out()) : [];

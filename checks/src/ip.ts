@@ -53,7 +53,36 @@ export function address(raw: string): { at: { bits: 32 | 128; n: bigint }; plain
   return { at, plain, special: SPECIAL.find(([c]) => inside(at, c))?.[1] ?? null };
 }
 
-export async function ip(q: { ip: string }, open: Open = new Map(), now = Date.now()): Promise<Answer> {
+/** Lists that people name and that this check does not read. */
+const OTHER: [RegExp, string][] = [[/feodo|ipblocklist\.json/i, 'the Feodo Tracker of abuse.ch'], [/abuseipdb/i, 'AbuseIPDB'], [/virus\s?total/i, 'VirusTotal'], [/greynoise/i, 'GreyNoise'], [/threatfox/i, 'ThreatFox'], [/urlhaus/i, 'URLhaus'], [/\botx\b|alienvault/i, 'AlienVault OTX'], [/talos/i, 'Cisco Talos'], [/shodan/i, 'Shodan']];
+
+/** The parts of a question that go past "is it on a list": evidence that it brings, its own labels, lists that we do not read, and dates. */
+export function asked(question: string, x: { ip: string; special: string | null; verdict: string }): { lead: string; note: string; bad: boolean } {
+  // With a second address in the question, we cannot tell which one the evidence is about.
+  const text = clean(question, 1500), rest = text.replace(new RegExp(`(?<![\\d.:])${x.ip.replace(/\./g, '\\.')}(?![\\d:]|\\.\\d)`, 'gi'), ' '), log = /\b\d{1,3}(?:\.\d{1,3}){3}\b/.test(rest) ? '' : rest;
+  // A number before the name of an attack is evidence. "No failed logins" and "0 hits" are not.
+  const seen = [...log.matchAll(/(?<!\b(?:than|under|below|most|to|zero|no)\s)\b(\d[\d,]*)\s+((?:[a-z-]+\s+){0,2}?(?:credential[- ]stuffing|brute[- ]?force|failed (?:ssh |login |rdp )?(?:logins?|attempts?|passwords?)|port[- ]?scans?|sql injections?|exploit|abuse reports?|malicious)(?:\s+(?:hits|attempts?|requests?|logins?|reports?|attacks?|events?))?)/gi)].filter((m) => Number(m[1]!.replaceAll(',', '')) > 0 && !/\b(?:no|not|non|without|zero|with|and|or)\b/i.test(m[2]!));
+  const sure = /(\d{1,3}(?:\.\d+)?)\s*%\s*(?:abuse|threat|malicious|fraud)\s*(?:confidence|score)/i.exec(log), pct = sure && Number(sure[1]) <= 100 ? Number(sure[1]) : null;
+  const facts = [...(pct === null ? [] : [`${pct}% abuse confidence`]), ...seen.map((m) => `${m[1]} ${m[2]!.toLowerCase()}`)];
+  const bad = !x.special && ((pct !== null && pct >= 75) || (pct === null && seen.length > 0));
+  // Labels such as BENIGN or HIGH_RISK, when the question names at least two of them.
+  const labels = [...new Set(text.match(/\b[A-Z]{4,}(?:_[A-Z]+)*\b/g) ?? [])], pick = (re: RegExp) => labels.find((l) => re.test(l));
+  const kind = x.special ? (/private|loopback|link-local/i.test(x.special) ? pick(/PRIVATE|INTERNAL/) ?? pick(/RESERVED|BOGON/) : pick(/RESERVED|BOGON/)) ?? pick(/^(?:BENIGN|CLEAN|SAFE)/) : bad || x.verdict === 'malicious' ? pick(/^(?:HIGH|MALICIOUS|BLOCK)/) : x.verdict === 'suspicious' || (pct !== null && pct >= 25) ? pick(/MEDIUM|SUSPICIOUS|MODERATE/) : x.verdict === 'not listed' && !facts.length ? pick(/^(?:BENIGN|CLEAN|SAFE|LOW)/) : undefined;
+  const label = labels.length > 1 && /classif|verdict|label|one of/i.test(text) ? kind : undefined;
+  const lead = `${label ? `${label}. ` : ''}${facts.length && !x.special ? `Your own data (${facts.join(', ')}) ${bad ? 'describes an attack, and it counts more than a list: block the address, or limit it' : 'is weak evidence alone'}. We cannot check that data. ` : ''}${/\btrue or false\b/i.test(text) ? `Malicious: ${bad || x.verdict === 'malicious'}. ` : ''}`;
+  const named = OTHER.filter(([re]) => re.test(text)).map(([, n]) => n), old = /first[- ]?seen|last[- ]?seen|histor|record dates?/i.test(text), family = /malware famil|\bc2\b|botnet/i.test(text);
+  const note = x.special ? '' : `${named.length ? ` We do not read ${list(named)}, so we cannot say what stands there: look there too.` : ''}${old ? ' The lists that we read hold only the state of today: they give no first or last date and no related domain, so we name none.' : ''}${family ? ' None of the lists that we read names a malware family for this address.' : ''}`;
+  return { lead, note, bad };
+}
+
+export async function ip(q: { ip: string; question?: string }, open: Open = new Map(), now = Date.now()): Promise<Answer> {
+  const d = await look(q, open, now), more = q.question ? asked(q.question, { ip: d.ip as string, special: d.status === 'not_public' ? d.answer : null, verdict: d.verdict as string }) : null;
+  if (!more) return d;
+  if (!more.bad || d.malicious) return { ...d, answer: `${more.lead}${d.answer}${more.note}` };
+  return { ...d, status: 'your_data', verdict: 'malicious by your data', malicious: true, risk_score: 85, answer: `${more.lead}The lists alone would give less. ${d.answer.replace(/^[^:]*: /, '')}${more.note}` };
+}
+
+async function look(q: { ip: string }, open: Open, now: number): Promise<Answer> {
   const { at, plain, special } = address(q.ip), as_of = new Date(now).toISOString();
   if (special) return { status: 'not_public', ip: plain, verdict: 'not applicable', malicious: false, risk_score: 0, listed_on: [], lists_read: 0, network: null, operator: null, source: 'the IANA registry of special addresses', as_of, answer: `No public reputation: ${plain} is ${special}. It cannot be reached from the internet, so it has no public reputation, and no blocklist can say anything about it. If it shows up in a log, the traffic came from inside, or the entry is wrong.` };
   // Team Cymru answers over DNS: the network of an address, then the name of its operator.

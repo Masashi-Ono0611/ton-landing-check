@@ -74,3 +74,6 @@ intent_mapping:
       refundable: { path: refundable }
       change_fee: { path: change_fee }
       rules: { path: rules }
+      status: { path: status }
+      source: { path: source }
+      answer: { path: answer }

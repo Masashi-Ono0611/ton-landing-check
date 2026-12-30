@@ -75,3 +75,6 @@ intent_mapping:
       conditions: { path: conditions }
       verified: { path: verified }
       sources: { path: sources }
+      status: { path: status }
+      source: { path: source }
+      answer: { path: answer }

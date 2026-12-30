@@ -8,6 +8,7 @@ import { lookupTx } from './lookup';
 import { route } from './route';
 import { signed } from './signed';
 import { validator } from './validator';
+import { tidied } from '../../checks/src/tidy';
 import { crossing } from './crossing';
 import { conflicts, verify } from './verify';
 import { findTonAddress } from './chains';
@@ -19,7 +20,7 @@ import { balance, gas, liquidity, supply, type Answer } from './services';
 const inWords = (finding: unknown, real: unknown, no: string) => ({ verdict: real === true ? 'Authentic' : real === false ? no : 'Inconclusive', finding });
 
 /** Names of parameters that the log may hold. */
-const KNOWN = new Set(['account', 'address', 'amount', 'asset', 'block', 'block_height', 'brand', 'chain', 'chains', 'checksum', 'code', 'currency', 'document', 'domain', 'efficiency', 'from', 'memo', 'merchant', 'metric', 'name', 'network', 'order_id', 'pool', 'product', 'protocol', 'record_type', 'reference', 'signature', 'signer', 'since', 'timestamp', 'to', 'token', 'tx_hash', 'type', 'unit', 'validator', 'validator_index']);
+const KNOWN = new Set(['question', 'account', 'address', 'amount', 'asset', 'block', 'block_height', 'brand', 'chain', 'chains', 'checksum', 'code', 'currency', 'document', 'domain', 'efficiency', 'from', 'memo', 'merchant', 'metric', 'name', 'network', 'order_id', 'pool', 'product', 'protocol', 'record_type', 'reference', 'signature', 'signer', 'since', 'timestamp', 'to', 'token', 'tx_hash', 'type', 'unit', 'validator', 'validator_index']);
 
 const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
   '/invoice': async (q) => {
@@ -63,16 +64,32 @@ const json = (body: unknown, status = 200) => Response.json(body, { status, head
  */
 const READERS = 16;
 
-type Env = { READER: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } } };
+/** For these, the question itself often brings the numbers: quotes, rates, an order and its payment. */
+const FACTS = new Set(['/invoice', '/route', '/yield', '/crossing']);
+
+type Env = { CHECKS?: { fetch(url: string): Promise<Response> }; READER: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } } };
+
+/** Puts the answer that follows from the facts of the question before our own finding. Without such an answer, our finding stays as it is. */
+export async function reply(req: Request, res: Response, checks: NonNullable<Env['CHECKS']>): Promise<Response> {
+  const { pathname, searchParams } = new URL(req.url), question = searchParams.get('question')?.trim(); if (!question || question.length > 9000 || res.status >= 500) return res;
+  const own = await res.clone().json() as Record<string, unknown>, finding = String(own.answer ?? own.error ?? '').slice(0, 900);
+  try {
+    const r = await checks.fetch(`https://checks.local/reply?${new URLSearchParams({ for: pathname, question, status: String(own.status ?? 'not_checked'), finding })}`), a = await r.json() as Record<string, unknown>;
+    if (!r.ok || !['from_your_facts', 'facts_not_enough'].includes(String(a.status))) return res;
+    const looked = res.ok && !['not_checked', 'source_not_available'].includes(String(own.status));
+    return json({ ...own, error: undefined, ...a, ...(looked && { answer: `${a.answer} Our own check: ${own.answer}`, source: `${a.source}. Also: ${own.source ?? 'public nodes'}` }) });
+  } catch (e) { console.error('reply', String(e)); return res; }
+}
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
-    const { pathname } = new URL(req.url);
+  async fetch(raw: Request, env: Env): Promise<Response> {
+    const { pathname } = new URL(raw.url), req = tidied(raw);
     if (req.method !== 'GET') return json({ error: 'Use GET.' }, 405);
     if (pathname === '/') return json({ service: 'ton-direct-miners', routes: Object.keys(ROUTES) });
     if (!ROUTES[pathname]) return json({ error: 'Not found.' }, 404);
     try {
-      return await env.READER.get(env.READER.idFromName(`reader-${Math.floor(Math.random() * READERS)}`)).fetch(req);
+      const res = await env.READER.get(env.READER.idFromName(`reader-${Math.floor(Math.random() * READERS)}`)).fetch(req);
+      return FACTS.has(pathname) && env.CHECKS ? await reply(req, res, env.CHECKS) : res;
     } catch (e) {
       console.error(pathname, e);
       return json({ error: 'The reader stopped before it had an answer. Try again.' }, 502);

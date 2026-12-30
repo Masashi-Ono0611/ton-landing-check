@@ -29,6 +29,11 @@ endpoints:
             type: string
             intents: ["*"]
             description: "Source and destination chains, for example base to arbitrum."
+        optional:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 semantics:
   supported_intents:
@@ -47,6 +52,9 @@ input_schema:
     chains:
       type: string
       description: "Source and destination chains, for example base to arbitrum."
+    question:
+      type: string
+      description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 output_schema:
   type: object
@@ -68,9 +76,12 @@ intent_mapping:
     input:
       reference: { from: reference }
       chains: { from: chains }
+      question: { from: question }
     output:
       address: { path: address }
       status: { path: status }
       chains: { path: chains }
       consistent: { path: consistent }
       summary: { path: summary }
+      source: { path: source }
+      answer: { path: answer }

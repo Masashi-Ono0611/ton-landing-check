@@ -129,11 +129,14 @@ export function find(text: string, lists: Lists): Hit[] {
   return [...top.values()].sort((a, b) => rank[b.level] - rank[a.level] || b.score - a.score);
 }
 
-export function sanctions(q: { name: string; list: string }, lists: Lists, now: number): Answer {
+export function sanctions(q: { name: string; list: string; question?: string }, lists: Lists, now: number): Answer {
   const text = q.name.trim();
   if (!text) throw new InputError('Give "name": a person, a company, a ship or a wallet address.');
   if (text.length > 200) throw new InputError('"name" is too long.');
-  const want = q.list.toLowerCase().replace(/\b(hm|his majesty'?s) treasury/g, 'hmt').replace(/\b(u)\.(s|n|k)\.(a\.)?/g, '$1$2').replace(/\be\.u\./g, 'eu').replace(/ofac[- ]other/g, 'non-sdn');
+  // In a whole question only the names of lists count, and "tell us" is not the USA.
+  const from = q.list.trim() || q.question || '', at = from.toLowerCase().indexOf(text.toLowerCase());
+  const whole = !q.list.trim() || from.split(/\s+/).length > 6 || (from.length > text.length && at >= 0), given = whole && at >= 0 ? `${from.slice(0, at)} ${from.slice(at + text.length)}` : from;
+  const want = (whole ? [...given.replace(/\b(?:hm|his majesty'?s) treasury/gi, 'HMT').replace(/\b(U)\.(S|N|K)\./g, '$1$2').matchAll(/\b(?:US|UN|UK|EU|(?:non[- ]?)?SDN|SSI|(?:united) (?:states|nations|kingdom)|ofac(?:[- ](?:other|consolidated))?|ofsi|hmt|unsc|european union|security council|treasury|entity list|seco|swiss|switzerland|dfat|australian?|canadian?|sema|japan(?:ese)?|interpol|world bank)\b/gi)].map((m) => m[0]).filter((m) => m !== 'us').join(' ') : from).toLowerCase().replace(/\b(hm|his majesty'?s) treasury/g, 'hmt').replace(/\b(u)\.(s|n|k)\.(a\.)?/g, '$1$2').replace(/\be\.u\./g, 'eu').replace(/ofac[- ]other/g, 'non-sdn');
   const all: Entry['l'][] = ['SDN', 'OFAC-other', 'UN', 'UK', 'EU'];
   // "Consolidated" is a word of the EU and the UN as well.
   const other = /non[- ]?sdn|\bssi\b|sectoral/.test(want) || (/consolidated/.test(want) && /ofac|\bus\b|usa|treasury|united states/.test(want) && !/\beu\b|europ|\bun\b|united nations|\buk\b|brit/.test(want)), sdn = /sdn|specially designated/.test(want.replace(/non[- ]?sdn/g, ''));
