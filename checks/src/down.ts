@@ -1,4 +1,5 @@
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
+import { elsewhere, frontDoor, type Place } from './elsewhere.ts';
 import { grab, list, plain } from './get.ts';
 import { health } from './health.ts';
 import { cached, ago, type Open } from './price.ts';
@@ -29,7 +30,21 @@ export const siteOf = (t: string) => { const m = /\bhttps?:\/\/[^\s"'<>)]+/i.exe
 export const guessed = (t: string) => { const m = /^\W*(?:is|are|check (?:if|whether)|has|can you check (?:if|whether))\s+(?:the\s+)?([a-z][a-z0-9]{2,20})(?:'s)?(?:\s+(?:website|site|app|service|api|servers?|platform))?\s+(?:is\s+)?(?:currently\s+|really\s+|still\s+)?(?:down|up|online|offline|working|available|reachable|operational|running|having|experiencing|back)\b/i.exec(t)?.[1]?.toLowerCase(); return m && !/^(?:my|our|your|this|that|the|there|any|server|website|site|service|internet|network|system|app|api|host|database|everything|anything|email|wifi|production|staging|all|it|its)$/.test(m) ? `${m}.com` : null; };
 /** Statuspage writes times with the offset of the company. */
 const utc = (s: string) => { const t = Date.parse(s); return Number.isFinite(t) ? new Date(t).toISOString() : s; };
-export async function down(q: { question: string }, open: Open = new Map(), now = Date.now(), get: (host: string) => Promise<Summary> = (host) => read<Summary>(host, '/api/v2/summary.json', 9, 2), probe = health): Promise<Answer> {
+const SILENT = /no answer within|the connection failed/;
+/** A site that gives us no answer for some seconds is asked from other places too. When they get one, there is no reason to wait longer for ours. */
+export async function views(site: string, probe: typeof health, far: (site: string) => Promise<Place[]>, patience = 5000): Promise<{ seen: Answer | null; places: Place[] }> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const own = probe({ url: site, expect: '' }).catch((e) => { if (e instanceof InputError || e instanceof UpstreamError) return null; throw e; }), late = new Promise<'late'>((go) => { timer = setTimeout(() => go('late'), patience); });
+  const first = await Promise.race([own, late]).finally(() => clearTimeout(timer)), mute = (a: Answer | null) => !!a && a.status === 'unhealthy' && a.reachable !== true && SILENT.test(String(a.answer));
+  if (first !== 'late' && !mute(first)) return { seen: first, places: [] };
+  const asked = far(site).catch((): Place[] => []), settled = first === 'late' ? await Promise.race([own.then((a) => (mute(a) ? asked.then(() => a) : a)), asked.then((p) => (p.length > 1 ? null : own))]) : first;
+  if (settled && !mute(settled)) return { seen: settled, places: [] };
+  const door = frontDoor(site), places = await asked;
+  return { places, seen: settled ?? { status: 'unhealthy', reachable: false, http_status: null, answer: `${clean(site.replace(/^https?:\/\//i, ''), 80)} gave our own network no answer in time.${door ? '' : ' This is one place only.'}` } };
+}
+/** One line for each place: "Finland (HTTP 200)". */
+const placeName = (() => { let names: Intl.DisplayNames | null = null; return (c: string) => { try { names ??= new Intl.DisplayNames(['en'], { type: 'region' }); return names.of(c) ?? c; } catch { return c; } }; })();
+export async function down(q: { question: string }, open: Open = new Map(), now = Date.now(), get: (host: string) => Promise<Summary> = (host) => read<Summary>(host, '/api/v2/summary.json', 9, 2), probe = health, far_: (site: string) => Promise<Place[]> = (site) => elsewhere(site)): Promise<Answer> {
   const text = clean(q.question, 1200); if (!text) throw new InputError('Give "question": the service or the address, for example "Is GitHub down?" or "Is https://example.com up?".');
   const region = /\b[a-z]{2}(?:-gov)?-(?:north|south|east|west|central)[a-z]*-\d\b/i.exec(text)?.[0]?.toLowerCase() ?? null;
   // "app.vercel.app" is a site of a customer and no question about Vercel, so an address names a service only when it is the front page of that service.
@@ -37,11 +52,13 @@ export async function down(q: { question: string }, open: Open = new Map(), now 
   // Readings of somebody else and a question what they mean: a request to the address of the example would answer another question.
   if ((told && /(?:^|[/.])example\.(?:com|org|net)\b/i.test(told) && /\b(?:reports?|reported|saw|sees|returned|time-?outs?|samples?|readings?|while|succeed(?:s|ed)?|fail(?:s|ed)?)\b/i.test(text)) || /\b(?:conclusion|conclude|compute|calculate|root cause|what does (?:this|that|it) (?:mean|show|suggest)|most likely|false (?:alarm|positive))\b/i.test(bare)) return { ...base, status: 'not_known', up: null, incidents: [], affected: [], source: 'none', answer: 'Not known: the question is about readings that we did not take, and they do not settle it by themselves.' };
   const far = !!page && !page.host;
-  const [said, seen, sky] = await Promise.all([
+  const [said, look, sky] = await Promise.all([
     page?.host ? cached(open, `down ${page.host}`, 60, async () => { const r = await get(page.host!); if (typeof r.status?.indicator !== 'string' || !Array.isArray(r.components) || !r.components.some((c) => !c.group && typeof c.status === 'string')) throw new UpstreamError(`${page.host}: no state in the summary`); return r; }).catch((e) => { if (e instanceof UpstreamError) return 'lost' as const; throw e; }) : null,
-    site ? probe({ url: site, expect: '' }).catch((e) => { if (e instanceof InputError || e instanceof UpstreamError) return null; throw e; }) : null,
+    site ? views(site, probe, far_) : null,
     far ? cached(open, `down ${page.label} ${region}`, 60, () => cloud(page, region)).catch((e) => { if (e instanceof UpstreamError || e instanceof SyntaxError) return null; throw e; }) : null,
   ]);
+  // Other places see the front page only. A full address can be broken behind a front page that works.
+  const deep = !!site && /^[^/?#]+(?:\/.|\/?[?#])/.test(site.replace(/^https?:\/\//i, '')), seen = look?.seen ?? null, places = look?.places ?? [], open3 = places.filter((p) => p.code !== null && p.code < 500);
   if (sky && page) {
     const who = page.amazon ? `AWS${region ? `, ${region}` : ''}` : page.workspace ? 'Google Workspace' : 'Google Cloud', hard = region !== null && sky.open.some((i) => i.impact === 'outage'), own = seen ? ` Our own request: ${seen.answer}` : '';
     const lines = sky.open.slice(0, 4).map((i) => `"${i.name}" (${i.impact.toLowerCase().replace(/_/g, ' ')}, since ${i.created_at.slice(0, 16).replace('T', ' ')} UTC)`);
@@ -59,23 +76,32 @@ export async function down(q: { question: string }, open: Open = new Map(), now 
     state = own ? (own.status === 'operational' ? 'up' : /major|full/.test(own.status ?? '') ? 'down' : own.status === 'under_maintenance' ? 'maintenance' : 'partly_down') : /critical/.test(level) || (all.length && hard.length === all.length) ? 'down' : /major/.test(level) || (all.length && bad.length === all.length && bad.every((c) => /outage/.test(c.status ?? ''))) ? 'partly_down' : !bad.length && !incidents.length ? 'up' : level === 'maintenance' || bad.every((c) => c.status === 'under_maintenance') && bad.length ? 'maintenance' : 'up_with_problems';
     const who = named ? `${page!.label}, ${clean(named, 60)}` : page!.label;
     parts.push({ up: `${who} is up: its status page reports ${named ? 'this part as working' : `all ${all.length || ''} parts as working`.replace('  ', ' ')}.`, down: `${who} is down, says its own status page.`, partly_down: `${who} is partly down, says its own status page.`, maintenance: `${who} is in maintenance, says its own status page.`, up_with_problems: `${who} is up, with a problem in some parts: "${clean(said.status?.description ?? '', 80)}".` }[state]!);
+    // Who gives an address asks about that address. When it works, trouble in other parts of the company is one sentence and not the result.
+    if (told && !own && state === 'up_with_problems' && seen?.status === 'healthy') { state = 'up'; parts.splice(0, parts.length, `The status page of ${page!.label} names trouble elsewhere: "${clean(said.status?.description ?? '', 80)}"${affected.length ? `, ${affected.length} of ${all.length} parts` : ''}${incidents.length ? `, ${incidents.length} open incident${incidents.length === 1 ? '' : 's'}` : ''}. Your address answered normally.`); }
+    else {
     if (affected.length) parts.push(`Not normal now: ${list(affected.slice(0, 5).map((c) => `${c.name} (${WORD[c.state] ?? clean(c.state, 30)})`))}${affected.length > 5 ? `, and ${affected.length - 5} more of ${all.length} parts` : ''}.`);
     parts.push(incidents.length ? `Open incidents: ${incidents.slice(0, 3).map((i) => `"${i.name}", ${i.stage}, since ${i.since.slice(0, 16).replace('T', ' ')} UTC${Date.parse(i.since) < now ? ` (${ago((now - Date.parse(i.since)) / 1000)})` : ''}`).join('; ')}${incidents.length > 3 ? `, and ${incidents.length - 3} more` : ''}.` : 'There is no open incident on the page.');
+    }
   } else if (page) parts.push(`The status page of ${page.label} gave no usable answer now.`);
   // Some sites drop requests from the networks of cloud providers. Silence towards us is no proof that the site is down for people.
-  const silent = !!seen && seen.status === 'unhealthy' && seen.reachable !== true && /no answer within|the connection failed/.test(String(seen.answer));
+  const silent = !!seen && seen.status === 'unhealthy' && seen.reachable !== true && (places.length > 0 || SILENT.test(String(seen.answer)));
   if (seen) {
     const ok = seen.status === 'healthy', bad = seen.status === 'unhealthy';
     // Who gives an address wants the result of that address first.
-    front.push(`${said && said !== 'lost' ? 'Our own request: ' : ''}${seen.answer}`);
-    if (silent) front.push('That does not settle it: some sites drop requests from the networks of cloud providers, and then a browser at home still opens them.');
-    if (!said || said === 'lost') state = silent ? 'no_answer_to_us' : ok || (seen.status === 'undetermined' && seen.reachable === true) ? 'up' : bad ? (seen.reachable === true && !(Number(seen.http_status) >= 500) ? 'up_with_problems' : 'down') : seen.status === 'degraded' ? 'up_with_problems' : 'undetermined';
-    else if (bad && !silent && state === 'up') { state = 'they_disagree'; front.unshift(`Two answers: the status page is green, but ${clean(site!, 80)} did not work for us.`); }
+    const host = clean(site!.replace(/^https?:\/\//i, '').replace(/\/.*$/, ''), 80), told3 = list(places.map((p) => `${placeName(p.country)} (${p.code === null ? 'no answer' : `HTTP ${p.code}${p.ms === null ? '' : `, ${Math.round(p.ms)} ms`}`})`));
+    if (silent && places.length > 1) {
+      front.push(open3.length === places.length ? `${host} is up: it answers in ${told3}.` : open3.length ? `${host} answers in some places and not in others: ${told3}.` : `${host} is down for everybody we could ask: ${told3}, and our own request got no answer either.`);
+      if (open3.length) front.push('It gave no answer to our own request, so it probably drops requests from networks of cloud providers. If it does not open for you, look at your own network first.');
+      if (deep) front.push(`They asked for the front page only, so we cannot say if ${clean(site!, 100)} itself works.`);
+    } else front.push(silent ? `${said && said !== 'lost' ? 'Our own request' : 'Not known'}: ${host} gave us no answer in time.` : `${said && said !== 'lost' ? 'Our own request: ' : ''}${seen.answer}`);
+    if (silent && places.length < 2) front.push('That does not settle it: some sites drop requests from the networks of cloud providers, and then a browser at home still opens them.');
+    if (!said || said === 'lost') state = silent ? (places.length < 2 ? 'no_answer_to_us' : open3.length === places.length ? (deep ? 'not_known' : 'up') : open3.length ? 'partly_down' : 'down') : ok || (seen.status === 'undetermined' && seen.reachable === true) ? 'up' : bad ? (seen.reachable === true && !(Number(seen.http_status) >= 500) ? 'up_with_problems' : 'down') : seen.status === 'degraded' ? 'up_with_problems' : 'undetermined';
+    else if (bad && (!silent || (places.length > 1 && !open3.length)) && state === 'up') { state = 'they_disagree'; front.unshift(`Two answers: the status page is green, but ${clean(site!, 80)} did not work for us.`); }
   }
   if (hunch && seen) {
-    if (seen.reachable !== true) return { ...base, status: 'not_known', up: null, incidents: [], affected: [], source: 'our own request', answer: `Not known: the question gives no address. We tried ${hunch}, a guess from the name, and it did not answer us. That can mean that the address is wrong. Give the address, and we ask it now.` };
+    if (seen.reachable !== true && !open3.length) return { ...base, status: 'not_known', up: null, incidents: [], affected: [], source: 'our own request', answer: `Not known: the question gives no address. We tried ${hunch}, a guess from the name, and it did not answer us. That can mean that the address is wrong. Give the address, and we ask it now.` };
     parts.push(`The question gives no address, so we asked ${hunch}, a guess from the name. The front page can work while a part behind the login does not.`);
   }
-  parts.push(`${said && said !== 'lost' ? 'A company fills its status page by hand, often some minutes late. ' : ''}${seen ? 'We asked two times from one place in the network, so a trouble in another region does not show.' : 'We did not send a request to the service itself; give an address and we do.'}`);
-  return { ...base, status: state, up: { up: true, up_with_problems: true, down: false }[state] ?? null, service: page?.label ?? clean(site!, 100), part: named, affected: affected.slice(0, 20), incidents: incidents.slice(0, 5), source: [said && said !== 'lost' ? `https://${page!.host}` : '', seen ? 'our own request' : ''].filter(Boolean).join('; '), answer: [...front, ...parts].join(' ') };
+  parts.push(`${said && said !== 'lost' ? 'A company fills its status page by hand, often some minutes late. ' : ''}${seen && silent && places.length > 1 ? `This is one moment, seen from ${places.length + 1} networks. The other places belong to Globalping.` : seen ? 'We asked two times from one place in the network, so a trouble in another region does not show.' : 'We did not send a request to the service itself; give an address and we do.'}`);
+  return { ...base, status: state, up: { up: true, up_with_problems: true, down: false }[state] ?? null, service: page?.label ?? clean(site!, 100), part: named, affected: affected.slice(0, 20), incidents: incidents.slice(0, 5), seen_from: places, source: [said && said !== 'lost' ? `https://${page!.host}` : '', seen ? 'our own request' : '', places.length ? `Globalping (${places.length} place${places.length === 1 ? '' : 's'})` : ''].filter(Boolean).join('; '), answer: [...front, ...parts].join(' ') };
 }

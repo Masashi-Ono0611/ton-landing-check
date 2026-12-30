@@ -59,3 +59,11 @@ describe('/game', () => {
     pages({ '2026–27 Los Angeles Lakers season': LAL }); expect(await game({ game: 'Lakers vs Celtics December 9 2026' }, now)).toMatchObject({ status: 'no_game_then', winner: null }); expect(await game({ game: 'Lakers vs Zorbia' }, now)).toMatchObject({ status: 'not_found' }); expect(await game({ game: 'the chess game' }, now)).toMatchObject({ status: 'not_known', winner: null });
   });
 });
+describe('a pair that only the table of the league holds', () => {
+  it('gives the score and says that the day is not known', async () => {
+    pages({ '2026–27 Super League Greece': '|name_ARIS= [[Aris Thessaloniki F.C.|Aris]]\n|name_AST = [[Asteras Tripolis F.C.|Asteras Tripolis]]\n|match_ARIS_AST=2–1\n' });
+    const r = await game({ game: 'Aris Saloniki against Asteras Tripolis' }, Date.parse('2026-12-30T00:00:00Z')); expect(r).toMatchObject({ status: 'final', home_team: 'Aris', home_score: 2, away_score: 1, winner: 'Aris', date: null }); expect(r.answer).toContain('holds no day');
+    pages({ '2026–27 Super League Greece': '|name_ARIS= [[Aris]]\n|name_AST = [[Asteras Tripolis]]\n|match_AST_ARIS=0–1\n' });
+    expect((await game({ game: 'Aris hosted Asteras Tripolis' }, Date.parse('2026-12-30T00:00:00Z'))).status).toBe('not_found'); expect((await game({ game: 'latest Aris v Asteras Tripolis' }, Date.parse('2026-12-30T00:00:00Z'))).status).toBe('not_found');
+  });
+});

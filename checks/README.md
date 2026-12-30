@@ -35,13 +35,13 @@ It comes from our [TON miners](../miners/README.md). There, a red light ("aborte
 | `/cert` | `SSL_VERIFICATION_CERT` | "It has a padlock" | Is the chain trusted, does the name fit, and when does it end? |
 | `/scan` | `URL_SCAN_VERDICT` | "No threat found" | Which lists were read, how old is the domain, and where does the link lead? |
 | `/evidence` | `RESEARCH_QUERY_GENERAL` | "Studies show" | Which studies, of which kind, and what do they conclude in their own words? |
-| `/down` | `SERVER_UPTIME_MONITOR_GENERAL` | "All systems operational" | Which parts and incidents are open on the status page now, and does our own request agree? |
+| `/down` | `SERVER_UPTIME_MONITOR_GENERAL` | "All systems operational" | Which parts and incidents are open on the status page now, and does our own request agree? When a site is silent to us, do three other places get an answer? |
 | `/picture` | `IMAGE_VERIFICATION_GENERAL` | "This photo shows ..." | Does the claim fit what can be seen, and what does the file say about its origin? Was it changed after its content credential was signed? Code calculates the hashes and the signature. For a file of NASA or Wikimedia Commons the record of the publisher stands beside it. A look alone never gives "real" or "fake". |
 | `/write` | `TEXT_GENERATION_GENERAL` | "Exactly 50 words" | Is it 50? Code counts words, sentences, lines, bullets, forbidden words and forbidden letters. The answer is only the text; a remark stands below it only when something is not met. |
 | `/rewrite` | `LANGUAGE_GENERATION_GENERAL` | "Same text, better tone" | Is each number of the old text still in the new one, with its sign? Did a new one come in? |
-| `/synthesis` | `RESEARCH_SYNTHESIS_GENERAL` | "Research agrees" | How many studies are for, against or undecided, in their own words, and why do they differ? |
+| `/synthesis` | `RESEARCH_SYNTHESIS_GENERAL` | "Research agrees" | How many studies are for, against or undecided, in their own words, and why do they differ? Results with intervals in the question are pooled by code (random effects, I²). |
 | `/code` | `CODE_GENERATION_GENERAL` | "Here is the code" | Does a second reading get the same results by hand? What was assumed? Was it run? (No.) |
-| `/task` | `TASK_COMPLETION_GENERAL` | "Task completed" | Which parts are done, and which only sound done? |
+| `/task` | `TASK_COMPLETION_GENERAL` | "Task completed" | Which parts are done, and which only sound done? A telephone number, mail address or link that the task does not give is never filled in. |
 | `/search` | `WEB_SEARCH_GENERAL` | "The web says so" | What do the sources say, in their own words, with the link and the day? What did no source speak of? |
 | `/lock` | `TRAVEL_TRANSIT_LOCK_GENERAL` | "The fare is locked" | A ticket, a hold with an end, or only a seat? Has the end passed, counted in one time zone? |
 | `/liveness` | `KYC_BIOMETRIC_LIVENESS_GENERAL` | "KYC passed" | A living person, the right person, and a good document are three things. Which of them do these numbers show? |
@@ -186,6 +186,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 - `/air` has the official index for North America only. Elsewhere it needs 3 public sensors within 25 km. In our test Tokyo, Delhi and Beijing had too few, so it gave no value there.
 - `/travel` reads the US aviation authority only. It cannot see a single flight.
 - `/registry` knows only companies with an LEI. Most small companies have none. `/vendor` knows the EU and Northern Ireland only.
+- `/down` asks three other places only when a site is silent to us. [Globalping](https://globalping.io) runs them, and its measurements are public. It gets the name of the host only, never a path or the question, and only for a front door such as `www.example.com`.
 - `/papers` compares words in titles, in Crossref and in arXiv. It does not read the papers. A retraction can reach Crossref late.
 - `/packages` reads lists of known flaws. It does not read code, contracts or web sites.
 - `/patch` reads public repositories on GitHub. It counts the results of CI and does not run the code.

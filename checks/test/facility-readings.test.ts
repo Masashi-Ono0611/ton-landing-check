@@ -26,3 +26,10 @@ describe('readings of the network check', () => {
     expect((await ask('Lagos LOS2 backup generator', 'Is the backup generator in ready state?')).answer).toContain('state of the generator');
   });
 });
+
+describe('the parts of the load', () => {
+  const q = (cool: number) => `Data centre with total power of 1,420 kW, IT load of 1,000 kW, UPS losses of 60 kW, cooling of ${cool} kW, and lighting/misc of 50 kW. Total facility power = 1,420 kW, IT equipment power = 1,000 kW, UPS losses = 60 kW, cooling = ${cool} kW, lighting/misc = 50 kW. Verify PUE and component balance.`;
+  const go = (f: string) => ask('Data centre', f);
+  it('adds them up once', async () => expect((await go(q(310))).answer).toContain('The parts balance: 1000 (IT) + 60 (UPS losses) + 310 (cooling) + 50 (lighting/misc) = 1420 kW'));
+  it('names the gap', async () => { const r = await go(q(250)); expect(r.status).toBe('out_of_range'); expect(r.answer).toContain('do not balance'); expect(r.answer).toContain('60 kW are not explained'); });
+});
