@@ -1,6 +1,6 @@
 import { InputError, clean, type Answer } from './errors.ts';
 import { grabWiki, list, plain } from './get.ts';
-import { between, dated, keyOf, nationsIn, ofCup, type Files, type Match } from './matches.ts';
+import { between, dated, keyOf, nationsIn, HOME_FIRST, ofCup, type Files, type Match } from './matches.ts';
 import { parse as portal, pick, span } from './news.ts';
 
 /*
@@ -113,19 +113,39 @@ export function more(text: string, g: Game, league: League | null): string {
   if (/\b(?:regulation|over ?time|OT|shoot-?out|extra time|penalties|extra innings|decided|settled)\b/i.test(text) && league && (late || league !== 'MLB')) out.push(late ? `It was decided ${so ? (league === 'NHL' ? 'in a shootout' : 'on penalties') : league === 'MLB' ? 'in extra innings' : league === 'soccer' ? 'after extra time' : 'in overtime'}.` : `It ended in ${league === 'soccer' ? 'normal time' : 'regulation'}: the pages mark ${league === 'soccer' ? 'extra time' : 'overtime'}, and this game has no such mark.`);
   if (/\bpoints?\b/i.test(text) && table && league === 'NHL' && w) out.push(`Points in the standings, for a game of the regular season: ${w} 2, ${l} ${late ? `1 (a loss in ${so ? 'a shootout' : 'overtime'} still gives one)` : 0}.`);
   if (/\bpoints?\b/i.test(text) && table && league === 'soccer') out.push(`Points in the table, for a league game: ${w ? `${w} 3, ${l} 0` : '1 for each team'}.`);
-  if (/\b(?:margin|by how (?:much|many)|(?:goal|point|run)s? difference)\b/i.test(text)) { const n = Math.abs(g.hs - g.as), unit = league === 'soccer' || league === 'NHL' ? 'goal' : league === 'MLB' ? 'run' : league ? 'point' : ''; out.push(n ? `The margin was ${n}${unit ? ` ${unit}${n === 1 ? '' : 's'}` : ''}.` : 'The score itself was level, so there is no margin.'); }
+  out.push(...margin(text, g, league === 'soccer' || league === 'NHL' ? 'goal' : league === 'MLB' ? 'run' : league ? 'point' : ''));
   if (g.place && /\b(?:ground|venue|stadium|where|place|arena)\b/i.test(text)) out.push(`It was played at ${g.place}.`);
   else if (!g.place && /\b(?:venue|stadium|arena)\b/i.test(text)) out.push(`The venue is not on the pages that we read.`);
+  out.push(...lines(text, g));
   return out.length ? `${out.join(' ')} ` : '';
+}
+const margin = (text: string, g: { hs: number; as: number }, unit: string): string[] => {
+  if (!/\b(?:margin|by how (?:much|many)|(?:goal|point|run)s? difference)\b/i.test(text)) return [];
+  const n = Math.abs(g.hs - g.as); return [n ? `The margin was ${n}${unit ? ` ${unit}${n === 1 ? '' : 's'}` : ''}.` : 'The score itself was level, so there is no margin.'];
+};
+
+/** A spread ("Saints -4.5") and a total ("over 44.5") follow from the score by a calculation. Without a named side we do not guess whose spread it is. */
+export function lines(text: string, g: { home: string; away: string; hs: number; as: number }): string[] {
+  const out: string[] = [], t = text.replace(/[−–](?=\d)/g, '-'), esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), words = (x: string) => x.split(/\s+/);
+  // "United" can be either side of a game, so a last word counts only when the other name does not hold it.
+  const called = (name: string, other: string) => { const last = words(name).at(-1)!; return [name, ...(last.length > 2 && !words(other).includes(last) ? [last] : [])].map(esc).join('|'); }, sides = [[g.home, g.hs, g.as, called(g.home, g.away)], [g.away, g.as, g.hs, called(g.away, g.home)]] as const;
+  if (/\b(?:spread|cover(?:s|ed)?|handicap|line)\b/i.test(t)) for (const [name, own, other, re] of sides) {
+    const m = new RegExp(`(?<![\\p{L}\\p{N}])(?:${re})\\s*(?:(?:at|were|was|is|are|had|of|cover(?:s|ed)?)\\s+){0,2}\\(?([-+]\\d{1,3}(?:\\.\\d+)?)(?![\\d-])`, 'iu').exec(t); if (!m) continue;
+    const by = Number(m[1]), left = own - other + by; out.push(`${name} at ${m[1]}: ${own} ${by < 0 ? '-' : '+'} ${Math.abs(by)} = ${own + by} against ${other}, so ${left > 0 ? `${name} covered` : left < 0 ? `${name} did not cover` : 'it is a push'}.`);
+  }
+  const o = /\b(over|under)(?:\s+or\s+under|\s*\/\s*under)?\s+(?:of\s+|the\s+total\s+of\s+)?(\d{1,3}(?:\.\d+)?)\b(?!\.\d|\d|\s*(?:minutes?|hours?|days?|years?|%))/i.exec(t);
+  // "Did the Saints score over 24.5?" is about one team, not about both.
+  if (o && /\b(?:total|combined|line|over\s*(?:\/|or)\s*under)\b/i.test(t) && !/\bteam total\b/i.test(t) && !sides.some((x) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${x[3]})(?:'s?)?\\s+(?:to\\s+)?(?:team\\s+)?(?:score[ds]?|total)\\b`, 'iu').test(t))) { const sum = g.hs + g.as, d = sum - Number(o[2]); out.push(`The total was ${g.hs} + ${g.as} = ${sum}, ${d > 0 ? `over ${o[2]}` : d < 0 ? `under ${o[2]}` : `exactly ${o[2]}, a push`}.`); }
+  return out;
 }
 const FROM = 'Wikipedia (CC BY-SA 4.0)';
 
 /** The answer for two teams from the public domain results. Null when they hold nothing for the days of the question. */
 async function record(all: Match[], names: string[], from: string, to: string, named: boolean, about: { source: string; url: string; kind: string }, as_of: string, words: string): Promise<Answer | null> {
-  const hits = ofCup(all, words).filter((m) => m.day <= to && (!named || m.day >= from)), m = hits[0]; if (!m) return null;
+  const hits = ofCup(all, words).filter((m) => m.day <= to && (!named || m.day >= from) && (!HOME_FIRST.test(words) || names.length < 2 || m.home === names[0])), m = hits[0]; if (!m) return null;
   const w = m.hs > m.as ? m.home : m.as > m.hs ? m.away : m.shootout || null, more = hits.filter((x) => x !== m).slice(0, 3);
   return { status: 'final', winner: w, home_team: m.home, away_team: m.away, home_score: m.hs, away_score: m.as, date: m.day, overtime: m.shootout ? `penalties, won by ${m.shootout}` : null, competition: m.cup, source: about.source, sources: [about.url], as_of,
-    answer: `${said(m.home, m.hs, m.away, m.as, w, m.shootout ? ` (${m.shootout} won on penalties)` : '', m.day)}${m.cup ? `, ${m.cup}` : ''}${m.place ? `, in ${m.place}` : ''}. ${m.neutral ? 'The place was neutral.' : `${m.home} was the home team.`}${named ? '' : ` The question names no day, so this is the newest game of ${list(names)} in the collection.`}${more.length ? ` Other games${named ? ' in this time' : ' before it'}: ${more.map((x) => `${x.day}, ${x.home} ${x.hs}, ${x.away} ${x.as}`).join('; ')}.` : ''} ${about.kind} Source: ${about.url} .` };
+    answer: `${said(m.home, m.hs, m.away, m.as, w, m.shootout ? ` (${m.shootout} won on penalties)` : '', m.day)}${m.cup ? `, ${m.cup}` : ''}${m.place ? `, in ${m.place}` : ''}. ${m.neutral ? 'The place was neutral.' : `${m.home} was the home team.`}${named ? '' : ` The question names no day, so this is the newest game of ${list(names)} in the collection.`}${more.length ? ` Other games${named ? ' in this time' : ' before it'}: ${more.map((x) => `${x.day}, ${x.home} ${x.hs}, ${x.away} ${x.as}`).join('; ')}.` : ''} ${[...margin(words, m, 'goal'), ...lines(words, m)].map((x) => `${x} `).join('')}${about.kind} Source: ${about.url} .` };
 }
 const NATIONAL = { source: 'martj42/international_results (public domain, CC0)', url: 'https://github.com/martj42/international_results', kind: 'This collection holds the games of the men\'s national football teams; extra time counts in the score, a penalty shoot-out does not. Volunteers keep it, and nothing else confirms it here.' };
 const CLUB = { source: 'openfootball (public domain, CC0)', url: 'https://github.com/openfootball/football.json', kind: 'The season pages of Wikipedia do not hold this game, so this comes from one public collection of league games that volunteers keep.' };
@@ -145,7 +165,7 @@ export async function game(q: { game: string }, now = Date.now(), files: Files =
     const seasons = when?.named ? [seasonOf(league, aim)] : [seasonOf(league, now), seasonOf(league, now) - 1];
     for (const y of seasons) {
       const want = t.map((x) => pageOf(x, y)), got = await texts({ titles: want.join('|'), redirects: '1' }), sets = t.map((x, i) => { const p = got.find((g) => plain(g.title) === plain(want[i]!)); return p ? (league === 'soccer' ? boxes(p.text) : table(p.text, x, y)) : []; });
-      const both = (g: Game) => t.every((x) => isTeam(g.home, x) || isTeam(g.away, x)) && (t.length < 2 || !(isTeam(g.home, t[0]!) && isTeam(g.home, t[1]!))), fit = sets.map((s) => s.filter((g) => both(g) && g.day <= today).sort((a, b) => b.day.localeCompare(a.day))), full = (g: Game): Game => { const n = (s: string) => t.find((x) => isTeam(s, x))?.name ?? TEAMS.find((x) => x.league === league && isTeam(s, x))?.name ?? s; return { ...g, home: n(g.home), away: n(g.away) }; };
+      const both = (g: Game) => t.every((x) => isTeam(g.home, x) || isTeam(g.away, x)) && (t.length < 2 || !(isTeam(g.home, t[0]!) && isTeam(g.home, t[1]!)) && (!HOME_FIRST.test(text) || isTeam(g.home, t[0]!))), fit = sets.map((s) => s.filter((g) => both(g) && g.day <= today).sort((a, b) => b.day.localeCompare(a.day))), full = (g: Game): Game => { const n = (s: string) => t.find((x) => isTeam(s, x))?.name ?? TEAMS.find((x) => x.league === league && isTeam(s, x))?.name ?? s; return { ...g, home: n(g.home), away: n(g.away) }; };
       // "Barcelona Zaragoza": a club outside our list still has its name in the table, so the words of the question choose the game.
       if (t.length === 1) { const w = plain(text).split(' ').filter((x) => x.length > 3 && !/^(?:club|city|real|sporting|united|football|host(?:s|ed))$/.test(x) && !plain(`${t[0]!.name} ${t[0]!.page}`).split(' ').includes(x)), named = fit[0]!.filter((g) => plain(`${g.home} ${g.away}`).split(' ').some((x) => x.length > 3 && w.includes(x))); if (named.length) fit[0] = named; else if (/\b(?:vs?|versus|against|host(?:s|ed|ing)?|visit(?:s|ed|ing)?)\b/i.test(text)) { if (y !== seasons.at(-1)) continue; return { ...none, status: 'not_found', source: FROM, sources: want.map(wikiUrl), as_of, answer: `We read the games of ${t[0]!.name}, and no finished one has the other team of this question. Give both teams by their full names. We do not guess a score.` }; } }
       if (league === 'soccer' && t.length > 1) {

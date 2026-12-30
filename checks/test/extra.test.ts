@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import worker, { Checker } from '../src/index.ts';
+import worker, { Checker, RULE } from '../src/index.ts';
 
 const budget = { idFromName: () => 0, get: () => ({ fetch: async () => Response.json({ sum: 0 }) }) };
 const model = (answer: Record<string, unknown>, asked: string[] = []) => ({ CHECKER: budget, AI: { run: async (_m: string, i: { messages: { content: string }[] }) => { asked.push(i.messages.map((m) => m.content).join('\n')); return { response: JSON.stringify(answer) }; } } }) as never;
@@ -22,5 +22,11 @@ describe('the memory of the model', () => {
     const c = new Checker({ storage: store }, model({ facts: ['30 minutes from midnight'], steps: [], answer: 'Yes, it looks automated.', decided: true }, asked)), q = 'An account posts every 30 minutes from midnight to midnight, for 40 days, and every post has the same link. Is it a bot?';
     const go = async () => (await (await c.fetch(new Request(`https://x.test/bot?${new URLSearchParams({ account: '?', question: q })}`))).json()) as Record<string, unknown>;
     const [a, b] = [await go(), await go()]; expect(a.status).toBe('from_your_facts'); expect(b.answer).toBe(a.answer); expect(asked).toHaveLength(1);
+  });
+});
+describe('a question about a game', () => {
+  it('goes to the model only for a rule on top of the score', () => {
+    for (const q of ['The spread was −4.5. Did the winner cover?', 'Was the total over 44.5?', 'Who advances on aggregate?']) expect(RULE.test(q)).toBe(true);
+    for (const q of ['winner and score', 'Give final totals, margin and venue.', 'who won, and by how much?']) expect(RULE.test(q)).toBe(false);
   });
 });

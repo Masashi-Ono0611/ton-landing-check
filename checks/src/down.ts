@@ -94,10 +94,12 @@ export async function down(q: { question: string }, open: Open = new Map(), now 
       if (open3.length) front.push('It gave no answer to our own request, so it probably drops requests from networks of cloud providers. If it does not open for you, look at your own network first.');
       if (deep) front.push(`They asked for the front page only, so we cannot say if ${clean(site!, 100)} itself works.`);
     } else front.push(silent ? `${said && said !== 'lost' ? 'Our own request' : 'Not known'}: ${host} gave us no answer in time.` : `${said && said !== 'lost' ? 'Our own request: ' : ''}${seen.answer}`);
-    if (silent && places.length < 2) front.push('That does not settle it: some sites drop requests from the networks of cloud providers, and then a browser at home still opens them.');
+    if (silent && places.length < 2) front.push('That does not settle it: some sites drop requests from the networks of cloud providers, and then a browser at home still opens them. We could not check it from enough other places just now, so open it once from another network, for example a phone without Wi-Fi.');
     if (!said || said === 'lost') state = silent ? (places.length < 2 ? 'no_answer_to_us' : open3.length === places.length ? (deep ? 'not_known' : 'up') : open3.length ? 'partly_down' : 'down') : ok || (seen.status === 'undetermined' && seen.reachable === true) ? 'up' : bad ? (seen.reachable === true && !(Number(seen.http_status) >= 500) ? 'up_with_problems' : 'down') : seen.status === 'degraded' ? 'up_with_problems' : 'undetermined';
     else if (bad && (!silent || (places.length > 1 && !open3.length)) && state === 'up') { state = 'they_disagree'; front.unshift(`Two answers: the status page is green, but ${clean(site!, 80)} did not work for us.`); }
   }
+  // Who asks for the error wants to read that there was none.
+  if (seen?.status === 'healthy' && /\berrors?\b/i.test(text)) front.push('We hit no error.');
   if (hunch && seen) {
     if (seen.reachable !== true && !open3.length) return { ...base, status: 'not_known', up: null, incidents: [], affected: [], source: 'our own request', answer: `Not known: the question gives no address. We tried ${hunch}, a guess from the name, and it did not answer us. That can mean that the address is wrong. Give the address, and we ask it now.` };
     parts.push(`The question gives no address, so we asked ${hunch}, a guess from the name. The front page can work while a part behind the login does not.`);

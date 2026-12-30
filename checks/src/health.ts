@@ -99,7 +99,7 @@ export function judge(s: Pick<Shot, 'status' | 'type' | 'body' | 'cut'> & { head
   if (s.status === 403 && /html/i.test(String(s.type ?? ''))) return say('undetermined', 'the server answers, so it is up, but it refused this request (HTTP 403). Many large sites refuse programs, so this does not show that people cannot open it');
   if (s.status === 401 || s.status === 403 || s.status === 407) return say('undetermined', `the server is up but wants credentials (HTTP ${s.status}), so what lies behind them was not seen`);
   if (s.status === 405) return say('undetermined', 'the server is up but does not allow a plain read here (HTTP 405)');
-  if (s.status >= 400) return say('unhealthy', `this address does not work (HTTP ${s.status})`);
+  if (s.status >= 400) return say('unhealthy', `this address does not work (HTTP ${s.status}${({ 400: ', bad request', 402: ', payment required: hosts often send this when they paused the site', 404: ', not found', 410: ', gone', 451: ', blocked for legal reasons' } as Record<number, string>)[s.status] ?? ''})`);
   if (s.status < 200 || s.status >= 300) return say('undetermined', `the server gave an unusual code (HTTP ${s.status})`);
 
   if (s.status === 204 && expect) return say('unhealthy', 'the server gives a success code with no content (HTTP 204), so the expected text is missing');

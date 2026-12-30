@@ -50,6 +50,7 @@ import { parcel } from './parcel.ts';
 import { original } from './original.ts';
 import { sla } from './sla.ts';
 import { fromNumbers, numbersIn } from './uptime.ts';
+import { elsewhere } from './elsewhere.ts';
 import { down } from './down.ts';
 import { rewrite, write } from './draft.ts';
 import { upptime } from './upptime.ts';
@@ -92,6 +93,8 @@ type Env = {
   ASSETS: { fetch(url: string): Promise<Response> };
   /** A GitHub key without any permission: it raises the call limit for public data. */
   GITHUB_READ_KEY?: string;
+  /** A key of Globalping, for a call limit of our own. */
+  GLOBALPING_TOKEN?: string;
   /** The version of this code that runs now. */
   VERSION?: { id: string };
   /** The language models of Cloudflare, with a limit for each day (budget.ts). */
@@ -124,6 +127,8 @@ async function seat(req: Request): Promise<number> {
   return hoursFor(u.pathname, u.searchParams) || TOLD.has(u.pathname) || Object.hasOwn(EXTRA, u.pathname) ? Number.parseInt((await keyOf(u.pathname, u.searchParams)).slice(2, 8), 16) % CHECKERS : Math.floor(Math.random() * CHECKERS);
 }
 
+/** A rule on top of the score, such as a spread, needs more than the score. */
+export const RULE = /\b(?:spreads?|cover(?:s|ed)?|over|under|handicap|bets?|wagers?|odds|market|settles?|settled|aggregate|advance[sd]?|qualif\w+|if)\b|(?:^|\s)[-+−]\d+\.5\b/i;
 export class Checker {
   private files = new Map<string, unknown>();
   private open: Open = new Map();
@@ -193,11 +198,13 @@ export class Checker {
     try { own = await this.look(pathname, q); } catch (e) { if (!(e instanceof InputError)) throw e; failed = e; own = { status: 'not_checked', source: 'none', as_of: new Date().toISOString(), answer: `The program could not look it up: ${e.message}` }; }
     // Code that worked out the PUE or a range from the readings is surer than a model.
     if (pathname === '/facility' && !failed && !empty(pathname, own)) return own;
+    // A score that we read on the pages of the teams must not turn into "we did not check this".
+    if (pathname === '/game' && !failed && /^(?:final|other_day)$/.test(String(own.status)) && !RULE.test(question)) return own;
     const text = !subject || question.toLowerCase().includes(subject.toLowerCase()) ? question : `${subject}. ${question}`, a = await given(own, text, extra.want, this.ask);
     if (a === own) { if (failed) throw failed; return own; }
     // Our finding comes from a record. "The text does not say" in front of it would hide it.
     if (a.status === 'facts_not_enough' && !failed && ['/game', '/event', '/ip', '/sanctions', '/original', '/media', '/vendor', '/packages', ...(own.status === 'no_scan' ? [] : ['/ports'])].includes(name) && pathname !== '/reply') return own;
-    return failed ? a : { ...a, answer: `${a.answer} Our own check: ${own.answer}` };
+    return failed ? a : { ...a, ...(empty(name, own) ? {} : { basis: 'the facts in the question, and our own check' }), answer: `${a.answer} Our own check: ${own.answer}` };
   }
 
   private async look(pathname: string, q: URLSearchParams): Promise<Answer> {
@@ -281,7 +288,7 @@ export class Checker {
     else if (pathname === '/synthesis') a = await synthesis({ question: q.get('question') ?? '' }, asker(this.env.AI));
     else if (pathname === '/write') a = await write({ prompt: q.get('prompt') || get('question') }, asker(this.env.AI));
     else if (pathname === '/rewrite') a = await rewrite({ prompt: q.get('prompt') || get('question'), target: get('target') }, asker(this.env.AI));
-    else if (pathname === '/down') a = numbersIn(get('question'), '') ?? await down({ question: get('question') }, this.open);
+    else if (pathname === '/down') a = numbersIn(get('question'), '') ?? await down({ question: get('question') }, this.open, undefined, undefined, undefined, (site) => elsewhere(site, undefined, undefined, this.env.GLOBALPING_TOKEN));
     else if (pathname === '/picture') { a = await picture({ image_url: get('image_url'), question: get('question') }, this.env.AI); const w = get('question') || get('image_url'); if (a.status === 'no_image' && !linkIn(`${get('image_url')} ${w}`)) a = await plain(pathname, w, a, this.ask); }
     else if (pathname === '/code') a = await code({ question: q.get('question') ?? '' }, asker(this.env.AI));
     else if (pathname === '/task') a = await task({ task: q.get('task') ?? '' }, asker(this.env.AI));
