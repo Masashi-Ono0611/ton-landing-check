@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { asksAboutVectors, asksForList, empty, general, plain } from '../src/plain.ts';
 import { sentences, usage } from '../src/wiki.ts';
 const none = { status: 'no_audio', transcript: null, answer: 'Not transcribed.' }, says = (o: object) => async () => ({ parts: ['x'], ...o });
@@ -35,4 +35,17 @@ it('tells a general question from one about a case', () => {
 it('sees a question about vectors behind a long introduction, and still embeds a quoted text', () => {
   expect(asksAboutVectors('A benchmark uses dot(q, d) while the vectors are not normalized. What goes wrong?')).toBe(true);
   expect(asksAboutVectors('Generate an embedding for: Why is the sky blue?')).toBe(false); expect(asksAboutVectors('Embed the text "How do vectors and embeddings differ?"')).toBe(false);
+});
+
+describe('a case that nobody described', () => {
+  const none = { status: 'not_read', answer: 'We read no account.' }, says = (facts: string[]) => async () => ({ parts: ['age'], facts, kind: 'explain', answer: 'Probably genuine: the account shows a realistic age and varied posting times.' });
+  it('gives no judgement on signs that the request does not hold', async () => {
+    expect(await plain('/bot', 'local Chicago nurse. Assessment?', none, says(['local Chicago nurse']))).toBe(none);
+    expect(await plain('/bot', 'local Chicago nurse. Assessment?', none, says(['realistic age']))).toBe(none);
+  });
+  it('still weighs described signs and explains how it works', async () => {
+    expect(await plain('/bot', 'The account posts every 60 seconds with identical text. Assessment?', none, says(['posts every 60 seconds with identical text']))).toMatchObject({ status: 'explained' });
+    expect(await plain('/bot', 'How likely is this account to be a bot?', none, says([]))).toBe(none);
+    expect(await plain('/bot', 'How do I tell a bot from a person?', none, says([]))).toMatchObject({ status: 'explained' });
+  });
 });

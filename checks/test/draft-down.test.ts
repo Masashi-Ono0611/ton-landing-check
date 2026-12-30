@@ -77,7 +77,7 @@ describe('/down', () => {
     for (const x of ['Is example.com up?', 'Is https://example.com currently online and responding to requests from the public internet?', 'Is github.io down?']) expect((await down({ question: x }, new Map(), now, never, probe('healthy', true))).status).toBe('up');
   });
   it('does not call a site down that is only silent to us', async () => {
-    const r = await down({ question: 'Monitor www.fsf.org' }, new Map(), now, page({}), async () => ({ status: 'unhealthy', reachable: false, answer: 'www.fsf.org/ is not healthy: no answer within 12 seconds.' })); expect(r).toMatchObject({ status: 'no_answer_to_us', up: null }); expect(r.answer).toContain('does not settle it');
+    const r = await down({ question: 'Monitor www.fsf.org' }, new Map(), now, page({}), async () => ({ status: 'unhealthy', reachable: false, answer: 'www.fsf.org/ is not healthy: no answer within 12 seconds.' }), async () => []); expect(r).toMatchObject({ status: 'no_answer_to_us', up: null }); expect(r.answer).toContain('does not settle it');
   });
   it('shows times in UTC', async () => { expect((await down({ question: 'Is GitHub down?' }, new Map(), now, page({ incidents: [{ name: 'x', status: 'investigating', impact: 'minor', created_at: '2026-12-29T09:00:00-08:00' }] }))).answer).toContain('2026-12-29 17:00 UTC'); });
   it('finds the address', () => { expect(siteOf('Is https://a.dev/x?y=1. up')).toBe('https://a.dev/x?y=1'); expect(siteOf('ping example.co.uk now')).toBe('example.co.uk'); expect(siteOf('write to ann@example.com')).toBe(null); expect(siteOf('99.9 percent')).toBe(null); expect(siteOf('Is example.company down')).toBe(null); });

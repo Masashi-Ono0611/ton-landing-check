@@ -1,5 +1,5 @@
 import { clean, type Answer } from './errors.ts';
-import { FENCE, Silent, Spent, str, type Ask } from './reader.ts';
+import { FENCE, places, Silent, Spent, str, type Ask } from './reader.ts';
 import { end, MODEL, now } from './words.ts';
 
 /** What a request without a file can be about, for each service that normally needs a file or measured values. */
@@ -27,19 +27,27 @@ export const ABOUT: Record<string, string> = {
   '/picture': 'how pictures are verified: reverse search, metadata, content credentials, shadows and signs of a generator. If the request describes a picture, weigh the described signs and say that nobody saw the picture',
   '/usage': 'the use of CPU, memory, disk and network by servers, containers and cloud resources',
 };
+/** The judgement of one case needs something that was observed about it. These words show that the request brings that. */
+const CASE: Record<string, RegExp> = {
+  '/bot': /\d|\b(?:posts?|posted|posting|tweets?|repl(?:y|ies)|follow\w*|created|age|old|new|identical|same|every|hours?|night|sleep|minutes?|seconds?|likes?|repeat\w*|template\w*|links?|commits?|spam\w*|profile|avatar)\b/i,
+  '/picture': /\p{L}{3}/u, '/media': /\p{L}{3}/u, '/liveness': /\d|\p{L}{3}/u,
+};
+const ASKS = /\b(?:how|why|which|when|what (?:signs?|does|is (?:a|an|the (?:difference|best|usual))|are)|explain|difference|compare|best way|rule of thumb)\b/i;
 /** Asks how something works, or brings all that is needed in its own words. Nothing here says that a file was heard or seen. */
 export async function plain(path: string, question: string, none: Answer, ask: Ask, needs?: () => Promise<Answer>): Promise<Answer> {
   if (question.trim().length < 12) return none;
   let r: Record<string, unknown>;
   try {
-    r = await ask(`You help with ${ABOUT[path]}. ${FENCE} Form: {"parts":[""],"kind":"","answer":""}.
-No file and no link came with this request. "kind": "explain" if it asks how something works, which way is better or if a given snippet is right; "from_words" if the result can be made from the words or numbers of the request alone; "needs_fact" if it asks for a present or special fact about a named company, place, account, address, product, ship or event, and the request does not hold it; "needs_file" if somebody would have to hear, see or measure something that is not in the request. "answer": the direct answer in at most 90 words, first the result and then the reason, with the formula or the numbers if there are any; "" for "needs_file" and "needs_fact". Never say or suggest that you heard, saw or measured something. Never invent a value, a file name or a source. "parts": the two or three points that the answer rests on.`, question, 'parts', 'strong');
+    r = await ask(`You help with ${ABOUT[path]}. ${FENCE} Form: {"parts":[""],"facts":[""],"kind":"","answer":""}.
+No file and no link came with this request. "kind": "explain" if it asks how something works, which way is better or if a given snippet is right; "from_words" if the result can be made from the words or numbers of the request alone; "needs_fact" if it asks for a present or special fact about a named company, place, account, address, product, ship or event, and the request does not hold it; "needs_file" if somebody would have to hear, see or measure something that is not in the request. "answer": the direct answer in at most 90 words, first the result and then the reason, with the formula or the numbers if there are any; "" for "needs_file" and "needs_fact". Never say or suggest that you heard, saw or measured something. Never invent a value, a file name or a source. "facts": what the request itself observes about this case, each copied word for word; [] if it observes nothing. Never describe an account, a picture, a text or a machine beyond these facts. "parts": the two or three points that the answer rests on.`, question, 'parts', 'strong');
   } catch (e) { if (e instanceof Spent || e instanceof Silent) return none; throw e; }
   const kind = str(r.kind), answer = clean(str(r.answer), 900);
   if (kind === 'needs_fact' && needs) return needs();
   // It got no file, so a sentence about what it saw or heard is made up.
   if (/\bI (?:can |could )?(?:saw|see|hear|heard|listened|looked|viewed|watched)\b|\b(?:attached|provided|uploaded) (?:photo|image|picture|audio|recording|file)\b/i.test(answer)) return none;
   if (!answer || !['explain', 'from_words'].includes(kind)) return none;
+  // "A local nurse. Assessment?" observes nothing, so every sign in the answer would be made up. A question how something works needs no case.
+  if (Object.hasOwn(CASE, path) && (kind === 'from_words' || !ASKS.test(question) || /\b(?:this|that|the) (?:account|user|profile|person|picture|photo|image|video|face)\b/i.test(question)) && !(Array.isArray(r.facts) ? r.facts : []).map(str).some((f) => f.length > 3 && CASE[path]!.test(f) && places(question, f).length)) return none;
   return { ...none, status: kind === 'explain' ? 'explained' : 'from_your_words', source: `${MODEL}, from the words of the request and from general knowledge, without a page or a file`, as_of: now(), answer: `${end(answer)}. A language model wrote this from your words and from general knowledge; no file was read.` };
 }
 /** A question about vectors, and not a text that is to be turned into one. */

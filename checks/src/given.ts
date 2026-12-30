@@ -43,9 +43,11 @@ Rules: use no knowledge about the company, the ship or the device that is not in
   if (!facts.length || !answer) return a;
   // A number must stand in the question or in our own finding, or come out of a calculation that we repeated.
   const known = numbers(`${text} ${a.answer}`); for (const n of between(text)) known.add(n); for (const s of steps) { const v = worked(s, known); if (v !== null) known.add(v); }
-  const said = `${answer} ${steps.join(' ')}`; if ([...numbers(said)].some((n) => !known.has(n)) || [...said.matchAll(/["“]([^"”]{8,})["”]/g)].some((m) => !places(text, m[1]!).length)) return a;
+  // "70 dollars plus 45 more is 115": the sum or the difference of two numbers of the text needs no written step.
+  const base = (tidy(text).match(/\d+(?:\.\d+)?/g) ?? []).map(Number).slice(0, 80), simple = (n: number) => base.some((x, i) => base.some((y, k) => i !== k && (Math.abs(x + y - n) < 1e-6 || Math.abs(x - y - n) < 1e-6)));
+  const said = `${answer} ${steps.join(' ')}`; if ([...numbers(said)].some((n) => !known.has(n) && !simple(n)) || [...said.matchAll(/["“]([^"”]{8,})["”]/g)].some((m) => !places(text, m[1]!).length)) return a;
   const decided = r.decided === true, out: Record<string, unknown> = {};
-  for (const [k, f] of Object.entries(want.fields)) { const v = r[k]; if (f.kind === 'number' ? typeof v === 'number' && known.has(v) : f.kind === 'yes_no' ? typeof v === 'boolean' && decided : str(v)) out[k] = f.kind === 'words' ? clean(str(v), 200) : v; }
+  for (const [k, f] of Object.entries(want.fields)) { const v = r[k]; if (f.kind === 'number' ? typeof v === 'number' && (known.has(v) || simple(v)) : f.kind === 'yes_no' ? typeof v === 'boolean' && decided : str(v)) out[k] = f.kind === 'words' ? clean(str(v), 200) : v; }
   return { ...a, ...out, status: decided ? 'from_your_facts' : 'facts_not_enough', basis: 'the facts in the question, not checked at the source', facts, steps, first_finding: a.status, source: `A language model (Cloudflare Workers AI) on the facts of the question; each quoted fact stands in it${a.source && a.source !== 'none' ? `. Also: ${a.source}` : ''}`,
     answer: `${answer}${/[.!?]$/.test(answer) ? '' : '.'}${steps.length ? ` Steps: ${steps.map((s) => s.replace(/[.;]+$/, '')).join('; ')}.` : ''} This rests on what your question says (${list(facts.map((f) => `"${clean(f, 120)}"`))}). We did not check these facts at the source.` };
 }

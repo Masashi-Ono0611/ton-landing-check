@@ -1,6 +1,7 @@
 import { clean, type Answer } from './errors.ts';
 import { list } from './get.ts';
 import { evidence } from './evidence.ts';
+import { pool } from './pool.ts';
 import { FENCE, input, quota, rows, str, type Ask } from './reader.ts';
 import { answer as fromPages, sentences, strangers } from './wiki.ts';
 import { cited, end, many, MODEL, now } from './words.ts';
@@ -15,7 +16,7 @@ type Row = { title: string; year: number | null; kind: string; url: string; says
 const SIDES = ['for', 'against', 'mixed', 'open'];
 
 export const synthesis = (q: { question: string }, ask: Ask, find: Find = (question) => evidence({ question }), pages: Find = (question) => fromPages({ question }, ask)): Promise<Answer> => quota(async () => {
-  const text = input(q.question, 'question');
+  const text = input(q.question, 'question'), sum = pool(text); if (sum) return sum;
   const p = await ask(`You prepare a synthesis of research. ${FENCE} Form: {"given":[{"name":"","words":""}],"searches":[""],"claim":""}.
 "given": only if the request itself brings findings of studies or sources, such as "Study A found ...": one entry for each, "words" copied exactly from the request. Else []. "searches": one or two short searches for a register of papers, each with two to four content words that a paper would use in its title, without words such as "study", "evidence" or "effect". The first is the most exact one, the second a wider one or another name of the same thing. "claim": the statement to test, in one neutral sentence that studies can speak for or against. If the request is an open question, use the most likely answer as the statement.`, text, 'searches', 'strong');
   const claim = clean(str(p.claim), 240), searches = (p.searches as unknown[]).filter((x): x is string => typeof x === 'string' && x.trim().length > 2).slice(0, 2);
