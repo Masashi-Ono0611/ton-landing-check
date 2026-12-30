@@ -148,7 +148,13 @@ export async function satellite(q: { location: string; question: string }, citie
   const cannot = limits(asked), source = 'Copernicus Sentinel-2 L2A at 20 metres, pixels read now from the open archive on AWS through the Earth Search catalog. Contains modified Copernicus Sentinel data';
   let p: Place;
   if (corners) p = { name: `the middle of the box (${round(corners.lat, 3)}, ${round(corners.lon, 3)})`, lat: corners.lat, lon: corners.lon, country: '', region: '', zone: null, also: null };
-  else try { p = await locate(q.location || asked, cities, open); } catch (e) {
+  else try {
+    // "Cairo Nile Delta" is no name on the map, and "Cairo" is.
+    const name = q.location || asked, area = name.replace(/[\s,]+(?:delta|valley|basin|region|area|surroundings|outskirts|farmland|coast|metropolitan(?: area)?)$/iu, '').trim(), town = /\b(?:delta|valley|basin)$/i.test(name) ? area.replace(/\s+\p{Lu}\p{L}+$/u, '') : area;
+    const tries = [...new Set([name, area, town])].filter(Boolean); let found: Place | null = null;
+    for (const t of tries) { try { found = await locate(t, cities, open); break; } catch (e) { if (!(e instanceof UnknownPlace) || t === tries.at(-1)) throw e; } }
+    p = found!;
+  } catch (e) {
     // "An oil field" is no place on a map. What a picture can prove does not depend on the place.
     if (!(e instanceof UnknownPlace) || !asked) throw e;
     const lead = !cannot.length ? 'No picture was read, because the question names no place that the map knows' : /\b(?:proves?|proof|confirms?|mean|shows?|is|was|does|did)\b/i.test(asked) && /hotspot shows only/.test(cannot[0]!) ? 'No: a hotspot alone does not prove that' : 'A satellite picture alone cannot answer that';

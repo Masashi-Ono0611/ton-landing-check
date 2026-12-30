@@ -64,3 +64,5 @@ intent_mapping:
       debt_to_income_percent: { path: debt_to_income_percent }
       factors: { path: factors }
       status: { path: status }
+      source: { path: source }
+      answer: { path: answer }

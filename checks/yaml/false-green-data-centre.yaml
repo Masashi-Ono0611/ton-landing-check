@@ -3,7 +3,7 @@ kind: miner
 slug: false-green-data-centre
 protocol: generic
 name: "False Green: Data Centre Readings"
-description: "Checks the numbers of a data centre: PUE from the power readings in the question, inlet temperature and humidity against the ASHRAE limits, the PUE that Google, AWS and Microsoft publish, and the open hourly record of one site in Lulea, Sweden. For a private site without readings it says so and makes nothing up."
+description: "Checks the numbers of a data centre or a mining site: PUE and the balance of the parts from the power readings in the question, inlet temperature and humidity against the ASHRAE limits, the PUE that Google, AWS and Microsoft publish, and the open hourly record of one site in Lulea, Sweden. For a private site without readings it says so and makes nothing up."
 # The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
 base_url: https://false-green.ton-direct-miners.workers.dev
 

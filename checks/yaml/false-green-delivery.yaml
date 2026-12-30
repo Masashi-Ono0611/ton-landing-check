@@ -29,6 +29,11 @@ endpoints:
             type: string
             intents: ["*"]
             description: "The origin and the destination, for example New York to Los Angeles."
+        optional:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 semantics:
   supported_intents:
@@ -47,6 +52,9 @@ input_schema:
     route:
       type: string
       description: "The origin and the destination, for example New York to Los Angeles."
+    question:
+      type: string
+      description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 output_schema:
   type: object
@@ -69,9 +77,13 @@ intent_mapping:
     input:
       carrier: { from: carrier }
       route: { from: route }
+      question: { from: question }
     output:
       carrier: { path: carrier }
       transit_days_max: { path: transit_days_max }
       transit_days_min: { path: transit_days_min }
       route: { path: route }
       is_estimate: { path: is_estimate }
+      status: { path: status }
+      source: { path: source }
+      answer: { path: answer }

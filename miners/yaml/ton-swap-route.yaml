@@ -38,6 +38,10 @@ endpoints:
             type: string
             intents: ["*"]
             description: "ton, ethereum, base, arbitrum, optimism or polygon."
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 semantics:
   supported_intents:
@@ -62,6 +66,9 @@ input_schema:
     chain:
       type: string
       description: "ton, ethereum, base, arbitrum, optimism or polygon."
+    question:
+      type: string
+      description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 output_schema:
   type: object
@@ -88,8 +95,11 @@ intent_mapping:
       to: { from: to }
       amount: { from: amount }
       chain: { from: chain }
+      question: { from: question }
     output:
       chain: { path: chain }
       route: { path: route }
       amount_out: { path: amount_out }
       as_of: { path: as_of }
+      source: { path: source }
+      answer: { path: answer }

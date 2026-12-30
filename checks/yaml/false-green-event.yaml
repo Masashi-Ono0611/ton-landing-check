@@ -25,6 +25,11 @@ endpoints:
             type: string
             intents: ["*"]
             description: "The whole question to settle, word for word, with its day, its clock time and time zone, and every rule, number and source that it gives."
+        optional:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 semantics:
   supported_intents:
@@ -40,6 +45,9 @@ input_schema:
     event:
       type: string
       description: "The whole question to settle, word for word, with its day, its clock time and time zone, and every rule, number and source that it gives."
+    question:
+      type: string
+      description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 output_schema:
   type: object
@@ -61,6 +69,7 @@ intent_mapping:
     endpoint: /event
     input:
       event: { from: event }
+      question: { from: question }
     output:
       event: { path: event }
       outcome: { path: outcome }
@@ -68,3 +77,6 @@ intent_mapping:
       winner: { path: winner }
       resolved_at: { path: resolved_at }
       sources: { path: sources }
+      status: { path: status }
+      source: { path: source }
+      answer: { path: answer }

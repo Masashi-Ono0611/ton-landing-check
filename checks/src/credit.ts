@@ -21,9 +21,11 @@ export function scores(text: string): number[] {
 const M = '\\$?\\s*(\\d+(?:\\.\\d+)?)';
 /** The money in a question: monthly debt, gross income, housing cost, and the balance and the limit of cards. */
 export function money(text: string): { debt: number | null; income: number | null; housing: number | null; balance: number | null; limit: number | null } {
-  const t = tidy(text), get = (w: string) => { const a = new RegExp(`(?:\\b(?:yearly|annual|monthly)\\s+(?:gross\\s+)?)?(?:${w})\\b(?:\\s+(?:payments?|costs?|of|is|are|at|total|totals|monthly|gross|=))*\\s*[:=]?\\s*${M}([^.;,]{0,25})`, 'i').exec(t), b = new RegExp(`${M}(?:\\s*(?:usd|dollars))?((?:\\s*(?:\\/|per|a|in|of|monthly|yearly|annual|gross|total|month|mo|year|yr))*)\\s+(?:${w})\\b`, 'i').exec(t); return a ?? b; };
+  let t = tidy(text); const get = (w: string) => { const a = new RegExp(`(?:\\b(?:yearly|annual|monthly)\\s+(?:gross\\s+)?)?(?:${w})\\b(?:\\s+(?:payments?|costs?|of|is|are|at|total|totals|monthly|gross|=))*\\s*[:=]?\\s*${M}([^.;,]{0,25})`, 'i').exec(t), b = new RegExp(`${M}(?:\\s*(?:usd|dollars))?((?:\\s*(?:\\/|per|a|in|of|monthly|yearly|annual|gross|total|month|mo|year|yr))*)\\s+(?:${w})\\b`, 'i').exec(t); return a ?? b; };
   const month = (m: RegExpExecArray | null) => { if (!m) return null; const yearly = /\b(?:year(?:ly)?|annual(?:ly)?|yr|annum)\b/i.test(`${m[0]}`); return yearly ? Number(m[1]) / 12 : Number(m[1]); };
-  const sum = month(get('debts?|obligations|debt payments|monthly payments')), income = month(get('income|salary|earnings|earns?')), housing = month(get('mortgage|rent|housing|PITI')), b = get('balances?|owes?'), l = get('limits?|credit line');
+  // "Loans and rent $2,480" is one sum for all debt, and not the cost of housing.
+  const both = get('(?:loans?|cards?|debts?|car)\\s+(?:and|plus)\\s+(?:the\\s+)?(?:rent|mortgage|housing)|(?:rent|mortgage|housing)\\s+(?:and|plus)\\s+(?:the\\s+)?(?:loans?|cards?|debts?|car)'), mix = month(both), alone = (w: string) => { const all = t; t = both ? t.replace(both[0], ' ') : t; const m = month(get(w)); t = all; return m; };
+  const sum = alone('debts?|obligations|debt payments|monthly payments') ?? mix, income = month(get('income|salary|earnings|earns?')), housing = alone('mortgage|rent|housing|PITI'), b = get('balances?|owes?'), l = get('limits?|credit line');
   return { debt: sum, income, housing, balance: b ? Number(b[1]) : null, limit: l ? Number(l[1]) : null };
 }
 const DTI = [['Conventional loan, Fannie Mae, underwritten by hand', '36%, and up to 45% with a higher score and reserves'], ['Conventional loan, Fannie Mae, by its software', 'up to 50%'], ['FHA, by hand', '31% for housing and 43% for all debt, and more with other strengths'], ['VA', '41% is a guide and not a limit']] as const;

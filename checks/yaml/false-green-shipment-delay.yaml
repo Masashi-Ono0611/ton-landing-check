@@ -75,3 +75,6 @@ intent_mapping:
       delay_probability: { path: delay_probability }
       factors: { path: factors }
       summary: { path: summary }
+      status: { path: status }
+      source: { path: source }
+      answer: { path: answer }

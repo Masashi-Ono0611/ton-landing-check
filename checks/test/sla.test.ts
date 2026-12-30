@@ -17,6 +17,7 @@ describe('sla', () => {
     expect(show('Q3 2026')).toEqual(['2026-07-01T00:00', '2026-10-01T00:00']);
     expect(show('Q4')).toEqual(['2026-10-01T00:00', '2026-12-29T12:00']);
     expect(show('2026-12-01 to 2026-12-15')).toEqual(['2026-12-01T00:00', '2026-12-16T00:00']);
+    expect(period('2026-11', NOW).label).toBe('November 2026');
     expect(period('Is it up?', NOW).assumed).toBe(true);
     expect(() => period('January 2027', NOW)).toThrow(/future/);
     expect(() => period('2026-12-15 to 2026-12-01', NOW)).toThrow(/ends before/);

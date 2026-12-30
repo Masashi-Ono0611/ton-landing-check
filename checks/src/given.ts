@@ -7,7 +7,7 @@ import { FENCE, Silent, Spent, places, str, type Ask } from './reader.ts';
  * I bought it 25 days ago." Then the answer follows from the question alone. A model draws it, and each fact must stand in the question.
  */
 type Kind = 'yes_no' | 'number' | 'words';
-export type Want = { about: string; fields: Record<string, { kind: Kind; what: string }> };
+export type Want = { about: string; /** One more rule for this subject. */ more?: string; /** Words that make a short text worth reading too. */ cue?: RegExp; fields: Record<string, { kind: Kind; what: string }> };
 const FACT = /\d|\b(?:policy|rules?|terms?|states?|says?|must|only|unless|within|before|after|not (?:allowed|refundable|returnable)|final sale|non-refundable|refundable|exclud\w+|includ\w+|requires?)\b/gi;
 /** Does the text bring facts of its own, or is it only a name? */
 export const story = (t: string) => t.length >= 60 && t.split(/\s+/).length >= 10 && (t.match(FACT) ?? []).length >= 2;
@@ -31,13 +31,13 @@ export function between(t: string): number[] {
 
 /** Adds the answer that follows from the question itself. When the model is silent, or finds no support, the first answer stays as it is. */
 export async function given(a: Answer, text: string, want: Want, ask: Ask): Promise<Answer> {
-  if (!story(text)) return a;
+  if (!story(text) && !(want.cue?.test(text) && text.length >= 25)) return a;
   const form = Object.entries(want.fields).map(([k, f]) => `"${k}":${f.kind === 'number' ? 'null or a number' : f.kind === 'yes_no' ? 'null, true or false' : '""'}`).join(',');
   let r: Record<string, unknown>;
   try {
     r = await ask(`You answer a question about ${want.about}. ${FENCE} Form: {"facts":[""],"steps":[""],"answer":"","decided":false${form ? `,${form}` : ''}}.
 "facts": the parts of the text that decide the answer, each copied exactly, word for word, at most 5, each at most 25 words. "steps": the calculation or the comparison, at most 4 short steps with all numbers, for example "25 days - 20 days = 5 days too late". "answer": the direct answer to the question, first the result, then the reason, at most 60 words. Say what is still missing if the text does not decide it. "decided": true only if the facts of the text, or a law named below, decide the question. ${Object.entries(want.fields).map(([k, f]) => `"${k}": ${f.what}, only if the text says it or it follows from the facts, else ${f.kind === 'words' ? '""' : 'null'}.`).join(' ')}
-Rules: use no knowledge about the company, the ship or the device that is not in the text. Never invent a number, a fee, a date or a rule. A claim of a seller or a user is only a claim: say so. If two parts of the text disagree, say which. What a program found in its own sources: ${clean(String(a.answer), 900)}`, text, 'facts', 'medium');
+Rules: use no knowledge about the company, the ship or the device that is not in the text. Never invent a number, a fee, a date or a rule. A claim of a seller or a user is only a claim: say so. If two parts of the text disagree, say which.${want.more ? ` ${want.more}` : ''} What a program found in its own sources: ${clean(String(a.answer), 900)}`, text, 'facts', 'medium');
   } catch (e) { if (e instanceof Spent || e instanceof Silent) return a; throw e; }
   const facts = [...new Set((r.facts as unknown[]).map(str))].filter((f) => f.length > 2 && places(text, f).length).slice(0, 5), answer = clean(str(r.answer), 600), steps = (Array.isArray(r.steps) ? r.steps : []).map(str).filter(Boolean).slice(0, 4).map((s) => clean(s, 160));
   if (!facts.length || !answer) return a;
@@ -59,3 +59,26 @@ export const WANTS = {
   vessel: { about: 'the reported position, speed, course, draught or destination of a ship, and if the report can be right', fields: { speed_knots: { kind: 'number', what: 'the speed in knots' }, destination: { kind: 'words', what: 'the reported destination' }, observed_at: { kind: 'words', what: 'the time of the report' } } },
   sensor: { about: 'the reading of a sensor, and if it is live, in range and signed', fields: { value: { kind: 'number', what: 'the reading' }, unit: { kind: 'words', what: 'its unit' }, observed_at: { kind: 'words', what: 'the time of the reading' }, in_range: { kind: 'yes_no', what: 'is the reading inside the allowed range' } } },
 } satisfies Record<string, Want>;
+
+/** Checks whose one field can leave out what the question is about: the field that holds the subject, and what the question is about. */
+const today = 'Compare dates and numbers yourself, and show the comparison in "steps".';
+export const EXTRA: Record<string, { field: string; want: Want }> = {
+  '/obligations': { field: 'contract', want: { about: 'the duties, the dates and the money in a contract, and if they were kept', more: `Answer what the question asks, such as if a duty was met, is late, or still counts. ${today}`, fields: {} } },
+  '/packages': { field: 'target', want: { about: 'the security of a piece of code, a program version or a setup', more: 'You may use general knowledge about secure programming to name the weakness and its fix. Do not name a CVE number that is not in the text or in the finding of the program.', cue: /[(){};<>]|=(?!=)|\b(?:eval|password|token|header|port|permission|encrypt\w*|auth\w*|expos\w+)\b/i, fields: {} } },
+  '/bot': { field: 'account', want: { about: 'whether an account is run by a program', more: 'Weigh the signs that the text gives: how often it posts, at which hours, the age of the account, followers, equal texts. One sign alone proves nothing.', cue: /\b(?:posts?|tweets?|repl(?:y|ies)|followers?|per (?:day|hour|minute)|created|identical)\b/i, fields: {} } },
+  '/ports': { field: 'question', want: { about: 'open network ports: a scan, a policy, a change or a setup that the question describes', more: 'You may use general knowledge about network services to judge the risk and to order the fixes. Compare the ports with the policy or the earlier scan in the text.', cue: /\b\d{1,5}\s*\/\s*(?:tcp|udp)\b|\bports?\b.*\d|\d.*\bports?\b/is, fields: {} } },
+  '/facility': { field: 'facility', want: { about: 'the power, the temperature and the state of a data centre or a mining site, from the readings in the question', more: `Say if the readings or the claim can be right. ${today}`, fields: {} } },
+  '/ip': { field: 'ip', want: { about: 'the reputation of an IP address and the log lines or reports about it', fields: {} } },
+  '/sanctions': { field: 'name', want: { about: 'whether a person or a company is the one on a sanctions list', more: 'Compare the date of birth, the country and the spelling with the entry that the program found. An equal name alone is no match.', fields: {} } },
+  '/original': { field: 'content', want: { about: 'whether a text or a statement is genuine, unchanged and supported by the source that the question gives', fields: {} } },
+  '/game': { field: 'game', want: { about: 'the result of a game', more: 'The final score comes from the finding of the program. Use it for the answer.', fields: {} } },
+  '/event': { field: 'event', want: { about: 'the outcome of an event and the rule that settles it', more: 'The facts come from the finding of the program. If it does not settle the event, say so.', fields: {} } },
+  '/vendor': { field: 'vendor', want: { about: 'whether a vendor is real and its details fit together', fields: {} } },
+  '/media': { field: 'media_url', want: { about: 'whether a photo or a video is genuine, from the details in the question', fields: {} } },
+  '/credit': { field: 'question', want: { about: 'the credit risk of a borrower, from the figures in the question', more: today, fields: {} } },
+  '/parcel': { field: 'tracking_number', want: { about: 'the state of a parcel, from the scans and dates in the question', more: today, fields: {} } },
+  '/invoice': { field: 'question', want: { about: 'whether a purchase was paid and delivered as ordered', more: today, fields: {} } },
+  '/route': { field: 'question', want: { about: 'the best way to carry out a trade, from the quotes, fees and gas in the question', more: 'Calculate the net result of each offer and name the best one. Show each calculation in "steps".', cue: /\d.*\d/s, fields: {} } },
+  '/yield': { field: 'question', want: { about: 'the yearly yield of a crypto deposit, from the rates in the question', more: 'APY = (1 + rate / n)^n - 1. Say if a number is a rate without or with compounding.', cue: /\d\s*%/, fields: {} } },
+  '/crossing': { field: 'question', want: { about: 'whether the state of one blockchain arrived on another one', more: 'Compare the hashes, block numbers and amounts of the text character by character.', fields: {} } },
+};

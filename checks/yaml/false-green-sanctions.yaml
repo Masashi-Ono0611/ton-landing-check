@@ -30,6 +30,10 @@ endpoints:
             type: string
             intents: ["*"]
             description: "Only if the question names a list: OFAC, SDN, UN, EU or UK. Leave empty to search all."
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 semantics:
   supported_intents:
@@ -48,6 +52,9 @@ input_schema:
     list:
       type: string
       description: "Only if the question names a list: OFAC, SDN, UN, EU or UK. Leave empty to search all."
+    question:
+      type: string
+      description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 output_schema:
   type: object
@@ -73,9 +80,13 @@ intent_mapping:
     input:
       name: { from: name }
       list: { from: list }
+      question: { from: question }
     output:
       name: { path: query }
       matched: { path: matched }
       matches: { path: matches }
       lists: { path: lists }
       match_score: { path: match_score }
+      status: { path: status }
+      source: { path: source }
+      answer: { path: answer }

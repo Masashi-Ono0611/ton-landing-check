@@ -65,6 +65,19 @@ Five more were used at night: balance at a block, certificates, temperature, com
 
 Eight more miners went live at 04:10 in Japan, which is still 29 December in UTC: interest rate, satellite, US shares, place of an IP address, sensors, carriers, headlines and news. Each answered three different questions. For the sensors, six more calls failed: three times we named the wrong intent, and three times the node gave an error 502. One answer is worth a look: to "earthquake Japan December 2026" the news miner said that it found no article, and how many lines it had searched.
 
+## The second day in UTC
+
+After 00:00 UTC on 30 December we asked the miners of the day before again: 101 calls, 87 answers from 29 miners. Twelve of the failures are nine calls for purchase orders, which the network did not route at all, and three for air quality, where we sent fields although the intent takes a question. One more was a field that the ledger intent does not take. One was ours: the wash trading check stopped with an error 502 and worked on the next try. The fraud check answered "not checked" three times, because the free allowance of the language model was used up.
+
+## 10:10 in Japan: six more, and a sentence in the wrong field
+
+SLA, forecast, past weather, file hash, sanctions and credit numbers went live. Of 30 calls, 18 came back with a full result. The other 12 are two kinds of failure.
+
+- We sent `target` and `list`, and these intents do not take them, so the network refused five calls. That was our mistake.
+- Seven answers were "not checked", in part or in full: three of the SLA check and four of the sanctions check. The network had no value for our optional fields, so it put the whole question there: `downtime=Did GitHub Actions meet its 99.9% uptime SLA in November 2026?`. Our check read that as a wrong time, and the sanctions check as the name of a list that it does not hold. Now such a sentence goes back to the question. The same six questions then gave: GitHub Actions 99.794% in November, missed; a 51 minute outage with 10 minutes of maintenance, kept; Garantex and Bank Rossiya, listed; Siemens Energy, not listed.
+
+A check that only looks at its own tests would not have seen this. We saw it because we read what arrived.
+
 ## Gaps that are still open
 
 - **Names** need the type of record next to the name, so a typed question alone is turned away.

@@ -68,6 +68,9 @@ export function period(text: string, now: number): { from: number; to: number; l
   if (/\b(this|current) quarter|quarter to date\b/.test(t)) return make(Date.UTC(y, m - (m % 3), 1), now, 'this quarter so far');
   if (/\b(last|previous) quarter\b/.test(t)) return make(Date.UTC(y, m - (m % 3) - 3, 1), Date.UTC(y, m - (m % 3), 1), 'the last full quarter');
   if (/\bthis year|year to date\b/.test(t)) return make(Date.UTC(y, 0, 1), now, 'this year so far');
+  // "2026-11"
+  const iso = /\b(20\d{2})-(0[1-9]|1[0-2])\b(?!-\d)/.exec(t);
+  if (iso) { const k = Number(iso[2]) - 1, year = Number(iso[1]); return make(Date.UTC(year, k, 1), Date.UTC(year, k + 1, 1), `${MONTHS[k]![0]!.toUpperCase()}${MONTHS[k]!.slice(1)} ${year}`); }
   const only = /\b(20\d{2})\b/.exec(t);
   if (only) return make(Date.UTC(Number(only[1]), 0, 1), Date.UTC(Number(only[1]) + 1, 0, 1), only[1]!);
   if (/\b(?:year|annual)\W?look\W?back\b/.test(t)) return make(now - 365 * DAY, now, 'the last 365 days');

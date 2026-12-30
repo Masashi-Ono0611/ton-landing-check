@@ -65,6 +65,10 @@ endpoints:
             type: string
             intents: ["*"]
             description: "ton, ethereum, base, arbitrum, optimism, polygon, bsc or avalanche. Leave empty for TON addresses."
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 semantics:
   supported_intents:
@@ -109,6 +113,9 @@ input_schema:
     chain:
       type: string
       description: "ton, ethereum, base, arbitrum, optimism, polygon, bsc or avalanche. Leave empty for TON addresses."
+    question:
+      type: string
+      description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 output_schema:
   type: object
@@ -144,8 +151,11 @@ intent_mapping:
       since: { from: since }
       tx_hash: { from: tx_hash }
       chain: { from: chain }
+      question: { from: question }
     output:
       status: { path: status }
       verified: { path: verified }
       amount: { path: amount }
       currency: { path: currency }
+      source: { path: source }
+      answer: { path: answer }
