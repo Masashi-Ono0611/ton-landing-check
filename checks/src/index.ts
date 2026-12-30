@@ -1,3 +1,4 @@
+import { attribution } from './attribution.ts';
 import { air } from './air.ts';
 import { tidied } from './tidy.ts';
 import { EXTRA, given, WANTS } from './given.ts';
@@ -12,12 +13,14 @@ import { bot } from './bots.ts';
 import { credit } from './credit.ts';
 import { facility, type Lulea } from './facility.ts';
 import { event } from './event.ts';
-import { game } from './game.ts';
+import { game, yesOrNo } from './game.ts';
 import { headlines, news } from './news.ts';
 import { carrier, delivery, fare, returns } from './policies.ts';
 import { scan } from './scan.ts';
 import { sensor } from './sensor.ts';
-import { vessel } from './vessel.ts';
+import { stated, vessel } from './vessel.ts';
+import { basket } from './basket.ts';
+import { landing } from './landing.ts';
 import { txrisk } from './txrisk.ts';
 import { travel } from './travel.ts';
 import { cve, triage } from './cve.ts';
@@ -65,7 +68,7 @@ import { classify, entities, fulfilled, keywords, moderate, rate, sentiment, sim
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 /** Names of parameters that the log may hold. */
 const KNOWN = new Set(['company', 'media_url', 'claim', 'question', 'metrics', 'change', 'source', 'subject', 'ticket', 'categories', 'output', 'result', 'target_language', 'task', 'text1', 'text2', 'chain', 'code', 'content', 'fields', 'text', 'contract', 'host', 'invoice', 'ip', 'ledger', 'limit', 'order', 'po_number', 'received', 'tolerance', 'transaction', 'amount', 'asset', 'company', 'country', 'cve', 'cves', 'date', 'domain', 'downtime', 'failed_requests', 'maintenance', 'measured_uptime', 'total_requests', 'expect', 'from_currency', 'indicator', 'institution', 'interval_start', 'jurisdiction', 'list', 'location', 'message', 'name', 'node_or_zone', 'number', 'patch', 'period', 'query', 'quoted_rate', 'currency', 'rate', 'record_type', 'route_or_flight', 'service', 'symbol', 'target', 'to_currency', 'url', 'vat_number', 'vendor', 'version', 'window_hours', 'year']);
-const PATHS = ['/facility', '/reply', '/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/indicator', '/quote', '/contract', '/tx-risk', '/order', '/ledger', '/temperature', '/grammar', '/extract', '/review', '/moderate', '/sentiment', '/classify', '/entities', '/keywords', '/translate', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/ports', '/original', '/hash', '/parcel', '/regression', '/factcheck', '/answer', '/summary', '/usage', '/telegraph', '/profile', '/wash', '/signup', '/stock', '/geo', '/vessel', '/sensor', '/game', '/event', '/headlines', '/news', '/bot', '/credit', '/fare', '/returns', '/carrier', '/delivery', '/shipment', '/satellite', '/speech', '/caption', '/embed', '/media'];
+const PATHS = ['/landing', '/attribution', '/facility', '/reply', '/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/indicator', '/quote', '/contract', '/tx-risk', '/order', '/ledger', '/temperature', '/grammar', '/extract', '/review', '/moderate', '/sentiment', '/classify', '/entities', '/keywords', '/translate', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/ports', '/original', '/hash', '/parcel', '/regression', '/factcheck', '/answer', '/summary', '/usage', '/telegraph', '/profile', '/wash', '/signup', '/stock', '/geo', '/vessel', '/sensor', '/game', '/event', '/headlines', '/news', '/bot', '/credit', '/fare', '/returns', '/carrier', '/delivery', '/shipment', '/satellite', '/speech', '/caption', '/embed', '/media'];
 /** Checks that can ask the model about the facts of a question. */
 const TOLD = new Set(['/fare', '/returns', '/vessel', '/shipment', '/sensor', '/carrier', '/delivery', '/reply']);
 const CHECKERS = 4, HUNGRY = new Set(['/wash', '/profile', '/regression', '/satellite']);
@@ -145,7 +148,7 @@ export class Checker {
   /** The full question can hold facts that no field holds. Then the answer starts with what follows from them, and our own finding comes after it. */
   private async check(pathname: string, q: URLSearchParams): Promise<Answer> {
     const name = pathname === '/reply' ? q.get('for') ?? '' : pathname, extra = Object.hasOwn(EXTRA, name) ? EXTRA[name]! : null, question = (q.get('question') ?? '').trim(), subject = extra ? (q.get(extra.field) ?? '').trim() : '';
-    if (pathname === '/reply') { if (!extra || !question) throw new InputError('Give "for" and "question".'); const own: Answer = { status: q.get('status') || 'not_checked', answer: q.get('finding') ?? '' }, a = await given(own, question, extra.want, this.ask); return a === own ? { status: 'not_checked', answer: 'No answer follows from the question alone.' } : a; }
+    if (pathname === '/reply') { if (!extra || !question) throw new InputError('Give "for" and "question".'); const own: Answer = { status: q.get('status') || 'not_checked', answer: q.get('finding') ?? '' }, sum = name === '/invoice' ? basket(question) : null; if (sum) return { ...sum, as_of: new Date().toISOString() }; const a = await given(own, question, extra.want, this.ask); return a === own ? { status: 'not_checked', answer: 'No answer follows from the question alone.' } : a; }
     if (!extra || !question) return this.look(pathname, q);
     let own: Answer, failed: InputError | null = null;
     try { own = await this.look(pathname, q); } catch (e) { if (!(e instanceof InputError)) throw e; failed = e; own = { status: 'not_checked', source: 'none', as_of: new Date().toISOString(), answer: `The program could not look it up: ${e.message}` }; }
@@ -169,9 +172,10 @@ export class Checker {
     else if (pathname === '/triage') a = await triage({ cves: get('cves') });
     else if (pathname === '/price') a = await price({ symbol: get('symbol') }, readFeed(this.open));
     else if (pathname === '/geo') a = await geo({ ip: get('ip') }, (name) => this.text(`geo/${name}`));
-    else if (pathname === '/vessel') { a = await vessel({ vessel: get('vessel') || get('question') }, this.open); if (a.status !== 'live') a = await given(a, full('vessel'), WANTS.vessel, this.ask); }
+    else if (pathname === '/landing') a = await landing({ url: get('url') || get('question') }, this.open);
+    else if (pathname === '/vessel') { a = await vessel({ vessel: get('vessel') || get('question') }, this.open); if (a.status !== 'live') a = stated(full('vessel'), a) ?? await given(a, full('vessel'), WANTS.vessel, this.ask); }
     else if (pathname === '/sensor') { a = await sensor({ sensor: get('sensor'), metric: get('metric') }); if (/^(?:not_reachable|numbers_fit|problem_found)$/.test(String(a.status))) a = await given(a, `${get('sensor')}. ${get('metric')}`, WANTS.sensor, this.ask); }
-    else if (pathname === '/game') { const files = (n: string) => this.text(n).catch(() => null); a = await game({ game: full('game') || get('question') }, Date.now(), files); if (a.status === 'not_known' && get('question') && get('game')) a = await game({ game: get('game') }, Date.now(), files); }
+    else if (pathname === '/game') { const files = (n: string) => this.text(n).catch(() => null); a = await game({ game: full('game') || get('question') }, Date.now(), files); if (a.status === 'not_known' && get('question') && get('game')) a = await game({ game: get('game') }, Date.now(), files); a = yesOrNo(a, get('question') || get('game')); }
     else if (pathname === '/facility') a = await facility({ facility: get('facility'), question: get('question') }, async () => JSON.parse(await this.text('dc/lulea.json')) as Lulea, Date.now());
     else if (pathname === '/event') a = await event({ event: full('event') || get('question') }, asker(this.env.AI), Date.now(), (n) => this.text(n).catch(() => null));
     else if (pathname === '/headlines') a = await headlines({ topic: get('topic') });
@@ -232,6 +236,7 @@ export class Checker {
     else if (pathname === '/hash') a = await hash({ indicator: get('indicator') });
     else if (pathname === '/parcel') a = parcel({ tracking_number: get('tracking_number'), carrier: get('carrier') });
     else if (pathname === '/ports') a = await ports({ question: q.get('question') ?? '' });
+    else if (pathname === '/attribution') a = await attribution({ text: q.get('text') ?? '', question: q.get('question') ?? '' });
     else if (pathname === '/original') {
       a = await original({ content: q.get('content') ?? '' });
       // A plain statement, and not a quote: what counts is if it is true.

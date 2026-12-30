@@ -1,0 +1,78 @@
+version: "1"
+kind: miner
+slug: false-green-landing
+protocol: generic
+name: "False Green: Landing Page"
+description: "Opens the page where a link really ends, runs nothing of it, and tells if it is a trap: a login page of a brand under a foreign name, a password without encryption, the secret words of a wallet, a command to paste, a program to run. Threat lists and the address count too."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /landing
+    external_path: /landing
+    method: GET
+    description: "Is this link safe? Follows it step by step, reads the last page, and counts the checks that raise a flag."
+    intents: [URL_SAFE_GENERAL]
+    params:
+      query:
+        required:
+          - name: url
+            type: string
+            intents: ["*"]
+            description: "The full web address that the question names, unchanged."
+
+semantics:
+  supported_intents:
+    - URL_SAFE_GENERAL
+  signal_mapping:
+    label_field: verdict
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [url]
+  properties:
+    url:
+      type: string
+      description: "The full web address that the question names, unchanged."
+
+output_schema:
+  type: object
+  required: [status, verdict, detections, answer]
+  properties:
+    status: { type: string }
+    url: { type: string }
+    verdict: { type: string, description: "Safe, Suspicious, Malicious or Unknown." }
+    safe: { type: [boolean, "null"] }
+    detections: { type: integer, description: "How many threat lists and checks of ours raise a flag." }
+    flagged_by: { type: array }
+    final_url: { type: [string, "null"] }
+    traps: { type: array }
+    source: { type: string }
+    as_of: { type: string }
+    summary: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  URL_SAFE_GENERAL:
+    endpoint: /landing
+    input:
+      url: { from: url }
+    output:
+      status: { path: status }
+      url: { path: url }
+      verdict: { path: verdict }
+      safe: { path: safe }
+      detections: { path: detections }
+      flagged_by: { path: flagged_by }
+      final_url: { path: final_url }
+      traps: { path: traps }
+      source: { path: source }
+      as_of: { path: as_of }
+      summary: { path: summary }
+      answer: { path: answer }
