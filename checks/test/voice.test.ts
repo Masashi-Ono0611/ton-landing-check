@@ -20,3 +20,4 @@ describe('/voice', () => {
   });
   it('leaves other languages as they are', () => { expect(voice({ text: '', question: 'Synthesize speech: Hola, son 5 euros in Spanish' })).toMatchObject({ language: 'es-ES', spoken_text: 'Hola, son 5 euros' }); expect(voice({ text: '', question: '「3時です。」を読み上げて' })).toMatchObject({ language: 'ja-JP', spoken_text: '3時です。' }); expect(() => voice({ text: '', question: ' ' })).toThrow(); });
 });
+it('says the short words for time', () => { expect(read('Read aloud: Leaves in 14 min, back in 1 hr.')).toMatch(/fourteen minutes.*one hour/); });

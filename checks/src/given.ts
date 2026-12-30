@@ -15,11 +15,12 @@ export const story = (t: string) => t.length >= 60 && t.split(/\s+/).length >= 1
 const tidy = (t: string) => t.replace(/(\d),(?=\d{3}(?!\d))/g, '$1');
 export const numbers = (t: string) => new Set((tidy(t).match(/\d+(?:\.\d+)?/g) ?? []).map(Number));
 /** "52 + 2 x (22 + 20) = 136" gives 136, when it is right and starts from known numbers. */
-export function worked(step: string, known: Set<number>): number | null {
+export function worked(step: string, known: Set<number>, also: (n: number) => boolean = () => false): number | null {
   const m = /^(.*?)=\s*[^\d-]{0,3}(-?\d+(?:\.\d+)?)/.exec(tidy(step).replace(/[−–]/g, '-').replace(/[×]|(?<=[\d)\s])x(?=[\s(\d])/g, '*').replace(/÷/g, '/')); if (!m) return null;
-  const left = m[1]!.replace(/%/g, '/100').match(/\d+(?:\.\d+)?|[-+*/()]/g) ?? [], nums = left.filter((x) => /\d/.test(x) && x !== '100').map(Number); if (!nums.length || nums.some((n) => !known.has(n))) return null;
+  const left = m[1]!.replace(/%/g, '/100').match(/\d+(?:\.\d+)?|[-+*/()]/g) ?? [], nums = left.filter((x) => /\d/.test(x) && x !== '100').map(Number); if (!nums.length || nums.some((n) => !known.has(n) && !also(n))) return null;
   let i = 0; const atom = (): number => { const t = left[i++]; if (t === '(') { const v = sum(); return left[i++] === ')' ? v : NaN; } return t && /\d/.test(t) ? Number(t) : NaN; }, part = (): number => { let v = atom(); while (left[i] === '*' || left[i] === '/') v = left[i++] === '*' ? v * atom() : v / atom(); return v; }, sum = (): number => { let v = part(); while (left[i] === '+' || left[i] === '-') v = left[i++] === '+' ? v + part() : v - part(); return v; };
-  const v = sum(), said = Number(m[2]); return i === left.length && Math.abs(v - said) <= Math.max(0.01, Math.abs(v) * 0.005) ? Math.abs(said) : null;
+  const v = sum(), said = Number(m[2]); const pct = /^\s*%/.test(tidy(step).replace(/[−–]/g, '-').slice(m[0].length)) ? 100 : 1;
+  return i === left.length && [v, v * pct].some((x) => Math.abs(x - said) <= Math.max(0.01, Math.abs(x) * 0.005)) ? Math.abs(said) : null;
 }
 const MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
 /** The number of days between each two dates of the text. */
@@ -31,6 +32,13 @@ export function between(t: string): number[] {
 
 /** Adds the answer that follows from the question itself. When the model is silent, or finds no support, the first answer stays as it is. */
 export async function given(a: Answer, text: string, want: Want, ask: Ask): Promise<Answer> {
+  const first = await drawn(a, text, want, ask);
+  // One wording failed the check of its numbers or quotes, and the next one often passes. A silent model is not asked again.
+  if (first !== 'unproved') return first;
+  const again = await drawn(a, text, want, ask);
+  return again === 'unproved' ? a : again;
+}
+async function drawn(a: Answer, text: string, want: Want, ask: Ask): Promise<Answer | 'unproved'> {
   if (!story(text) && !(want.cue?.test(text) && text.length >= 25)) return a;
   const form = Object.entries(want.fields).map(([k, f]) => `"${k}":${f.kind === 'number' ? 'null or a number' : f.kind === 'yes_no' ? 'null, true or false' : '""'}`).join(',');
   let r: Record<string, unknown>;
@@ -40,12 +48,15 @@ export async function given(a: Answer, text: string, want: Want, ask: Ask): Prom
 Rules: use no knowledge about the company, the ship or the device that is not in the text. Never invent a number, a fee, a date or a rule. A claim of a seller or a user is only a claim: say so. If two parts of the text disagree, say which.${want.more ? ` ${want.more}` : ''} What a program found in its own sources: ${clean(String(a.answer), 900)}`, text, 'facts', 'medium');
   } catch (e) { if (e instanceof Spent || e instanceof Silent) return a; throw e; }
   const facts = [...new Set((r.facts as unknown[]).map(str))].filter((f) => f.length > 2 && places(text, f).length).slice(0, 5), answer = clean(str(r.answer), 600), steps = (Array.isArray(r.steps) ? r.steps : []).map(str).filter(Boolean).slice(0, 4).map((s) => clean(s, 160));
-  if (!facts.length || !answer) return a;
-  // A number must stand in the question or in our own finding, or come out of a calculation that we repeated.
-  const known = numbers(`${text} ${a.answer}`); for (const n of between(text)) known.add(n); for (const s of steps) { const v = worked(s, known); if (v !== null) known.add(v); }
+  if (!facts.length || !answer) return 'unproved';
   // "70 dollars plus 45 more is 115": the sum or the difference of two numbers of the text needs no written step.
   const base = (tidy(text).match(/\d+(?:\.\d+)?/g) ?? []).map(Number).slice(0, 80), simple = (n: number) => base.some((x, i) => base.some((y, k) => i !== k && (Math.abs(x + y - n) < 1e-6 || Math.abs(x - y - n) < 1e-6)));
-  const said = `${answer} ${steps.join(' ')}`; if ([...numbers(said)].some((n) => !known.has(n) && !simple(n)) || [...said.matchAll(/["“]([^"”]{8,})["”]/g)].some((m) => !places(text, m[1]!).length)) return a;
+  // A number must stand in the question or in our own finding, or come out of a calculation that we repeated.
+  const known = numbers(`${text} ${a.answer}`); for (const n of between(text)) known.add(n); const made: number[] = []; for (const s of steps) { const v = worked(s, known, (n) => base.some((x, i) => base.some((y, k) => i !== k && Math.abs(x + y - n) < 1e-6))); if (v !== null) { known.add(v); made.push(v); if (/[*x×]\s*100\b/.test(s)) known.add(100); } }
+  const said = `${answer} ${steps.join(' ')}`;
+  // "95%, 3 points below 98%": the gap between a rate that we repeated and a number of the text.
+  for (const m of said.matchAll(/(\d+(?:\.\d+)?)[\s-]*(?:percentage |percent )?points?\b/gi)) if (made.some((x) => base.some((y) => Math.abs(Math.abs(x - y) - Number(m[1])) < 0.01))) known.add(Number(m[1]));
+  if ([...numbers(said)].some((n) => !known.has(n) && !simple(n)) || [...said.matchAll(/["“]([^"”]{8,})["”]/g)].some((m) => !places(text, m[1]!).length)) return 'unproved';
   const decided = r.decided === true, out: Record<string, unknown> = {};
   for (const [k, f] of Object.entries(want.fields)) { const v = r[k]; if (f.kind === 'number' ? typeof v === 'number' && (known.has(v) || simple(v)) : f.kind === 'yes_no' ? typeof v === 'boolean' && decided : str(v)) out[k] = f.kind === 'words' ? clean(str(v), 200) : v; }
   return { ...a, ...out, status: decided ? 'from_your_facts' : 'facts_not_enough', basis: 'the facts in the question, not checked at the source', facts, steps, first_finding: a.status, source: `A language model (Cloudflare Workers AI) on the facts of the question; each quoted fact stands in it${a.source && a.source !== 'none' ? `. Also: ${a.source}` : ''}`,
@@ -57,6 +68,7 @@ export const WANTS = {
   returns: { about: 'the return policy of a shop and one purchase', fields: { return_window_days: { kind: 'number', what: 'the length of the return window in days' }, returnable: { kind: 'yes_no', what: 'can this purchase still be returned' } } },
   carrier: { about: 'whether a parcel service can take or deliver one parcel', fields: { serviceable: { kind: 'yes_no', what: 'does the service take this parcel to this place' } } },
   delivery: { about: 'the delivery time that a carrier or a shop promises', more: 'The finding of the program can hold the published days of each service: use the row of the service that the text names, and count from the date in the text. Write each day of the count in "steps".', fields: { transit_days_min: { kind: 'number', what: 'the lowest number of days' }, transit_days_max: { kind: 'number', what: 'the highest number of days' } } },
+  sla: { about: 'whether a service level was kept, and the rate that was reached', more: 'A count of cases gives a rate: first take all cases that missed the promise away from the total, then divide by the total, for example "400 - 7 - 13 = 380" and "380 / 400 * 100 = 95". Then compare it with the target of the text.', fields: { measured_pct: { kind: 'number', what: 'the rate that was reached, in percent' }, compliant: { kind: 'yes_no', what: 'was the target met' } } },
   shipment: { about: 'the chance that a shipment comes late, and what to do about it', fields: {} },
   vessel: { about: 'the reported position, speed, course, draught or destination of a ship, and if the report can be right', fields: { speed_knots: { kind: 'number', what: 'the speed in knots' }, destination: { kind: 'words', what: 'the reported destination' }, observed_at: { kind: 'words', what: 'the time of the report' } } },
   sensor: { about: 'the reading of a sensor, and if it is live, in range and signed', fields: { value: { kind: 'number', what: 'the reading' }, unit: { kind: 'words', what: 'its unit' }, observed_at: { kind: 'words', what: 'the time of the reading' }, in_range: { kind: 'yes_no', what: 'is the reading inside the allowed range' } } },

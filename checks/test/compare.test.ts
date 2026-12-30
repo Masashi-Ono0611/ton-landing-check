@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { counted, decimals, termVector, vectors } from '../src/compare.ts';
-import { similar, together } from '../src/words.ts';
+import { bareQuery, similar, together } from '../src/words.ts';
 
 describe('a number that the question tells how to get', () => {
   it('counts words', () => {
@@ -67,4 +67,15 @@ it('brings a vector to length 1, takes a mean, and leaves the hard cases', async
   const { numeric, reshaped } = await import('../src/compare.ts');
   expect(reshaped('L2-normalize the vector [3, 4].')).toMatchObject({ vector: [0.6, 0.8], normalized: true }); expect(reshaped('Compute the mean-pooled embedding of [[1,2],[3,4],[5,6]].')).toMatchObject({ vector: [3, 4], normalized: false });
   expect(reshaped('Normalize [0, 0, 0].')!.answer).toContain('divides by 0'); expect(reshaped('Mean pool [1,2] and [3,4] with the mask [1,0]')).toBe(null); expect(reshaped('Normalize [3,0] and [0,4], then average them')).toBe(null); expect(numeric('Embed "[1, 2]" as a text')).toBe(false);
+});
+it('calculates a cosine and does not take the number of the model', async () => {
+  const says = async () => ({ differences: [], relation: 'related', scale: 2, reply: '0.99 is the cosine.', about: 'texts' }), near = async () => [[1, 0], [0.6, 0.8]], q = { text: '', first: 'Adriano was walking through the amusement park to leave.', second: 'Antonio took Rima to the amusement park.' };
+  expect((await similar({ ...q, question: 'What is the cosine similarity, to two decimals?' }, says, near)).answer).toMatch(/^0\.60 is the cosine similarity of the sentence vectors \(bge-m3\)\. With counted words it is 0\.50\. Similarity of the meaning: 0\.4 of 1/);
+  const a = (await similar({ ...q, question: 'Compute lexical cosine similarity (0 to 1) and relatedness' }, says, near)).answer; expect(a).toMatch(/^0\.504 is the cosine similarity of the word counts/); expect(a).not.toContain('0.99');
+  expect((await similar({ ...q, question: 'Why is the cosine so low?' }, says, near)).answer).toMatch(/^0\.99/);
+});
+it('matches a bare query against the two texts and does not answer it', async () => {
+  const q = { text: '', first: 'Instructions for returning a home router to its factory settings.', second: 'How do I reset my watch?', question: 'How do I reset my router?' }, says = async () => ({ nearer: 'first', reasons: ['It speaks of the same router; the other text is about a watch.'] });
+  expect(await similar(q, says, async () => { throw new Error('no vectors are needed'); })).toMatchObject({ status: 'chosen', answer: expect.stringMatching(/^Text 1 is nearer in meaning to "How do I reset my router\?"/) });
+  for (const s of ['Are these two sentences equivalent in meaning?', 'Same?', 'Rate 0 to 5', '두 문장이 같은 뜻인가요?', 'Is A like B?', 'Duplicates?', 'Do the descriptions conflict?']) expect(bareQuery(s), s).toBe(false);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asksAboutVectors, asksForList, empty, general, plain } from '../src/plain.ts';
+import { asksAboutVectors, asksForList, empty, general, named, plain } from '../src/plain.ts';
 import { sentences, usage } from '../src/wiki.ts';
 const none = { status: 'no_audio', transcript: null, answer: 'Not transcribed.' }, says = (o: object) => async () => ({ parts: ['x'], ...o });
 it('answers a request that needs no file, and says so', async () => {
@@ -48,4 +48,9 @@ describe('a case that nobody described', () => {
     expect(await plain('/bot', 'How likely is this account to be a bot?', none, says([]))).toBe(none);
     expect(await plain('/bot', 'How do I tell a bot from a person?', none, says([]))).toMatchObject({ status: 'explained' });
   });
+});
+it('repeats no remembered rule of a named seller', async () => {
+  const none = { status: 'not_known', answer: 'We do not know this fare.' }, says = async () => ({ parts: ['x'], facts: [], kind: 'explain', answer: 'The change fee is 30 euros.' });
+  for (const q of ['Eurostar Standard. What is the change fee for a Eurostar Standard ticket?', 'Is an Amtrak Flex fare refundable?']) expect(await plain('/fare', q, none, says)).toBe(none);
+  for (const q of ['What does a non-refundable Basic Economy fare mean?', 'How does EU261 compensation work for a flight from Paris to Rome?', 'Why do airlines charge change fees?', 'How do New York flight refunds work?']) { expect(named(q), q).toBe(false); expect(await plain('/fare', q, none, says)).toMatchObject({ status: 'explained' }); }
 });

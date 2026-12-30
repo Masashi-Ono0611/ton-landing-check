@@ -250,7 +250,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 | Published on-time figures: [Sea-Intelligence](https://www.sea-intelligence.com/press-room/432-global-schedule-reliability-improves-marginally-in-nov-2026) (container ships, November 2026), [ShipMatrix, in FreightWaves](https://www.freightwaves.com/?p=569371) (US parcels, December 2025), [AirportPace](https://airportpace.com/reports/october-2026-flights/) (US flights, October 2026) | The start of the delay risk. Only the figures, each with its link |
 | Season pages of teams, and pages of finals, on Wikipedia (CC BY-SA 4.0) | Results of games |
 | Public API of [Bluesky](https://docs.bsky.app/), and of [Hacker News](https://github.com/HackerNews/API) with its [search](https://hn.algolia.com/api) | Posts of one account |
-| Official pages and guides of 14 airlines, 19 parcel services and 20 shops, read on 2026-12-30 (`src/policies.json`, each row with its link) | Fares, coverage, transit days and returns |
+| Official pages and guides of 14 airlines, 2 railways, 19 parcel services and 20 shops, read on 2026-12-30 (`src/policies.json`, each row with its link) | Fares, coverage, transit days and returns |
 | [Fintraffic / digitraffic.fi](https://www.digitraffic.fi/en/marine-traffic/), license CC 4.0 BY | Reports of ships near Finland |
 | [USGS water services](https://waterservices.usgs.gov/), [NOAA tide stations](https://tidesandcurrents.noaa.gov/) and [NOAA buoys](https://www.ndbc.noaa.gov/), public domain | Gauges and buoys |
 | Chainlink proof-of-reserve feeds and the token contracts, from public nodes | Reserves and supply |
