@@ -1,0 +1,87 @@
+version: "1"
+kind: miner
+slug: false-green-voice
+protocol: generic
+name: "False Green: Will the Voice Read It Right?"
+description: "Turns a text into a script that a speech engine reads right: each number, date, price, phone number and short form in spoken words, as SSML 1.1, with the length in seconds. It names the words with two readings, such as lead, read and 03/04, that an engine says wrong without a sound of doubt. It writes the script and makes no sound file."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /voice
+    external_path: /voice
+    method: GET
+    description: "The spoken text, the SSML, the length in seconds, and the words to check by ear."
+    intents: [TEXT_TO_SPEECH_GENERAL]
+    params:
+      query:
+        required:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word, with the text to read aloud in it."
+        optional:
+          - name: text
+            type: string
+            intents: ["*"]
+            description: "The text to read aloud, word for word, if it stands apart from the question."
+
+semantics:
+  supported_intents:
+    - TEXT_TO_SPEECH_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [question]
+  properties:
+    question:
+      type: string
+      description: "The full question of the user, word for word, with the text to read aloud in it."
+    text:
+      type: string
+      description: "The text to read aloud, word for word, if it stands apart from the question."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    text: { type: string }
+    spoken_text: { type: string }
+    ssml: { type: string }
+    estimated_duration_sec: { type: number }
+    word_count: { type: number }
+    language: { type: string }
+    voice_profile: { type: string }
+    replaced: { type: array }
+    two_readings: { type: array }
+    audio_url: { type: "null" }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  TEXT_TO_SPEECH_GENERAL:
+    endpoint: /voice
+    input:
+      question: { from: question }
+      text: { from: text }
+    output:
+      spoken_text: { path: spoken_text }
+      ssml: { path: ssml }
+      estimated_duration_sec: { path: estimated_duration_sec }
+      word_count: { path: word_count }
+      language: { path: language }
+      voice_profile: { path: voice_profile }
+      two_readings: { path: two_readings }
+      status: { path: status }
+      source: { path: source }
+      answer: { path: answer }

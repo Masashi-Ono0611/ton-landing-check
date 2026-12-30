@@ -34,6 +34,11 @@ It comes from our [TON miners](../miners/README.md). There, a red light ("aborte
 | `/rates` | `LOAN_INTEREST_RATE_QUOTE_GENERAL` | "The rate is 4.22%" | Which rate, of which day, and can you get it? |
 | `/cert` | `SSL_VERIFICATION_CERT` | "It has a padlock" | Is the chain trusted, does the name fit, and when does it end? |
 | `/scan` | `URL_SCAN_VERDICT` | "No threat found" | Which lists were read, how old is the domain, and where does the link lead? |
+| `/evidence` | `RESEARCH_QUERY_GENERAL` | "Studies show" | Which studies, of which kind, and what do they conclude in their own words? |
+| `/search` | `WEB_SEARCH_GENERAL` | "The web says so" | What do the sources say, in their own words, with the link and the day? What did no source speak of? |
+| `/lock` | `TRAVEL_TRANSIT_LOCK_GENERAL` | "The fare is locked" | A ticket, a hold with an end, or only a seat? Has the end passed, counted in one time zone? |
+| `/liveness` | `KYC_BIOMETRIC_LIVENESS_GENERAL` | "KYC passed" | A living person, the right person, and a good document are three things. Which of them do these numbers show? |
+| `/voice` | `TEXT_TO_SPEECH_GENERAL` | "The voice read it without a doubt, so it read it right" | How is each number, date, price and short form spoken, and which words have two readings? It writes the script, and makes no sound file |
 | `/landing` | `URL_SAFE_GENERAL` | "It is on no list, so it is safe" | What does the page at the end of the link ask for: a password, secret words, a command to paste, a program to run? |
 | `/ip` | `THREAT_IP_REPUTATION_GENERAL` | "It is on a blocklist" | Which list, and does it name an attacker or only a Tor exit? |
 | `/indicator` | `THREAT_INTELLIGENCE_INDICATOR` | "It was reported" | Reported by whom, and as what: an attacker, a fake page, malware, or only a shared exit? |

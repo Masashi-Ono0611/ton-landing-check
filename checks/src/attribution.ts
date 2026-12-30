@@ -1,5 +1,5 @@
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
-import { grabWiki, list } from './get.ts';
+import { grab, grabWiki, list } from './get.ts';
 import { lay, split } from './original.ts';
 import { papers } from './papers.ts';
 import { flat } from './reader.ts';
@@ -77,6 +77,11 @@ async function holders(host: string, quote: string, whole = false): Promise<stri
 }
 
 export type Verdict = { apart?: boolean; named: string[]; own: Found | null; other: Found | null; book: { loose: boolean; title: string; url: string; line: string; cut: boolean } | null };
+/** The words that make a name: "Art of War" has only short ones, and they count too. */
+const keyOf = (n: string) => { const w = words(n), long = w.filter((x) => x.length > 3), short = w.filter((x) => x.length === 3 && !/^(?:the|and|von|van|der|del|for|his|her)$/.test(x)); return long.length ? long : short.length > 1 ? short : []; };
+/** The remark under the line names the one who was named: "Sun Tzu, Art of War" on a page about lies. */
+const credits = (f: Found, names: string[]) => { const say = new Set(words(`${f.note} ${f.line}`)); return names.find((n) => { const k = keyOf(n); return k.length > 0 && k.every((x) => say.has(x)); }) ?? null; };
+
 /** The quote on the page of the one who is named; else in a book of that name; else on another page. */
 export async function speaker(quote: string, about: string): Promise<Verdict> {
   const names = namesIn(about), named = await pagesOf(names), seen_ = (await Promise.all(named.map(text))).filter((p) => p !== null), own = seen_.flatMap((p) => { const f = onPage(quote, p); return f ? [f] : []; }).sort((a, b) => (a.kind === 'about' ? 1 : 0) - (b.kind === 'about' ? 1 : 0) || b.share - a.share)[0] ?? null;
@@ -84,7 +89,7 @@ export async function speaker(quote: string, about: string): Promise<Verdict> {
   const key = words(named[0] ?? '').filter((x) => x.length > 2).at(-1) ?? '', apart = !!own && own.page !== named[0] && !words((seen_.find((p) => p.title === own.page)?.text ?? '').split('\n').filter((l, i, all) => /^==/.test(l) || i < all.findIndex((x) => /^==/.test(x))).join(' ')).includes(key);
   if (own && own.kind !== 'about') return apart ? { apart, named, own: null, other: own, book: null } : { named, own, other: null, book: null };
   // A book: the name of the work stands in the title of its chapters.
-  const keys = names.map((n) => words(n).filter((x) => x.length > 3)).filter((k) => k.length), chapters = keys.length ? await holders(HOST.source, quote, true).catch(() => []) : [], book = chapters.find((t) => keys.some((k) => k.every((x) => words(t.replace(/[/()_-]/g, ' ')).includes(x) || t.toLowerCase().includes(x))));
+  const keys = [...new Set([...names, ...named])].map(keyOf).filter((k) => k.length), chapters = keys.length ? await holders(HOST.source, quote, true).catch(() => []) : [], book = chapters.find((t) => keys.some((k) => k.every((x) => words(t.replace(/[/()_-]/g, ' ')).includes(x) || (x.length > 3 && t.toLowerCase().includes(x)))));
   if (book) {
     const r = await grabWiki<{ query?: { pages?: { extract?: string }[] } }>(`${HOST.source}/w/api.php?${new URLSearchParams({ action: 'query', prop: 'extracts', explaintext: '1', titles: book, format: 'json', formatversion: '2' })}`, 6).catch(() => null), all = r?.query?.pages?.[0]?.extract ?? '', want = words(quote);
     const at = all.toLowerCase().search(new RegExp(want.slice(0, 5).map((x) => x.replace(/[^\p{L}\p{N}]/gu, '.')).join('[^\\p{L}\\p{N}]+'), 'u')), from = at < 0 ? 0 : Math.max(0, all.slice(0, at).search(/[^.!?\n]*$/)), line = at < 0 ? '' : clean(all.slice(from, at + quote.length + 60).split('\n')[0]!, 400);
@@ -99,6 +104,8 @@ export async function speaker(quote: string, about: string): Promise<Verdict> {
 export function parts(q: { text: string; question?: string }): { quote: string; about: string } {
   const t = flat(q.text ?? '').trim(), full = flat(q.question ?? '').trim(), bare = t.replace(/^["']|["']$/g, '').trim();
   if (full && full !== t && bare.length >= 8 && full.includes(bare)) { const s = split(t); if (s.text === t) return { quote: bare, about: full.replace(bare, ' ') }; }
+  // The question stands beside the text and is no part of it.
+  if (full && full !== t && !full.includes(t) && words(t).length >= 4 && !/"[^"]{8,}"/.test(full)) { const p = parts({ text: t }); return { quote: p.quote, about: `${p.about} ${full}` }; }
   const s = full && full !== t && !full.includes(t) ? `${t} ${full}` : full.length > t.length ? full : t, quoted = [...s.matchAll(/(?<![\p{L}\p{N}])"([^"]{8,})"(?![\p{L}\p{N}])/gu)].map((m) => m[1]!).sort((a, b) => b.length - a.length)[0];
   if (quoted && words(quoted).length >= 3) return { quote: quoted, about: s.replace(`"${quoted}"`, ' ') };
   const one = split(s); if (one.text !== s) return { quote: one.text, about: one.about };
@@ -106,9 +113,32 @@ export function parts(q: { text: string; question?: string }): { quote: string; 
   const dash = /^(.{12,}?[.!?,]?)\s+-{1,2}\s*(\p{Lu}[^-]{2,70})$/u.exec(s); return dash ? { quote: dash[1]!, about: dash[2]! } : { quote: s, about: '' };
 }
 
+/** Standards that people name without the number of the document. */
+const RFC: [RegExp, number][] = [[/\bTLS 1\.3\b/i, 8446], [/\bTLS 1\.2\b/i, 5246], [/\bHTTP\/2\b/i, 9113], [/\bHTTP\/3\b/i, 9114], [/\bQUIC\b/, 9000], [/\bOAuth(?: 2\.0)?\b/i, 6749], [/\bJWTs?\b|JSON Web Token/i, 7519], [/\bWebSockets?\b/i, 6455], [/\bDKIM\b/, 6376], [/\bDMARC\b/, 7489], [/\bSMTP\b/, 5321], [/\bIPv6\b/i, 8200], [/\bBGP\b/, 4271], [/\bHTTP\b/, 9110], [/\bJSON\b/, 8259], [/\bTCP\b/, 9293]];
+/** The text beside the standard that it speaks of: the longest run of equal words, and the passage that is most alike. */
+async function standard(quote: string, raw: string): Promise<{ rfc: number; url: string; run: number; words: string; near: string; akin: boolean } | null> {
+  const n = Number(/\bRFC[\s-]?(\d{1,5})\b/i.exec(raw)?.[1] ?? RFC.find(([r]) => r.test(quote))?.[1] ?? 0), want = words(quote); if (!n || want.length < 5 || want.length > 400) return null;
+  const url = `https://www.rfc-editor.org/rfc/rfc${n}.txt`, res = await grab(url, { headers: { accept: 'text/plain' } }, 9, 1); if (!res?.ok) return null;
+  const body = (await res.text()).slice(0, 900_000).replace(/\n+.*\[Page \d+\]\n\f?.*\n+/g, '\n').replace(/\s+/g, ' '), have = words(body), at = new Map<string, number[]>(); have.forEach((w, i) => { const l = at.get(w); if (l) l.push(i); else at.set(w, [i]); });
+  let run = 0, from = 0; for (let i = 0; i + run < want.length; i++) for (const j of at.get(want[i]!) ?? []) { let k = 0; while (i + k < want.length && want[i + k] === have[j + k]) k++; if (k > run) { run = k; from = i; } }
+  const keys = [...new Set(want.filter((w) => w.length > 2 && !/^(?:the|and|for|with|that|this|are|from)$/.test(w)))], rare = (w: string) => 1 / (1 + (at.get(w)?.length ?? 1e9)) ** 0.5, near = body.split(/(?<=[.;])\s+(?=[A-Z-])/).filter((x) => x.length > 40 && x.length < 700).map((x) => { const h = new Set(words(x)); return { x, s: keys.reduce((a, w) => a + (h.has(w) ? rare(w) : 0), 0) / Math.sqrt(8 + h.size) }; }).sort((a, b) => b.s - a.s)[0]?.x ?? '';
+  const of = new Set(words(near)), alike = keys.filter((w) => of.has(w)).length; return { rfc: n, url, run, words: want.slice(from, from + run).join(' '), near, akin: alike >= 3 && alike / keys.length >= 0.25 };
+}
+
+type Give = (status: string, verdict: string, confidence: number, reasons: string[], source: string, answer: string, more?: object) => Answer;
+/** "Was it a human?" The style gives a hint and never a proof. */
+async function authorship(text: string, style: ((text: string) => Promise<Answer>) | undefined, give: Give): Promise<Answer> {
+  const r = await style?.(text).catch(() => null), p = typeof r?.ai_likelihood === 'number' ? r.ai_likelihood : null;
+  if (r?.status === 'estimated' && p !== null) return give('style_estimate', p >= 0.65 ? 'Likely fabricated' : p <= 0.35 ? 'Likely authentic' : 'Unverifiable', Math.round(Math.max(p, 1 - p) * 100) / 100, (r.cues as string[]).slice(0, 5), String(r.source), `${p >= 0.65 ? 'Probably machine-generated' : p <= 0.35 ? 'Probably human-written' : 'It cannot be told'}: ${r.answer}`, { ai_likelihood: p });
+  const marks: string[] = [], n = words(text).length, sent = text.split(/(?<=[.!?])\s+/).map((x) => words(x).length).filter(Boolean), stock = text.match(/\b(?:delve|tapestry|it is important to note|in today's fast-paced|in conclusion|not only\b.{3,60}\bbut also|plays a (?:crucial|vital|pivotal) role|ever-evolving|seamless(?:ly)?|underscores? the importance|rich heritage)\b/gi) ?? [], own = text.match(/\b\d[\d.,]*\s?(?:%|[a-z]{1,3}\b)|\b(?:I|we|my|our)\b/gi) ?? [];
+  if (stock.length) marks.push(`stock phrases of language models: ${list([...new Set(stock)].slice(0, 4).map((x) => `"${x}"`))}`); if (own.length) marks.push(`own details that point to a human writer or a real report: ${list([...new Set(own)].slice(0, 4).map((x) => `"${x.trim()}"`))}`); if (sent.length > 2) marks.push(`sentences of ${Math.min(...sent)} to ${Math.max(...sent)} words`);
+  const ai = stock.length >= 2 && !own.length, human = own.length >= 1 && !stock.length;
+  return give('style_only', 'Unverifiable', ai || human ? 0.55 : 0.4, marks.length ? marks : [`only ${n} words, without a clear mark`], 'countable marks in the text', `${ai ? 'Leans to machine-generated' : human ? 'Leans to human-written' : 'It cannot be told'}, but not proven, confidence ${ai || human ? 0.55 : 0.4}. ${marks.length ? `What we counted: ${marks.join('; ')}.` : `The ${n} words show no clear mark.`} A language model can invent details as well, and a careful human can write evenly, so no test of the style alone settles it. Ask for the draft, the first place where it stood, or the data behind it.`);
+}
+
 const LIMITS = 'Wikiquote and Wikisource are written by volunteers. A line that they do not hold can still be real.';
-export async function attribution(q: { text: string; question?: string }): Promise<Answer> {
-  const raw = `${q.text ?? ''} ${q.question ?? ''}`.trim(); if (!raw) throw new InputError('Give "text": the quote with the name under it, or a citation with its DOI.');
+export async function attribution(q: { text: string; question?: string }, style?: (text: string) => Promise<Answer>): Promise<Answer> {
+  const ask_ = q.question || q.text || '', raw = `${q.text ?? ''} ${q.question ?? ''}`.trim(); if (!raw) throw new InputError('Give "text": the quote with the name under it, or a citation with its DOI.');
   const as_of = new Date().toISOString(), give = (status: string, verdict: string, confidence: number, reasons: string[], source: string, answer: string, more: object = {}): Answer => ({ status, verdict, confidence, reasons, source, as_of, limits: LIMITS, ...more, answer });
   const doi = /\b10\.\d{4,9}\/[!#-;=@-~]{1,200}/.exec(raw)?.[0];
   if (doi) {
@@ -127,6 +157,11 @@ export async function attribution(q: { text: string; question?: string }): Promi
         : give('citation_found', 'Authentic', good.length > 1 ? 0.97 : 0.85, good.length ? good : ['the DOI is registered'], src, `Authentic: the register has this work, ${what}, DOI ${doi}${good.length ? `, and ${list(good)}` : ''}.${flag}`);
   }
   const { quote, about } = parts(q); if (words(quote).length < 3) throw new InputError('Give the quote in full, with the name of the one who is said to have said it.');
+  if (/\b(?:human|person|machine|ai|a\.i\.|llm|chatgpt|gpt|language model)\b[- ]?(?:written|generated|made|authored)|written by (?:a |an )?(?:human|person|machine|ai|llm|language model)|(?:ai|machine)[- ]generated/i.test(ask_)) return authorship(q.text || raw, style, give);
+  const copied = /\b(?:verbatim|paraphras\w*|word[- ]for[- ]word|copied|copy|plagiari\w*)\b/i.test(ask_) ? await standard(quote, raw).catch(() => null) : null;
+  if (copied) return copied.run === words(quote).length ? give('verbatim', 'Authentic', 0.95, [`All ${copied.run} words stand in RFC ${copied.rfc}`], copied.url, `Verbatim: all ${copied.run} words stand in RFC ${copied.rfc} (${copied.url}).`, { quote: clean(quote, 400), named: `RFC ${copied.rfc}` })
+    : !copied.akin ? give('not_from_it', 'Unverifiable', 0.8, [`RFC ${copied.rfc} has no passage that is like it`], copied.url, `Not from this standard: RFC ${copied.rfc} (${copied.url}) holds neither this sentence nor one that is like it. So it is no copy and no paraphrase of it, as far as the words tell. We compared it with this standard alone.`, { quote: clean(quote, 400), named: `RFC ${copied.rfc}` })
+    : give('paraphrased', 'Unverifiable', 0.85, [`The longest run that is equal to RFC ${copied.rfc} has ${copied.run} words`, `The text has ${words(quote).length} words`], copied.url, `Paraphrased, not copied from the standard: RFC ${copied.rfc} (${copied.url}) does not hold this sentence. The longest run of equal words is ${copied.run} of ${words(quote).length}${copied.run > 2 ? ` ("${copied.words}")` : ''}. The nearest passage reads: "${clean(copied.near, 420)}". We compared it with this standard alone, so it can still be a copy from another page.`, { quote: clean(quote, 400), named: `RFC ${copied.rfc}` });
   const v = await speaker(quote, about), o = v.own, who = v.named[0] ?? namesIn(about)[0] ?? null, exact = (f: Found) => (f.share >= 0.98 ? '' : ` The page has it with a few other words: "${clean(f.line, 260)}".`), note = (f: Found) => (f.note ? ` Its remark: "${clean(f.note, 320)}"` : ''), at = (f: Found) => `${f.page} on Wikiquote (${f.url})`;
   const src = (f: Found) => `Wikiquote (CC BY-SA 4.0): ${f.url}`, more = { quote: clean(quote, 400), named: who };
   if (o?.turned && o.kind === 'sourced') return give('altered', 'Likely fabricated', 0.8, ['The source has a "not" where the quote has none, or the other way round'], src(o), `Altered, and the sense is turned round: the page of ${at(o)} has "${clean(o.line, 300)}".`, more);
@@ -139,6 +174,8 @@ export async function attribution(q: { text: string; question?: string }): Promi
   if (v.book) return give('authentic', v.book.loose ? 'Likely authentic' : 'Authentic', v.book.loose ? 0.8 : 0.93, [`The words stand in ${v.book.title} on Wikisource`], `Wikisource: ${v.book.url}`, `${v.book.loose ? 'Likely authentic: all parts of the line' : 'Authentic: the words'} stand in ${clean(v.book.title, 160)} on Wikisource (${v.book.url}).`, more);
   const x = v.other;
   if (x?.turned && x.kind === 'sourced') return give('altered', 'Likely fabricated', 0.75, ['The source has a "not" where the quote has none, or the other way round'], src(x), `Altered, and the sense is turned round: ${at(x)} has "${clean(x.line, 300)}".`, more);
+  const credit = x?.kind === 'sourced' && !x.turned ? credits(x, [...namesIn(about), ...v.named]) : null;
+  if (x && credit) return give(x.share >= 0.98 ? 'authentic' : 'authentic_altered', x.share >= 0.98 ? 'Authentic' : 'Likely authentic', x.share >= 0.98 ? 0.88 : 0.7, [`Wikiquote gives the line to ${credit}`], src(x), `${x.share >= 0.98 ? 'Authentic' : 'Likely authentic, but not word for word'}: ${at(x)} holds the line and gives it to ${credit}.${note(x)}${exact(x)}`, more);
   if (x && who) return x.kind === 'sourced' ? give('other_source', 'Likely fabricated', 0.6, [`Not on the page of ${who}`, `It stands with ${x.page}`], src(x), `The name is probably wrong: ${v.named.length ? `the page of ${who} on Wikiquote does not hold this line` : `we found no page of quotes for ${who}`}, but it stands with ${at(x)}.${note(x)}${exact(x)}`, more)
     : give('disputed', 'Likely fabricated', 0.65, [`Wikiquote holds it as a line in doubt, with ${x.page}`], src(x), `In doubt: the line is not on a page of ${who}, and ${at(x)} lists it as a line in doubt.${note(x)}`, more);
   if (x) return x.kind === 'misattributed' || x.kind === 'disputed' ? give(x.kind, 'Likely fabricated', 0.75, [`Wikiquote holds it as a line in doubt, with ${x.page}`], src(x), `A known line in doubt: ${at(x)} lists it as ${x.kind}.${note(x)}`, more) : give('found', 'Likely authentic', 0.8, [`It stands with ${x.page}`], src(x), `You gave no name. The line stands with ${at(x)}.${note(x)}${exact(x)}`, more);

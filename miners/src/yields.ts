@@ -228,11 +228,11 @@ export async function yields(q: { protocol: string; asset: string; chain: string
     if (broken) throw broken.reason;
     throw new InputError(`No supported market for ${asset.trim() || protocol.trim()} on ${chain}.`);
   }
-  const [main, ...others] = found;
+  const [main, ...others] = found, top = found.reduce((a, y) => (y.apy > a.apy ? y : a), main);
   const show = (y: Yield) => `${y.protocol} ${y.pool} on ${y.chain} ${y.apy.toFixed(2)}%`;
   return { apy_percent: Math.round(main.apy * 10000) / 10000, protocol: main.protocol, pool: main.pool, chain: main.chain, method: main.how, pool_size: main.size, others: others.map((y) => ({ protocol: y.protocol, pool: y.pool, chain: y.chain, apy_percent: Math.round(y.apy * 10000) / 10000 })), source: `the protocols' own contracts, read from ${main.chain} nodes${found.some((y) => y.protocol === 'Morpho') ? ', and the Morpho API' : ''}`, as_of: new Date().toISOString(),
     answer: `${main.protocol} ${main.pool} on ${main.chain} yields ${main.apy.toFixed(2)}% APY, ${main.how}${main.size ? ` (${main.size})` : ''}.`
-      + (others.length ? ` For comparison: ${others.map(show).join('; ')}.` : '')
+      + (others.length ? `${top === main ? ' That is the highest rate of those that we read.' : ` The highest rate of those that we read is ${show(top)}.`} For comparison: ${others.map(show).join('; ')}.` : '')
       + (broken ? ' Another market could not be read, so the comparison is incomplete.' : '')
       + (found.some((y) => y.protocol === 'Morpho') ? ' Morpho rates are from the Morpho API; everything else is read from the contracts themselves.' : ' It is read from the contracts themselves.') + ' The rate changes over time.' };
 }

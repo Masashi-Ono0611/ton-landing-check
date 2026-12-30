@@ -1,0 +1,80 @@
+version: "1"
+kind: miner
+slug: false-green-fare-lock
+protocol: generic
+name: "False Green: Is the Fare Really Locked?"
+description: "Says if a fare, a seat or a booking is locked, from the facts that you have: the time of the hold, its end, the status code of the segment, the ticket. It counts the end in one time zone, tells a held seat from a fixed price, and says that a booking code alone proves nothing. It cannot open the records of an airline."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /lock
+    external_path: /lock
+    method: GET
+    description: "If the booking is locked, until when, at which price, and what is missing."
+    intents: [TRAVEL_TRANSIT_LOCK_GENERAL]
+    params:
+      query:
+        required:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word, with the times, the status and the price of the hold."
+        optional:
+          - name: booking
+            type: string
+            intents: ["*"]
+            description: "The route or the booking code, if it stands apart from the question."
+
+semantics:
+  supported_intents:
+    - TRAVEL_TRANSIT_LOCK_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [question]
+  properties:
+    question:
+      type: string
+      description: "The full question of the user, word for word, with the times, the status and the price of the hold."
+    booking:
+      type: string
+      description: "The route or the booking code, if it stands apart from the question."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    route: { type: [string, "null"] }
+    locked: { type: [boolean, "null"] }
+    price: { type: [number, "null"] }
+    currency: { type: [string, "null"] }
+    expires_at: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  TRAVEL_TRANSIT_LOCK_GENERAL:
+    endpoint: /lock
+    input:
+      question: { from: question }
+      booking: { from: booking }
+    output:
+      status: { path: status }
+      route: { path: route }
+      locked: { path: locked }
+      price: { path: price }
+      currency: { path: currency }
+      expires_at: { path: expires_at }
+      source: { path: source }
+      answer: { path: answer }

@@ -61,11 +61,11 @@ export function span(raw: string, now: number, usual: number): { from: number; t
   return { from: today - ((k || usual) - 1) * DAY, to: today, named: k > 0 };
 }
 type Gdelt = { articles?: { url: string; title: string; seendate: string; domain: string; language: string }[] };
-/** GDELT permits one request in five seconds, so it is asked only once and may be busy. */
-async function gdelt(k: string[], from: number, to: number, now: number): Promise<Item[]> {
+/** GDELT permits one request in five seconds, and it can be silent for long. With a line in hand (`more`) it gets one short try. */
+async function gdelt(k: string[], from: number, to: number, now: number, more = false): Promise<Item[]> {
   const term: Record<string, string> = { usa: '"united states"', us: '"united states"', uk: '"united kingdom"', eu: '"european union"', ai: '"artificial intelligence"' }, want = k.map((w) => term[w] ?? w).filter((w) => w.length > 2); if (!want.length) return [];
   const t = (ms: number) => new Date(ms).toISOString().replace(/\D/g, '').slice(0, 14), old = now - 85 * DAY; if (!k.length || to < old) return [];
-  const r = await grabJson<Gdelt>(`https://api.gdeltproject.org/api/v2/doc/doc?${new URLSearchParams({ query: `${want.join(' ')} sourcelang:english`, mode: 'artlist', format: 'json', maxrecords: '15', sort: 'hybridrel', startdatetime: t(Math.max(from, old)), enddatetime: t(Math.min(to + DAY - 1000, now)) })}`, {}, 7, 2, 5300).catch((e) => { if (e instanceof UpstreamError) return null; throw e; });
+  const r = await grabJson<Gdelt>(`https://api.gdeltproject.org/api/v2/doc/doc?${new URLSearchParams({ query: `${want.join(' ')} sourcelang:english`, mode: 'artlist', format: 'json', maxrecords: '15', sort: 'hybridrel', startdatetime: t(Math.max(from, old)), enddatetime: t(Math.min(to + DAY - 1000, now)) })}`, {}, ...(more ? [4, 1] as const : [3.5, 2, 5000] as const)).catch((e) => { if (e instanceof UpstreamError) return null; throw e; });
   const seen = new Set<string>(); return (r?.articles ?? []).filter((a) => /^https?:\/\//.test(a.url) && !seen.has(plain(a.title)) && seen.add(plain(a.title))).map((a) => ({ day: `${a.seendate.slice(0, 4)}-${a.seendate.slice(4, 6)}-${a.seendate.slice(6, 8)}`, category: 'Article', story: '', text: clean(a.title.replace(/\s+([,.:;!?])/g, '$1'), 200), url: a.url, paper: a.domain }));
 }
 /** The lines that hold the wanted words. Names in the question must be there. The best lines come first, then the newest. */
@@ -107,7 +107,7 @@ async function read(q: string, usual: number, now: number, deep = true) {
   const s = span(q, now, usual), k = keys(q); if (s.from > s.to) throw new InputError('This day is in the future, so there is no news of it.');
   const must = named(q, k), all = await load(s.from, s.to, now); let hits = pick(all, k, must), extra: Item[] = [], past = false;
   if (hits.length < 3 && k.length && !s.named && !s.today && deep) { const old = pick(await older(k), k, must).filter((x) => !hits.some((h) => h.url === x.url)).sort((a, b) => b.day.localeCompare(a.day)); past = old.length > 0; hits = [...hits, ...old]; }
-  if (hits.length < 2 && k.length && deep) { extra = (await gdelt(k, s.from, s.to, now)).filter((x) => !hits.some((h) => h.url === x.url)); hits = [...hits, ...extra]; }
+  if (hits.length < 2 && k.length && deep) { extra = (await gdelt(k, s.from, s.to, now, hits.length > 0)).filter((x) => !hits.some((h) => h.url === x.url)); hits = [...hits, ...extra]; }
   const first = past ? hits.map((h) => h.day).sort()[0]! : iso(s.from); return { s, k, all, hits, extra, window: first === iso(s.to) ? first : `${first} to ${iso(s.to)}` };
 }
 const note = (r: Awaited<ReturnType<typeof read>>) => `${r.extra.length ? ' Lines with only a title come from the GDELT index of articles or from Hacker News, and we did not read those articles.' : ''} This list is written by volunteers from press reports. It is not complete, and it can change.`;

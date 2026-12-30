@@ -1,0 +1,76 @@
+version: "1"
+kind: miner
+slug: false-green-evidence
+protocol: generic
+name: "False Green: What Do the Studies Conclude?"
+description: "Answers a research question with the conclusions of studies, word for word, from Europe PMC and arXiv. A review of many trials comes before a single trial, and a preprint is called a preprint. Retracted papers are left out and counted. It says what kind of study each one is, its year and how often it was cited. It reads abstracts only, and no AI writes the text."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /evidence
+    external_path: /evidence
+    method: GET
+    description: "The conclusions of the strongest studies on the question, word for word, with the kind of study and the link."
+    intents: [RESEARCH_QUERY_GENERAL]
+    params:
+      query:
+        required:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full research question of the user, word for word."
+
+semantics:
+  supported_intents:
+    - RESEARCH_QUERY_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [question]
+  properties:
+    question:
+      type: string
+      description: "The full research question of the user, word for word."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    subject: { type: string }
+    source_count: { type: integer }
+    total_found: { type: integer }
+    reviews_found: { type: integer }
+    retracted_left_out: { type: integer }
+    studies: { type: array }
+    sources: { type: array }
+    brief: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  RESEARCH_QUERY_GENERAL:
+    endpoint: /evidence
+    input:
+      question: { from: question }
+    output:
+      status: { path: status }
+      source_count: { path: source_count }
+      total_found: { path: total_found }
+      reviews_found: { path: reviews_found }
+      retracted_left_out: { path: retracted_left_out }
+      studies: { path: studies }
+      sources: { path: sources }
+      brief: { path: brief }
+      source: { path: source }
+      answer: { path: answer }
