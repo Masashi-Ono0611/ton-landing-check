@@ -1,0 +1,70 @@
+version: "1"
+kind: miner
+slug: false-green-search
+protocol: generic
+name: "False Green: Search That Shows Its Sources"
+description: "Answers a search with the words of the sources: Wikipedia, its list of current events with the press reports, the version tables of endoflife.date, and articles that readers of Hacker News voted for. Each result has its link and, for news and versions, its day. It says which words of the query no source speaks of. No AI writes the text. It does not cover shops, social media or pages behind a login."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /search
+    external_path: /search
+    method: GET
+    description: "The sources for the query, each with an excerpt word for word, its link and its day."
+    intents: [WEB_SEARCH_GENERAL]
+    params:
+      query:
+        required:
+          - name: query
+            type: string
+            intents: ["*"]
+            description: "What to look for: the full question of the user, word for word, or the search words."
+
+semantics:
+  supported_intents:
+    - WEB_SEARCH_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [query]
+  properties:
+    query:
+      type: string
+      description: "What to look for: the full question of the user, word for word, or the search words."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    query: { type: string }
+    result_count: { type: integer }
+    results: { type: array }
+    sources: { type: array }
+    brief: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  WEB_SEARCH_GENERAL:
+    endpoint: /search
+    input:
+      query: { from: query }
+    output:
+      status: { path: status }
+      result_count: { path: result_count }
+      results: { path: results }
+      sources: { path: sources }
+      brief: { path: brief }
+      source: { path: source }
+      answer: { path: answer }

@@ -19,6 +19,10 @@ it('makes one key for the same question and another for another text', async () 
   const k = (s: string) => keyOf('/translate', new URLSearchParams(s));
   expect(await k('text=a&target_language=b')).toBe(await k('target_language=b&text=a')); expect(await k('text=a')).not.toBe(await k('text=A')); expect(await k('text=secret')).not.toContain('secret');
 });
+it('gives no page answer of an older version of the code, and does not ask the model again for a new one', async () => {
+  const k = (path: string, v: string) => keyOf(path, new URLSearchParams('text=a'), v);
+  expect(await k('/attribution', 'v1')).not.toBe(await k('/attribution', 'v2')); expect(await k('/translate', 'v1')).toBe(await k('/translate', 'v2'));
+});
 it('a broken store does not stop an answer', async () => {
   const bad = { get: async () => { throw new Error('x'); }, put: async () => { throw new Error('x'); } } as unknown as Store;
   expect((await memo(bad, 'a:1', 24, async () => ({ status: 'ok', answer: 'y' }))).answer).toBe('y');

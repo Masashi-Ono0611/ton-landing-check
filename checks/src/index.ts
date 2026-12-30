@@ -9,6 +9,11 @@ import { contract } from './contract.ts';
 import { indicator } from './indicator.ts';
 import { ip } from './ip.ts';
 import { quote } from './quote.ts';
+import { voice } from './voice.ts';
+import { lock } from './lock.ts';
+import { search } from './search.ts';
+import { evidence } from './evidence.ts';
+import { liveness } from './liveness.ts';
 import { bot } from './bots.ts';
 import { credit } from './credit.ts';
 import { facility, type Lulea } from './facility.ts';
@@ -19,7 +24,7 @@ import { carrier, delivery, fare, returns } from './policies.ts';
 import { scan } from './scan.ts';
 import { sensor } from './sensor.ts';
 import { stated, vessel } from './vessel.ts';
-import { basket } from './basket.ts';
+import { basket, charge } from './basket.ts';
 import { landing } from './landing.ts';
 import { txrisk } from './txrisk.ts';
 import { travel } from './travel.ts';
@@ -68,7 +73,7 @@ import { classify, entities, fulfilled, keywords, moderate, rate, sentiment, sim
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 /** Names of parameters that the log may hold. */
 const KNOWN = new Set(['company', 'media_url', 'claim', 'question', 'metrics', 'change', 'source', 'subject', 'ticket', 'categories', 'output', 'result', 'target_language', 'task', 'text1', 'text2', 'chain', 'code', 'content', 'fields', 'text', 'contract', 'host', 'invoice', 'ip', 'ledger', 'limit', 'order', 'po_number', 'received', 'tolerance', 'transaction', 'amount', 'asset', 'company', 'country', 'cve', 'cves', 'date', 'domain', 'downtime', 'failed_requests', 'maintenance', 'measured_uptime', 'total_requests', 'expect', 'from_currency', 'indicator', 'institution', 'interval_start', 'jurisdiction', 'list', 'location', 'message', 'name', 'node_or_zone', 'number', 'patch', 'period', 'query', 'quoted_rate', 'currency', 'rate', 'record_type', 'route_or_flight', 'service', 'symbol', 'target', 'to_currency', 'url', 'vat_number', 'vendor', 'version', 'window_hours', 'year']);
-const PATHS = ['/landing', '/attribution', '/facility', '/reply', '/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/indicator', '/quote', '/contract', '/tx-risk', '/order', '/ledger', '/temperature', '/grammar', '/extract', '/review', '/moderate', '/sentiment', '/classify', '/entities', '/keywords', '/translate', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/ports', '/original', '/hash', '/parcel', '/regression', '/factcheck', '/answer', '/summary', '/usage', '/telegraph', '/profile', '/wash', '/signup', '/stock', '/geo', '/vessel', '/sensor', '/game', '/event', '/headlines', '/news', '/bot', '/credit', '/fare', '/returns', '/carrier', '/delivery', '/shipment', '/satellite', '/speech', '/caption', '/embed', '/media'];
+const PATHS = ['/evidence', '/search', '/lock', '/liveness', '/voice', '/landing', '/attribution', '/facility', '/reply', '/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/indicator', '/quote', '/contract', '/tx-risk', '/order', '/ledger', '/temperature', '/grammar', '/extract', '/review', '/moderate', '/sentiment', '/classify', '/entities', '/keywords', '/translate', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/ports', '/original', '/hash', '/parcel', '/regression', '/factcheck', '/answer', '/summary', '/usage', '/telegraph', '/profile', '/wash', '/signup', '/stock', '/geo', '/vessel', '/sensor', '/game', '/event', '/headlines', '/news', '/bot', '/credit', '/fare', '/returns', '/carrier', '/delivery', '/shipment', '/satellite', '/speech', '/caption', '/embed', '/media'];
 /** Checks that can ask the model about the facts of a question. */
 const TOLD = new Set(['/fare', '/returns', '/vessel', '/shipment', '/sensor', '/carrier', '/delivery', '/reply']);
 const CHECKERS = 4, HUNGRY = new Set(['/wash', '/profile', '/regression', '/satellite']);
@@ -78,6 +83,8 @@ type Env = {
   ASSETS: { fetch(url: string): Promise<Response> };
   /** A GitHub key without any permission: it raises the call limit for public data. */
   GITHUB_READ_KEY?: string;
+  /** The version of this code that runs now. */
+  VERSION?: { id: string };
   /** The language models of Cloudflare, on the free daily allowance. */
   AI?: { run(model: string, input: unknown): Promise<unknown> };
 };
@@ -124,7 +131,7 @@ export class Checker {
   async fetch(req: Request): Promise<Response> {
     const { pathname, searchParams: q } = new URL(req.url), hours = hoursFor(pathname, q);
     try {
-      return json(hours ? await memo(this.store, await keyOf(pathname, q), hours, () => this.check(pathname, q)) : await this.check(pathname, q));
+      return json(hours ? await memo(this.store, await keyOf(pathname, q, this.env.VERSION?.id), hours, () => this.check(pathname, q)) : await this.check(pathname, q));
     } catch (e) {
       if (e instanceof InputError) {
         // Only the shape of each value: a for letters, 0 for digits, and the length. The message can repeat a value, so it stays out.
@@ -148,7 +155,7 @@ export class Checker {
   /** The full question can hold facts that no field holds. Then the answer starts with what follows from them, and our own finding comes after it. */
   private async check(pathname: string, q: URLSearchParams): Promise<Answer> {
     const name = pathname === '/reply' ? q.get('for') ?? '' : pathname, extra = Object.hasOwn(EXTRA, name) ? EXTRA[name]! : null, question = (q.get('question') ?? '').trim(), subject = extra ? (q.get(extra.field) ?? '').trim() : '';
-    if (pathname === '/reply') { if (!extra || !question) throw new InputError('Give "for" and "question".'); const own: Answer = { status: q.get('status') || 'not_checked', answer: q.get('finding') ?? '' }, sum = name === '/invoice' ? basket(question) : null; if (sum) return { ...sum, as_of: new Date().toISOString() }; const a = await given(own, question, extra.want, this.ask); return a === own ? { status: 'not_checked', answer: 'No answer follows from the question alone.' } : a; }
+    if (pathname === '/reply') { if (!extra || !question) throw new InputError('Give "for" and "question".'); const own: Answer = { status: q.get('status') || 'not_checked', answer: q.get('finding') ?? '' }, sum = name === '/invoice' ? basket(question) ?? charge(question) : null; if (sum) return { ...sum, as_of: new Date().toISOString() }; const a = await given(own, question, extra.want, this.ask); return a === own ? { status: 'not_checked', answer: 'No answer follows from the question alone.' } : a; }
     if (!extra || !question) return this.look(pathname, q);
     let own: Answer, failed: InputError | null = null;
     try { own = await this.look(pathname, q); } catch (e) { if (!(e instanceof InputError)) throw e; failed = e; own = { status: 'not_checked', source: 'none', as_of: new Date().toISOString(), answer: `The program could not look it up: ${e.message}` }; }
@@ -235,8 +242,13 @@ export class Checker {
     else if (pathname === '/ai-text') a = await aitext({ text: q.get('text') ?? '' }, asker(this.env.AI));
     else if (pathname === '/hash') a = await hash({ indicator: get('indicator') });
     else if (pathname === '/parcel') a = parcel({ tracking_number: get('tracking_number'), carrier: get('carrier') });
+    else if (pathname === '/evidence') a = await evidence({ question: q.get('question') ?? '' });
+    else if (pathname === '/search') a = await search({ query: q.get('query') ?? q.get('question') ?? '' });
+    else if (pathname === '/lock') a = lock({ question: q.get('question') ?? '', booking: get('booking') });
+    else if (pathname === '/liveness') a = liveness({ question: q.get('question') ?? '', session: get('session') });
+    else if (pathname === '/voice') a = voice({ text: q.get('text') ?? '', question: q.get('question') ?? '' });
     else if (pathname === '/ports') a = await ports({ question: q.get('question') ?? '' });
-    else if (pathname === '/attribution') a = await attribution({ text: q.get('text') ?? '', question: q.get('question') ?? '' });
+    else if (pathname === '/attribution') a = await attribution({ text: q.get('text') ?? '', question: q.get('question') ?? '' }, (text) => aitext({ text }, asker(this.env.AI)));
     else if (pathname === '/original') {
       a = await original({ content: q.get('content') ?? '' });
       // A plain statement, and not a quote: what counts is if it is true.

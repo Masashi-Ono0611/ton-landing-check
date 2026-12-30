@@ -5,6 +5,8 @@
   // Serves the registration YAML files as they are, and lists.json, which holds the sanctions lists.
   "assets": { "directory": "./yaml", "binding": "ASSETS" },
   // Language models for /grammar, /extract and /review. The free plan ends with an error, not with a bill.
+  // The number of the deployed version: an answer that an older version kept is not given again.
+  "version_metadata": { "binding": "VERSION" },
   "ai": { "binding": "AI", "remote": true },
   // Comparing a name with 60,000 others takes more CPU time than a plain Worker gets on the free plan.
   "durable_objects": { "bindings": [{ "name": "CHECKER", "class_name": "Checker" }] },

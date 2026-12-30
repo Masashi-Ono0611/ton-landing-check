@@ -1,0 +1,82 @@
+version: "1"
+kind: miner
+slug: false-green-liveness
+protocol: generic
+name: "False Green: Alive Is Not the Right Person"
+description: "Judges the result of a KYC session from its numbers and signs: the liveness score and the face match, each against its own limit, and signs of a replay, a mask or an injected video. One sign of an attack weighs more than a high score. A session number alone is never a pass. It sees no video and no record of the provider."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /liveness
+    external_path: /liveness
+    method: GET
+    description: "If a living person was there, if it was the person of the document, and what is still open."
+    intents: [KYC_BIOMETRIC_LIVENESS_GENERAL]
+    params:
+      query:
+        required:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word, with the scores, limits and signs of the session."
+        optional:
+          - name: session
+            type: string
+            intents: ["*"]
+            description: "The session number, if it stands apart from the question."
+
+semantics:
+  supported_intents:
+    - KYC_BIOMETRIC_LIVENESS_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [question]
+  properties:
+    question:
+      type: string
+      description: "The full question of the user, word for word, with the scores, limits and signs of the session."
+    session:
+      type: string
+      description: "The session number, if it stands apart from the question."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    live: { type: [boolean, "null"] }
+    liveness_score: { type: [number, "null"] }
+    face_match: { type: [boolean, "null"] }
+    verdict: { type: string }
+    signs: { type: array }
+    source: { type: string }
+    as_of: { type: string }
+    limits: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  KYC_BIOMETRIC_LIVENESS_GENERAL:
+    endpoint: /liveness
+    input:
+      question: { from: question }
+      session: { from: session }
+    output:
+      status: { path: status }
+      live: { path: live }
+      liveness_score: { path: liveness_score }
+      face_match: { path: face_match }
+      verdict: { path: verdict }
+      signs: { path: signs }
+      source: { path: source }
+      limits: { path: limits }
+      answer: { path: answer }
