@@ -1,0 +1,70 @@
+version: "1"
+kind: miner
+slug: false-green-code-draft
+protocol: generic
+name: "False Green: Code With a Second Reader"
+description: "Writes code for a request, and then a second reading works through examples by hand and compares the results. It names what the request left open and what was assumed. If the second reading finds a fault, the answer says so. It never claims that the code was run."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /code
+    external_path: /code
+    method: GET
+    description: "Code for the request, with examples that were worked through by hand and the assumptions."
+    intents: [CODE_GENERATION_GENERAL]
+    params:
+      query:
+        required:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full request of the user, word for word, with all code and examples in it."
+
+semantics:
+  supported_intents:
+    - CODE_GENERATION_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [question]
+  properties:
+    question:
+      type: string
+      description: "The full request of the user, word for word, with all code and examples in it."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    language: { type: [string, "null"] }
+    code: { type: [string, "null"] }
+    tests: { type: array }
+    assumptions: { type: array }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  CODE_GENERATION_GENERAL:
+    endpoint: /code
+    input:
+      question: { from: question }
+    output:
+      status: { path: status }
+      language: { path: language }
+      code: { path: code }
+      tests: { path: tests }
+      assumptions: { path: assumptions }
+      source: { path: source }
+      as_of: { path: as_of }
+      answer: { path: answer }

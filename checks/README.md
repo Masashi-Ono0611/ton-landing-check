@@ -35,6 +35,9 @@ It comes from our [TON miners](../miners/README.md). There, a red light ("aborte
 | `/cert` | `SSL_VERIFICATION_CERT` | "It has a padlock" | Is the chain trusted, does the name fit, and when does it end? |
 | `/scan` | `URL_SCAN_VERDICT` | "No threat found" | Which lists were read, how old is the domain, and where does the link lead? |
 | `/evidence` | `RESEARCH_QUERY_GENERAL` | "Studies show" | Which studies, of which kind, and what do they conclude in their own words? |
+| `/synthesis` | `RESEARCH_SYNTHESIS_GENERAL` | "Research agrees" | How many studies are for, against or undecided, in their own words, and why do they differ? |
+| `/code` | `CODE_GENERATION_GENERAL` | "Here is the code" | Does a second reading get the same results by hand? What was assumed? Was it run? (No.) |
+| `/task` | `TASK_COMPLETION_GENERAL` | "Task completed" | Which parts are done, and which only sound done? |
 | `/search` | `WEB_SEARCH_GENERAL` | "The web says so" | What do the sources say, in their own words, with the link and the day? What did no source speak of? |
 | `/lock` | `TRAVEL_TRANSIT_LOCK_GENERAL` | "The fare is locked" | A ticket, a hold with an end, or only a seat? Has the end passed, counted in one time zone? |
 | `/liveness` | `KYC_BIOMETRIC_LIVENESS_GENERAL` | "KYC passed" | A living person, the right person, and a good document are three things. Which of them do these numbers show? |

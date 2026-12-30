@@ -1,0 +1,74 @@
+version: "1"
+kind: miner
+slug: false-green-synthesis
+protocol: generic
+name: "False Green: Do the Studies Agree?"
+description: "Puts the findings of several studies side by side and says if they agree. Each study is put for, against or undecided with its own words, and code counts the sides, so a study that disagrees cannot be hidden. It says why they differ and what stays open. Sources are Europe PMC and arXiv, or the findings in the question."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /synthesis
+    external_path: /synthesis
+    method: GET
+    description: "A synthesis of several studies: what they say together, how many are for and against, and why they differ."
+    intents: [RESEARCH_SYNTHESIS_GENERAL]
+    params:
+      query:
+        required:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full research question of the user, word for word, with all findings that it brings."
+
+semantics:
+  supported_intents:
+    - RESEARCH_SYNTHESIS_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [question]
+  properties:
+    question:
+      type: string
+      description: "The full research question of the user, word for word, with all findings that it brings."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    agreement: { type: [string, "null"] }
+    claim: { type: [string, "null"] }
+    brief: { type: [string, "null"] }
+    source_count: { type: integer }
+    sources: { type: array }
+    studies: { type: array }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  RESEARCH_SYNTHESIS_GENERAL:
+    endpoint: /synthesis
+    input:
+      question: { from: question }
+    output:
+      status: { path: status }
+      agreement: { path: agreement }
+      claim: { path: claim }
+      brief: { path: brief }
+      source_count: { path: source_count }
+      sources: { path: sources }
+      studies: { path: studies }
+      source: { path: source }
+      as_of: { path: as_of }
+      answer: { path: answer }

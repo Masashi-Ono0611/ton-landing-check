@@ -229,8 +229,17 @@ const ONES = 'zero one two three four five six seven eight nine ten eleven twelv
 const spelled = (n: string) => { const k = Number(n); return !/^\d{1,3}$/.test(n) || k > 100 ? '' : k === 100 ? 'hundred' : k < 20 ? ONES[k]! : `${TENS[Math.floor(k / 10) - 2]}${k % 10 ? `[- ]${ONES[k % 10]}` : ''}`; };
 /** "12" in one text and "twelve" in the other is one number. */
 export const otherNumbers = (a: string, b: string) => { const [x, y] = numbersOff(a, b), said = (n: string, t: string) => { const w = spelled(n); return !!w && new RegExp(`\\b${w}\\b`, 'i').test(t); }; return x.some((n) => !said(n, b)) || y.some((n) => !said(n, a)); };
+/** The network puts the texts in fields of their own, and the question can come with or without them. A third text only fits into the question. */
+export function together(question: string, texts: string[]): { text: string; first: string; second: string; question: string } {
+  const [first = '', second = '', third = ''] = texts, bare = (t: string) => t.replace(/^\s*(?:[ABC]|\d)\s*[:.)]\s*/, '').replace(/^["“']|["”']$/g, '').trim();
+  // A short text such as "is" also stands in the question by chance, so there only its quoted form counts.
+  const there = (t: string) => { const b = low(bare(t)), all = low(question).replace(/[“”']/g, '"'); return all.includes(`"${b.replace(/[“”']/g, '"')}"`) || b.length > 20 && low(question).includes(b); }, missing = texts.map((t, i) => [t, 'ABC'[i]!] as const).filter(([t]) => t && !there(t));
+  if (!third) return { text: question || [first, second].filter(Boolean).join('\n'), first, second, question };
+  const all = missing.length ? `${question}\n${missing.map(([t, l]) => `${/^\s*([ABC]|\d|reference)\s*[:.)]/i.exec(t)?.[1] ?? l}: "${t.replace(/^\s*(?:[ABC]|\d|reference)\s*[:.)]\s*/i, '').replace(/^["“]|["”]$/g, '')}"`).join('\n')}` : question;
+  return { text: all, first: '', second: '', question: all };
+}
 export const similar = (q: { text: string; first: string; second: string; question?: string }, ask: Ask, embed: Embed): Promise<Answer> => quota(async () => {
-  const wish = (q.question ?? '').trim().slice(0, 4000), exact = vectors(wish || q.text) ?? counted(wish || q.text, q.first, q.second);
+  const wish = (q.question ?? '').trim().slice(0, 4000), exact = vectors(wish || q.text) ?? ([q.first, q.second].every((t) => /^[^[(]{0,30}[[(][-\d.,\s]+[\])]\.?$/.test(t.trim())) ? vectors(`${wish} ${q.first}, ${q.second}`) : null) ?? counted(wish || q.text, q.first, q.second);
   if (exact) return { status: 'calculated', similarity: Number.isFinite(exact.score) ? Math.round(exact.score * 1e6) / 1e6 : null, distance: Number.isFinite(exact.score) ? Math.round((1 - exact.score) * 1e6) / 1e6 : null, cosine: null, relation: null, differences: [], source: 'Calculated by code from the texts or numbers of the question, without a model', as_of: now(), answer: exact.answer };
   const asked = q.first.trim() && q.second.trim() ? '' : input(q.text || [q.first, q.second].join('\n'), 'text'), pair = asked ? two(asked) : null;
   if (pair) q = { text: '', first: pair[0], second: pair[1] };

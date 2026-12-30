@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { counted, decimals, termVector, vectors } from '../src/compare.ts';
-import { similar } from '../src/words.ts';
+import { similar, together } from '../src/words.ts';
 
 describe('a number that the question tells how to get', () => {
   it('counts words', () => {
@@ -52,4 +52,19 @@ it('keeps two different figures apart, whatever the model says', async () => {
 it('gives the choice among three texts without a grade of two of them', async () => {
   const q = 'Which is closer to the reference, 1 or 2? Reference: "A dog runs." 1: "A hound runs." 2: "A cat sleeps."', says = async () => ({ a: 'A dog runs.', b: 'A hound runs.', differences: [], relation: 'same', scale: 5, reply: '1 is closer.', about: 'choice' });
   expect(await similar({ text: q, first: '', second: '', question: q }, says, async () => { throw new Error('no vectors are needed'); })).toMatchObject({ status: 'chosen', similarity: null, answer: expect.stringMatching(/^1 is closer\./) });
+});
+it('puts a third text back into the question', () => {
+  const q = 'Which is closer to A by cosine similarity of word counts, B or C? Two decimals.', a = together(q, ['The director is sensitive to criticism.', 'Have you ever lost any sensitive data?', 'C: The director is not open to criticism.']);
+  expect(counted(a.question, a.first, a.second)!.answer).toMatch(/^C is closer to A: A and B 0\.15, A and C 0\.77/);
+  const short = together('Which is closer to A by Jaccard similarity, B or C? What is the score?', ['is', 'blue', 'is red']); expect(short.question).toContain('A: "is"\nB: "blue"\nC: "is red"');
+  expect(together('Same?', ['x y', 'x z', ''])).toMatchObject({ first: 'x y', second: 'x z', question: 'Same?' });
+});
+it('calculates with vectors that come in fields of their own', async () => {
+  expect(await similar({ text: '', first: '[1, 0]', second: 'v = [0, 1]', question: 'What is the cosine similarity of the two vectors?' }, async () => { throw new Error('no model is needed'); }, async () => [])).toMatchObject({ status: 'calculated', similarity: 0 });
+});
+
+it('brings a vector to length 1, takes a mean, and leaves the hard cases', async () => {
+  const { numeric, reshaped } = await import('../src/compare.ts');
+  expect(reshaped('L2-normalize the vector [3, 4].')).toMatchObject({ vector: [0.6, 0.8], normalized: true }); expect(reshaped('Compute the mean-pooled embedding of [[1,2],[3,4],[5,6]].')).toMatchObject({ vector: [3, 4], normalized: false });
+  expect(reshaped('Normalize [0, 0, 0].')!.answer).toContain('divides by 0'); expect(reshaped('Mean pool [1,2] and [3,4] with the mask [1,0]')).toBe(null); expect(reshaped('Normalize [3,0] and [0,4], then average them')).toBe(null); expect(numeric('Embed "[1, 2]" as a text')).toBe(false);
 });

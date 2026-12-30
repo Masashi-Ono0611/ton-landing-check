@@ -18,6 +18,19 @@ export function vectors(s: string): Exact | null {
   return { score: cos, answer: `The cosine similarity is ${line ? `${cos}, exactly` : round(cos, d)}. Dot product: ${n(dot)}. Lengths: √${n(a)} = ${n(Math.sqrt(a))} and √${n(b)} = ${n(Math.sqrt(b))}. ${n(dot)} / (${n(Math.sqrt(a))} × ${n(Math.sqrt(b))}) = ${n(cos)}. The angle is ${n(Math.round(deg * 100) / 100)} degrees: ${k ? `both vectors point in the same direction${times !== 1 ? `, the second is ${n(times)} times the first` : ''}. The cosine sees the direction only and not the length` : line ? 'they point in opposite directions' : Math.abs(cos) < 1e-12 ? 'they stand at a right angle and share no direction' : cos > 0 ? 'they point in part in the same direction' : 'they point away from each other'}.${/distance/i.test(s) ? ` The cosine distance is 1 minus this: ${round(1 - cos, d)}.` : ''}` };
 }
 
+/** Numbers in brackets stand in the text, outside of quotation marks: it is a sum to do and no text to turn into a vector. */
+export const numeric = (s: string) => new RegExp(`\\[\\s*${NUMBER}(?:\\s*,\\s*${NUMBER})+\\s*\\]`).test(s.replace(/"[^"]*"|“[^”]*”/g, ''));
+/** One vector brought to the length 1, or the mean of several. Only the plain cases; a mask, weights or a cut are left to a reader. */
+export function reshaped(s: string): { vector: number[]; normalized: boolean; answer: string } | null {
+  if (!numeric(s) || /\b(?:mask|weight|truncat|first|last|cut|max[- ]pool|softmax|min-?max|whiten|subtract|minus|sum|l1|l∞|max[- ]norm|why|quanti[sz])/i.test(s)) return null;
+  const all = [...s.matchAll(new RegExp(`\\[\\s*(${NUMBER}(?:\\s*,\\s*${NUMBER})+)\\s*\\]`, 'g'))].map((m) => m[1]!.split(',').map(Number)), size = all[0]!.length; if (all.some((v) => v.length !== size)) return null;
+  const mean = /\b(?:mean|average|centroid)/i.test(s), unit = /normali[sz]|unit (?:length|vector|norm)|length (?:of )?1\b/i.test(s) && !/\b(?:not|without|un)[- ]?normali[sz]/i.test(s), d = Math.max(4, decimals(s)), n = (x: number) => String(Math.round(x * 1e6) / 1e6);
+  if (mean ? all.length < 2 : all.length !== 1 || !unit) return null; if (mean && unit && (!/then|the (?:mean|result)/i.test(s) || /normali[sz][\s\S]*\b(?:then|and|before)\b[\s\S]*\b(?:mean|average|centroid)/i.test(s))) return null;
+  const pool = mean ? all[0]!.map((_, i) => all.reduce((x, v) => x + v[i]!, 0) / all.length) : all[0]!, sq = pool.reduce((x, y) => x + y * y, 0), len = Math.sqrt(sq); if (unit && !len) return { vector: pool, normalized: false, answer: 'This vector has the length 0. It cannot be brought to the length 1, because the formula divides by 0. Keep it as it is, or leave the text out.' };
+  const out = unit ? pool.map((x) => x / len) : pool, show = (v: number[], k = d) => `[${v.map((x) => n(Number(x.toFixed(k)))).join(', ')}]`;
+  return { vector: out, normalized: unit, answer: `${show(out)}.${mean ? ` The mean of ${all.length} vectors, place by place${unit ? `, is ${show(pool, 6)}` : ''}.` : ''}${unit ? ` Length before: √${n(sq)} = ${n(len)}, and each number is divided by it, so the new length is 1.` : ''}` };
+}
+
 const quotes = (s: string) => [...s.matchAll(/"([^"]{2,})"|“([^”]{2,})”|(?<![\p{L}\p{N}])'((?:[^']|'(?=[\p{L}\p{N}]))+)'(?![\p{L}\p{N}])/gu)].map((m) => (m[1] ?? m[2] ?? m[3])!.trim()).filter((t) => !/\[[^\]]*-[^\]]*\]|\\[wbsd]/.test(t));
 const labelled = (s: string) => { const m = /\bA\s*[:=]\s*([\s\S]+?)\s*[;\n.]?\s*\bB\s*[:=]\s*([\s\S]+?)(?:\s*[;\n.]?\s*\bC\s*[:=]\s*([\s\S]+))?$/.exec(s); return m ? [m[1], m[2], m[3]].filter((x): x is string => !!x?.trim()).map((x) => x.replace(/[.!?;,]?\s+(?:Round|Give|Show|Report|Use|Return|Answer|Compute|Calculate|Ignore|Lowercase|State|Explain|Which|What)\b[\s\S]*$/, '')) : []; };
 

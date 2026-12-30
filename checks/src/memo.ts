@@ -8,10 +8,10 @@ export type Store = { get(key: string): Promise<unknown>; put(key: string, value
 type Kept = { until: number; answer: Answer };
 const HOUR = 3_600_000;
 /** Change this with a change of the checks that use a model, so that no answer of the old code is given. The checks of pages follow the deployed version by themselves. */
-const EDITION = '2026-12-30-21';
+const EDITION = '2026-12-30-31';
 /** Answers that depend on the text alone, and answers from pages that can change. */
-const TEXT = new Set(['/grammar', '/extract', '/review', '/entities', '/keywords', '/moderate', '/translate', '/classify', '/sentiment', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/summary', '/usage', '/embed']);
-const PAGES = new Set(['/attribution', '/original', '/factcheck', '/answer', '/telegraph', '/speech', '/caption']);
+const TEXT = new Set(['/grammar', '/extract', '/review', '/entities', '/keywords', '/moderate', '/translate', '/classify', '/sentiment', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/summary', '/usage', '/embed', '/code', '/task']);
+const PAGES = new Set(['/attribution', '/original', '/factcheck', '/answer', '/telegraph', '/speech', '/caption', '/synthesis']);
 export const hoursFor = (path: string, query: URLSearchParams) => (TEXT.has(path) && !/github\.com/i.test([...query.values()].join(' ')) ? 24 : PAGES.has(path) || TEXT.has(path) ? 3 : 0);
 export async function keyOf(path: string, query: URLSearchParams, version = ''): Promise<string> {
   const text = JSON.stringify([PAGES.has(path) && version ? version : EDITION, path, ...[...query].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))]), h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));

@@ -1,0 +1,70 @@
+version: "1"
+kind: miner
+slug: false-green-task-report
+protocol: generic
+name: "False Green: Done, or Only Said to Be Done?"
+description: "Takes a task apart, does each part that can be done with words and numbers, and names each part that is not done and who must do it. A second reading checks counts, sums and the form. The state completed, partially_completed or failed comes from the count of the parts."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /task
+    external_path: /task
+    method: GET
+    description: "The finished work, part by part, with the parts that are still open."
+    intents: [TASK_COMPLETION_GENERAL]
+    params:
+      query:
+        required:
+          - name: task
+            type: string
+            intents: ["*"]
+            description: "The full task of the user, word for word, with all material that belongs to it."
+
+semantics:
+  supported_intents:
+    - TASK_COMPLETION_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [task]
+  properties:
+    task:
+      type: string
+      description: "The full task of the user, word for word, with all material that belongs to it."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    result: { type: [string, "null"] }
+    steps: { type: array }
+    parts: { type: array }
+    brief: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  TASK_COMPLETION_GENERAL:
+    endpoint: /task
+    input:
+      task: { from: task }
+    output:
+      status: { path: status }
+      result: { path: result }
+      steps: { path: steps }
+      parts: { path: parts }
+      brief: { path: brief }
+      source: { path: source }
+      as_of: { path: as_of }
+      answer: { path: answer }
