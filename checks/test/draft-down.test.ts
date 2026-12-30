@@ -79,6 +79,24 @@ describe('/down', () => {
   it('does not call a site down that is only silent to us', async () => {
     const r = await down({ question: 'Monitor www.fsf.org' }, new Map(), now, page({}), async () => ({ status: 'unhealthy', reachable: false, answer: 'www.fsf.org/ is not healthy: no answer within 12 seconds.' }), async () => []); expect(r).toMatchObject({ status: 'no_answer_to_us', up: null }); expect(r.answer).toContain('does not settle it');
   });
+  it('says that the samples are missing, and gives the arithmetic', async () => {
+    const never = async () => { throw new Error('asked'); }, ask = (question: string) => down({ question }, new Map(), now, never, never);
+    const r = await ask('From these paired samples, compute the mean setup latency for cdn.oakline.example in US West (Oregon) on 14 September 2026. Show the arithmetic you used.');
+    expect(r).toMatchObject({ status: 'no_samples', up: null }); expect(r.answer).toContain('holds none of their values'); expect(r.answer).toContain('the number of pairs');
+    expect((await ask('Compute the average of these samples: 12, 14 and 19 ms')).status).toBe('not_known');
+    for (const x of ['Calculate the mean of these samples taken at 12:30 UTC.', 'Calculate the mean of these 5 samples.']) expect((await ask(x)).status).toBe('no_samples');
+    expect((await ask('Calculate the mean of these samples: 2000 ms, 2010 ms.')).status).toBe('not_known'); expect((await ask('Calculate the maximum of these samples.')).answer).not.toContain('mean =');
+    expect((await ask('Three probes failed. What does this mean for these readings? Calculate nothing: 503, 200')).status).toBe('not_known');
+  });
+  it('answers a report line by line, and leaves out trouble elsewhere', async () => {
+    const look = (status: string, http_status: number) => async () => ({ status, reachable: true, http_status, response_ms: [37, 38], answer: `x is so: HTTP ${http_status}. Time to the first byte: 37 ms and 38 ms. One moment.` });
+    const r = await down({ question: 'probe https://www.somesite.org once and report availability, status code, latency and any error you hit' }, new Map(), now, page({}), look('healthy', 200));
+    expect(r.answer).toContain('Status code: 200. Latency to the first byte: 37 ms (a second request right after: 38 ms). Error: none.'); expect(r.answer.match(/37 ms/g)).toHaveLength(1);
+    forget(); const g = await down({ question: 'Probe https://github.com and report status code and latency' }, new Map(), now, page({ status: { indicator: 'minor', description: 'Partly' }, components: [{ id: 'a', name: 'Actions', status: 'partial_outage' }, { id: 'b', name: 'Pages', status: 'operational' }] }), look('healthy', 200));
+    expect(g).toMatchObject({ status: 'up' }); expect(g.answer).not.toContain('trouble elsewhere'); expect(g.affected).toHaveLength(1);
+    forget(); expect((await down({ question: 'Probe https://github.com and report status code and latency' }, new Map(), now, page({}), look('unhealthy', 404))).answer).toMatch(/^Two answers: .*Status code: 404/); forget();
+    expect((await down({ question: 'Check uptime and latency for https://x.vercel.app/api/health' }, new Map(), now, page({}), look('unhealthy', 402))).answer).toContain('Status code: 402. Latency to the first byte: 37 ms (a second request right after: 38 ms). Error: yes.');
+  });
   it('shows times in UTC', async () => { expect((await down({ question: 'Is GitHub down?' }, new Map(), now, page({ incidents: [{ name: 'x', status: 'investigating', impact: 'minor', created_at: '2026-12-29T09:00:00-08:00' }] }))).answer).toContain('2026-12-29 17:00 UTC'); });
   it('finds the address', () => { expect(siteOf('Is https://a.dev/x?y=1. up')).toBe('https://a.dev/x?y=1'); expect(siteOf('ping example.co.uk now')).toBe('example.co.uk'); expect(siteOf('write to ann@example.com')).toBe(null); expect(siteOf('99.9 percent')).toBe(null); expect(siteOf('Is example.company down')).toBe(null); });
 });

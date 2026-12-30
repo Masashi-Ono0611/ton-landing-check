@@ -121,9 +121,16 @@ export async function registry(q: { company: string; jurisdiction: string }): Pr
 const EU = 'AT BE BG CY CZ DE DK EE EL ES FI FR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK XI'.split(' ');
 type Vies = { isValid: boolean; userError: string; name: string; address: string; requestDate: string };
 
+/** The name in a request about a vendor. A whole question is no name, and must not be compared with the register as one. */
+export function nameOf(text: string): string {
+  const t = text.replace(/\b[A-Z]{2}(?=[0-9A-Z]*\d{2})[0-9A-Z]{6,13}\b/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!/\?|\b(?:verify|check|vat|valid|vendor|supplier|registered|legitimate|number|confirm|look up|validate)\b/i.test(t)) return t.replace(/^[\s,;:.-]+|[\s,;:-]+$/g, '');
+  const m = /\b(?:vendor|supplier|company|belongs? to|registered to|issued to|owned by|for|of|from|does|is)\s+(?:the\s+)?["“']?((?:\p{Lu}[\p{L}\p{N}&.'-]*|&)(?:\s+(?:\p{Lu}[\p{L}\p{N}&.'-]*|&|of|de|und|and|van|der)(?=\s|$|[,?"”']))*)/u.exec(t.replace(/\b(?:VAT|LEI|EU|VIES|TIN|ID)\b/g, '|'));
+  return m ? m[1]!.replace(/\s+(?:of|de|und|and|van|der|&)$/i, '').replace(/[.,]+$/, (x) => (/\b(?:Inc|Ltd|Co|Corp|S\.A|B\.V|N\.V)[.,]+$/.test(m[1]!) ? '.' : '')) : '';
+}
 export async function vendor(q: { vendor: string; vat_number: string }): Promise<Answer> {
   const raw = clean(q.vat_number, 300).toUpperCase();
-  const who = clean(q.vendor, 200);
+  const who = nameOf(clean(q.vendor, 300)).slice(0, 200);
   const words = raw.match(/\b(?:AT|BE|BG|CY|CZ|DE|DK|EE|EL|GR|ES|FI|FR|HR|HU|IE|IT|LT|LU|LV|MT|NL|PL|PT|RO|SE|SI|SK|XI|GB)(?=[0-9A-Z]*\d{2})[0-9A-Z]{6,13}(?![0-9A-Z/])/g) ?? [];
   if (raw.length > 22 ? new Set(words).size !== 1 : /[^0-9A-Z .-]/.test(raw)) throw new InputError('Give one VAT number with its country code and nothing else, for example IE6388047V.');
   const flat = (raw.length > 22 ? words[0]! : raw).replace(/[^0-9A-Z]/g, '');
