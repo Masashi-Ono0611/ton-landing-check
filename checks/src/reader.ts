@@ -16,6 +16,14 @@ export class Spent extends Error {}
 /** No model gave a usable reply in time. */
 export class Silent extends UpstreamError {}
 
+/** Models write long texts with real line breaks inside a JSON string, which JSON forbids. Only then these are escaped, and the rest stays as it is. */
+export const parsed = (s: string): unknown => {
+  try { return JSON.parse(s); } catch (e) {
+    if (!/[\n\r\t]/.test(s)) throw e; let out = '', open = false;
+    for (let i = 0; i < s.length; i++) { const c = s[i]!; if (open && c === '\\') { out += c + (s[++i] ?? ''); continue; } if (c === '"') open = !open; out += open && c === '\n' ? '\\n' : open && c === '\r' ? '\\r' : open && c === '\t' ? '\\t' : c; }
+    return JSON.parse(out);
+  }
+};
 export const asker = (ai: Ai | undefined): Ask => async (rules, text, need, effort = 'low') => {
   if (!ai) throw new UpstreamError('no language model');
   let last = '';
@@ -24,7 +32,7 @@ export const asker = (ai: Ai | undefined): Ask => async (rules, text, need, effo
       const r = await until(Date.now() + seconds * 1000, model, ai.run(model, { messages: [{ role: 'system', content: rules }, { role: 'user', content: `<text>\n${text}\n</text>` }], max_tokens: 4000, temperature: 0, ...extra })) as Reply;
       if (r.usage) console.log(JSON.stringify({ model, in: r.usage.prompt_tokens, out: r.usage.completion_tokens }));
       const got = r.choices?.[0]?.message?.content ?? r.response;
-      const value = typeof got === 'string' ? JSON.parse(got.slice(got.indexOf('{'), got.lastIndexOf('}') + 1)) : got;
+      const value = typeof got === 'string' ? parsed(got.slice(got.indexOf('{'), got.lastIndexOf('}') + 1)) : got;
       if (value && typeof value === 'object' && Array.isArray((value as Record<string, unknown>)[need])) return value as Record<string, unknown>;
       last = `no list "${need}"`;
     } catch (e) {

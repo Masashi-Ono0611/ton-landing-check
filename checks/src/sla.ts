@@ -25,7 +25,7 @@ const day = (t: number) => new Date(t).toISOString().slice(0, 10);
 const when = (text: string): number => { const t = Date.parse(text); if (Number.isNaN(t)) throw new UpstreamError('The record of outages has a time that cannot be read'); return t; };
 
 /** The address of a page can come from the caller: no redirects, and not more than 8 MB. */
-async function read<T>(host: string, path: string, seconds = 10, turns = 2): Promise<T> {
+export async function read<T>(host: string, path: string, seconds = 10, turns = 2): Promise<T> {
   const res = await grab(`${address(host).origin}${path}`, { headers: { accept: 'application/json' }, redirect: 'manual' }, seconds, turns);
   const reader = res?.body?.getReader(), parts: Uint8Array[] = [];
   let size = 0;
@@ -80,7 +80,7 @@ export function period(text: string, now: number): { from: number; to: number; l
   return make(now - 30 * DAY, now, 'the last 30 days', true);
 }
 
-type Component = { id: string; name: string; group?: boolean; group_id?: string | null; showcase?: boolean };
+export type Component = { id: string; name: string; group?: boolean; group_id?: string | null; showcase?: boolean };
 type Timeline = { component: { name: string }; days: { date: string; outages: { p?: number; m?: number } }[] };
 /** The part that a question names: "GitHub Actions" names Actions. */
 const inText = (text: string, names: string[], page: Page): string | null => {

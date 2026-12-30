@@ -1,0 +1,81 @@
+version: "1"
+kind: miner
+slug: false-green-rewrite
+protocol: generic
+name: "False Green: Rewritten, With the Same Facts"
+description: "Rewrites a text for another tone, style, reader or language. Then code compares the numbers of the old and the new text. If one got lost or a new one came in, the text is written again, and the answer names each number that still does not fit."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /rewrite
+    external_path: /rewrite
+    method: GET
+    description: "A text in another tone, style or language, with the numbers of the old and the new text compared by code."
+    intents: [LANGUAGE_GENERATION_GENERAL]
+    params:
+      query:
+        required:
+          - name: prompt
+            type: string
+            intents: ["*"]
+            description: "The full request of the user, word for word, with the whole text that is to be rewritten."
+        optional:
+          - name: target
+            type: string
+            intents: ["*"]
+            description: "The language, tone or style that is asked for."
+
+semantics:
+  supported_intents:
+    - LANGUAGE_GENERATION_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [prompt]
+  properties:
+    prompt:
+      type: string
+      description: "The full request of the user, word for word, with the whole text that is to be rewritten."
+    target:
+      type: string
+      description: "The language, tone or style that is asked for."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    text: { type: [string, "null"] }
+    target: { type: [string, "null"] }
+    brief: { type: [string, "null"] }
+    numbers_missing: { type: array }
+    numbers_added: { type: array }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  LANGUAGE_GENERATION_GENERAL:
+    endpoint: /rewrite
+    input:
+      prompt: { from: prompt }
+      target: { from: target }
+    output:
+      status: { path: status }
+      text: { path: text }
+      target: { path: target }
+      brief: { path: brief }
+      numbers_missing: { path: numbers_missing }
+      numbers_added: { path: numbers_added }
+      source: { path: source }
+      as_of: { path: as_of }
+      answer: { path: answer }

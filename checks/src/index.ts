@@ -50,6 +50,8 @@ import { parcel } from './parcel.ts';
 import { original } from './original.ts';
 import { sla } from './sla.ts';
 import { fromNumbers, numbersIn } from './uptime.ts';
+import { down } from './down.ts';
+import { rewrite, write } from './draft.ts';
 import { upptime } from './upptime.ts';
 import { papers } from './papers.ts';
 import { binOf, listed, payment } from './payment.ts';
@@ -67,7 +69,7 @@ import { asker, embedder, extract, grammar, review, type Ask } from './reader.ts
 import { profile } from './business.ts';
 import { linkIn, media } from './media.ts';
 import { hoursFor, keyOf, memo, type Store } from './memo.ts';
-import { caption, embed, speech } from './senses.ts';
+import { caption, embed, picture, speech } from './senses.ts';
 import { satellite } from './satellite.ts';
 import { signup } from './signup.ts';
 import { stock } from './stock.ts';
@@ -79,8 +81,8 @@ import { classify, entities, fulfilled, keywords, moderate, rate, sentiment, sim
 
 const json = (body: unknown, status = 200, path = '') => Response.json(front(body, path), { status, headers: { 'cache-control': 'no-store' } });
 /** Names of parameters that the log may hold. */
-const KNOWN = new Set(['company', 'media_url', 'claim', 'question', 'metrics', 'change', 'source', 'subject', 'ticket', 'categories', 'output', 'result', 'target_language', 'task', 'text1', 'text2', 'chain', 'code', 'content', 'fields', 'text', 'contract', 'host', 'invoice', 'ip', 'ledger', 'limit', 'order', 'po_number', 'received', 'tolerance', 'transaction', 'amount', 'asset', 'company', 'country', 'cve', 'cves', 'date', 'domain', 'downtime', 'failed_requests', 'maintenance', 'measured_uptime', 'total_requests', 'expect', 'from_currency', 'indicator', 'institution', 'interval_start', 'jurisdiction', 'list', 'location', 'message', 'name', 'node_or_zone', 'number', 'patch', 'period', 'query', 'quoted_rate', 'currency', 'rate', 'record_type', 'route_or_flight', 'service', 'symbol', 'target', 'to_currency', 'url', 'vat_number', 'vendor', 'version', 'window_hours', 'year']);
-const PATHS = ['/synthesis', '/code', '/task', '/evidence', '/search', '/lock', '/liveness', '/voice', '/landing', '/attribution', '/facility', '/reply', '/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/indicator', '/quote', '/contract', '/tx-risk', '/order', '/ledger', '/temperature', '/grammar', '/extract', '/review', '/moderate', '/sentiment', '/classify', '/entities', '/keywords', '/translate', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/ports', '/original', '/hash', '/parcel', '/regression', '/factcheck', '/answer', '/summary', '/usage', '/telegraph', '/profile', '/wash', '/signup', '/stock', '/geo', '/vessel', '/sensor', '/game', '/event', '/headlines', '/news', '/bot', '/credit', '/fare', '/returns', '/carrier', '/delivery', '/shipment', '/satellite', '/speech', '/caption', '/embed', '/media'];
+const KNOWN = new Set(['prompt', 'target', 'image_url', 'company', 'media_url', 'claim', 'question', 'metrics', 'change', 'source', 'subject', 'ticket', 'categories', 'output', 'result', 'target_language', 'task', 'text1', 'text2', 'chain', 'code', 'content', 'fields', 'text', 'contract', 'host', 'invoice', 'ip', 'ledger', 'limit', 'order', 'po_number', 'received', 'tolerance', 'transaction', 'amount', 'asset', 'company', 'country', 'cve', 'cves', 'date', 'domain', 'downtime', 'failed_requests', 'maintenance', 'measured_uptime', 'total_requests', 'expect', 'from_currency', 'indicator', 'institution', 'interval_start', 'jurisdiction', 'list', 'location', 'message', 'name', 'node_or_zone', 'number', 'patch', 'period', 'query', 'quoted_rate', 'currency', 'rate', 'record_type', 'route_or_flight', 'service', 'symbol', 'target', 'to_currency', 'url', 'vat_number', 'vendor', 'version', 'window_hours', 'year']);
+const PATHS = ['/down', '/picture', '/write', '/rewrite', '/synthesis', '/code', '/task', '/evidence', '/search', '/lock', '/liveness', '/voice', '/landing', '/attribution', '/facility', '/reply', '/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/indicator', '/quote', '/contract', '/tx-risk', '/order', '/ledger', '/temperature', '/grammar', '/extract', '/review', '/moderate', '/sentiment', '/classify', '/entities', '/keywords', '/translate', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/ports', '/original', '/hash', '/parcel', '/regression', '/factcheck', '/answer', '/summary', '/usage', '/telegraph', '/profile', '/wash', '/signup', '/stock', '/geo', '/vessel', '/sensor', '/game', '/event', '/headlines', '/news', '/bot', '/credit', '/fare', '/returns', '/carrier', '/delivery', '/shipment', '/satellite', '/speech', '/caption', '/embed', '/media'];
 /** Checks that can ask the model about the facts of a question. */
 const TOLD = new Set(['/fare', '/returns', '/vessel', '/shipment', '/sensor', '/carrier', '/delivery', '/reply']);
 const CHECKERS = 4, HUNGRY = new Set(['/wash', '/profile', '/regression', '/satellite']);
@@ -277,6 +279,10 @@ export class Checker {
     else if (pathname === '/hash') a = await hash({ indicator: get('indicator') });
     else if (pathname === '/parcel') a = parcel({ tracking_number: get('tracking_number'), carrier: get('carrier') });
     else if (pathname === '/synthesis') a = await synthesis({ question: q.get('question') ?? '' }, asker(this.env.AI));
+    else if (pathname === '/write') a = await write({ prompt: q.get('prompt') || get('question') }, asker(this.env.AI));
+    else if (pathname === '/rewrite') a = await rewrite({ prompt: q.get('prompt') || get('question'), target: get('target') }, asker(this.env.AI));
+    else if (pathname === '/down') a = numbersIn(get('question'), '') ?? await down({ question: get('question') }, this.open);
+    else if (pathname === '/picture') { a = await picture({ image_url: get('image_url'), question: get('question') }, this.env.AI); const w = get('question') || get('image_url'); if (a.status === 'no_image' && !linkIn(`${get('image_url')} ${w}`)) a = await plain(pathname, w, a, this.ask); }
     else if (pathname === '/code') a = await code({ question: q.get('question') ?? '' }, asker(this.env.AI));
     else if (pathname === '/task') a = await task({ task: q.get('task') ?? '' }, asker(this.env.AI));
     else if (pathname === '/evidence') a = await evidence({ question: q.get('question') ?? '' });

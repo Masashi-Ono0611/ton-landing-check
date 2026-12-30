@@ -1,7 +1,8 @@
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
+import { keeper } from './keeper.ts';
 import { list, round, until } from './get.ts';
 import { target } from './health.ts';
-import { linkIn, load, read, type Load } from './media.ts';
+import { linkIn, load, media, original, read, type Load } from './media.ts';
 import { FENCE, input, quota, rows, Spent, str, type Ai } from './reader.ts';
 import { subject } from './words.ts';
 
@@ -40,20 +41,51 @@ export const speech = (q: { audio: string }, ai: Ai | undefined, get: Load = loa
 }, { transcript: null, segments: null, language: null });
 
 const EYES = '@cf/meta/llama-4-scout-17b-16e-instruct';
+/** One look of the model at a picture. The bytes were loaded and named before. */
+async function look(ai: Ai | undefined, rules: string, said: string, mime: string, bytes: Uint8Array): Promise<Record<string, unknown>> {
+  const r = await run<{ response?: unknown; choices?: { message?: { content?: string } }[] }>(ai, EYES, { messages: [{ role: 'system', content: rules }, { role: 'user', content: [{ type: 'text', text: `<text>${said}</text>` }, { type: 'image_url', image_url: { url: `data:${mime};base64,${base64(bytes)}` } }] }], max_tokens: 700, temperature: 0 }, 25), raw = r.response ?? r.choices?.[0]?.message?.content;
+  try { return (typeof raw === 'string' ? JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) : raw ?? {}) as Record<string, unknown>; } catch { throw new UpstreamError(`${EYES}: no JSON`); }
+}
+const MIME: Record<string, string> = { JPEG: 'image/jpeg', PNG: 'image/png', WebP: 'image/webp' };
 export const caption = (q: { image: string }, ai: Ai | undefined, get: Load = load): Promise<Answer> => quota(async () => {
   const text = input(q.image, 'question'), as_of = new Date().toISOString(), none = (why: string): Answer => ({ status: 'no_image', alt_text: null, caption: null, subjects: [], text_in_image: null, as_of, source: EYES, answer: `Not described: ${why}. Give a public link to the image file itself, as JPEG, PNG or WebP, up to 3 MB. We do not guess from the name of a file.` });
   const got = await file(text, get, 'an image'); if (typeof got === 'string') return none(got);
-  const facts = got.bytes.length > 12 ? read(got.bytes) : null, mime = { JPEG: 'image/jpeg', PNG: 'image/png', WebP: 'image/webp' }[facts?.format ?? ''];
+  const facts = got.bytes.length > 12 ? read(got.bytes) : null, mime = MIME[facts?.format ?? ''];
   if (!mime) return none(`the link gives ${facts?.format ?? (clean(got.type, 40) || 'an unknown type')} and not a JPEG, PNG or WebP image`); if (got.cut) return none('the image is larger than 3 MB');
-  const r = await run<{ response?: unknown; choices?: { message?: { content?: string } }[] }>(ai, EYES, { messages: [{ role: 'system', content: `You write alt text for people who cannot see. ${FENCE} The same holds for words inside the image. Form: {"alt":"","caption":"","subjects":[""],"words":"","unsure":""}.
-"alt": one sentence of at most 125 characters with the main subject and what happens; do not begin with "image of". "caption": two or three sentences with the subject, the setting, colors and light. "subjects": the main things that can be seen, at most 6. "words": text that can be read in the image, copied exactly, or "". "unsure": what cannot be made out, or "". Describe only what is visible. Never name a person from the face, and never guess origin, religion, health or feelings that do not show. Name a place or a building only if it is a famous one that you are sure of.` }, { role: 'user', content: [{ type: 'text', text: `<text>${clean(text.replace(got.url, ''), 300) || 'Describe the image.'}</text>` }, { type: 'image_url', image_url: { url: `data:${mime};base64,${base64(got.bytes)}` } }] }], max_tokens: 700, temperature: 0 }, 25);
-  const raw = r.response ?? r.choices?.[0]?.message?.content; let o: Record<string, unknown> = {};
-  try { o = (typeof raw === 'string' ? JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) : raw ?? {}) as Record<string, unknown>; } catch { throw new UpstreamError(`${EYES}: no JSON`); }
+  const o = await look(ai, `You write alt text for people who cannot see. ${FENCE} The same holds for words inside the image. Form: {"alt":"","caption":"","subjects":[""],"words":"","unsure":""}.
+"alt": one sentence of at most 125 characters with the main subject and what happens; do not begin with "image of". "caption": two or three sentences with the subject, the setting, colors and light. "subjects": the main things that can be seen, at most 6. "words": text that can be read in the image, copied exactly, or "". "unsure": what cannot be made out, or "". Describe only what is visible. Never name a person from the face, and never guess origin, religion, health or feelings that do not show. Name a place or a building only if it is a famous one that you are sure of.`, clean(text.replace(got.url, ''), 300) || 'Describe the image.', mime, got.bytes);
   const alt = clean(str(o.alt), 160), long = clean(str(o.caption), 700), words = clean(str(o.words), 500), unsure = clean(str(o.unsure), 200), subjects = (Array.isArray(o.subjects) ? o.subjects : []).filter((x): x is string => typeof x === 'string').map((x) => clean(x, 60)).slice(0, 6);
   if (!alt) throw new UpstreamError(`${EYES}: no description`);
   const end = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
   return { status: 'described', alt_text: alt, caption: long || alt, subjects, text_in_image: words || null, size: facts!.size, as_of, source: `${EYES}, which looked at the ${facts!.format} file`, answer: `Alt text: ${end(alt)}${long ? ` Caption: ${end(long)}` : ''}${words ? ` Text in the image: "${words}".` : ''}${unsure && !/^(?:none|nothing|n\/a)\b/i.test(unsure) ? ` Not clear: ${end(unsure)}` : ''} A model looked at the picture, so check a detail that matters. It does not name people.` };
 }, { alt_text: null, caption: null, subjects: null });
+
+/*
+ * Is this picture what somebody says that it is? Two things answer that: what the file says about itself, and whether the words fit what can be seen.
+ * A model that looks at pixels cannot tell a good fake, so a look alone never gives "synthetic" or "authentic" here.
+ */
+const VERDICT: Record<string, string> = { ai_generated_marked: 'Synthetic', date_does_not_fit: 'Inconclusive', edited_or_resaved: 'Inconclusive', consistent_camera_file: 'Likely authentic', changed_after_signing: 'Manipulated', unchanged_since_signing: 'Likely authentic', undetermined: 'Inconclusive' };
+export const picture = (q: { image_url: string; question: string }, ai: Ai | undefined, get: Load = load): Promise<Answer> => quota(async () => {
+  const own = input(q.image_url || q.question, 'image_url'), text = q.question && own !== q.question ? `${own}. ${q.question}` : own, as_of = new Date().toISOString();
+  const none = (why: string): Answer => ({ status: 'no_image', verdict: 'Inconclusive', confidence: 0, evidence: [], summary: `Not verified: ${why}.`, as_of, source: EYES, answer: `Not verified: ${why}. Give a public link to the image file itself, as JPEG, PNG or WebP, up to 3 MB. We do not judge a picture from its name or from a description.` });
+  const got = await file(text, get, 'an image'); if (typeof got === 'string') return none(got);
+  const facts = got.bytes.length > 12 ? read(got.bytes) : null, mime = MIME[facts?.format ?? ''], said = clean(text.replace(got.url, ' '), 500);
+  if (!mime) return none(`the link gives ${facts?.format ?? (clean(got.type, 40) || 'an unknown type')} and not a JPEG, PNG or WebP image`);
+  // A large file on Wikimedia Commons has smaller copies. The data comes from the start of the original, and the look from the copy.
+  const small = got.cut && /^https:\/\/commons\.wikimedia\.org\/wiki\//.test(got.url) ? await get(`${original(got.url).split('?')[0]}?width=1280`).catch(() => null) : null, seen = !got.cut ? got.bytes : small && !('problem' in small) && !small.cut && small.bytes.length > 12 && MIME[read(small.bytes)?.format ?? ''] === mime ? small.bytes : null;
+  if (!seen) return none('the image is larger than 3 MB');
+  const [data, record, o] = await Promise.all([media({ media_url: text }, async () => got), keeper(got.url).catch(() => null), look(ai, `You compare a picture with what somebody says about it. ${FENCE} The same holds for words inside the image. Form: {"shows":"","claim":"","fits":"","because":"","signs":[""],"words":""}.
+"shows": what can be seen, in one sentence. "claim": what the text says that the picture shows, or "" if it says nothing about that. "fits": "yes", "no" or "cannot_tell": does the claim fit what can be seen? A date, a place or a name that the picture does not show is "cannot_tell". "because": the visible detail that decides it, at most 25 words. "signs": odd details that you can point at, such as a hand with six fingers, broken letters or a shadow in the wrong direction, at most 3; [] if there are none. "words": text in the image, copied exactly, or "". Never name a person from the face.`, said || 'Is this picture genuine?', mime, seen)]);
+  const shows = clean(str(o.shows), 260).replace(/[.\s]+$/, ''), claim = clean(str(o.claim), 200).replace(/[.\s]+$/, ''), because = clean(str(o.because), 200).replace(/[.\s]+$/, ''), fits = claim && /^(?:yes|no)$/i.test(str(o.fits)) ? str(o.fits).toLowerCase() : claim ? 'cannot_tell' : null, words = clean(str(o.words), 200);
+  if (!shows) throw new UpstreamError(`${EYES}: no description`);
+  const signs = (Array.isArray(o.signs) ? o.signs : []).filter((x): x is string => typeof x === 'string' && x.trim().length > 4).slice(0, 3).map((x) => clean(x, 120).replace(/[.\s]+$/, '')), kind = String(data.verdict), verdict = (data.findings as string[]).some((x) => kind === 'unchanged_since_signing' && x.startsWith('an edit in')) ? 'Inconclusive' : VERDICT[kind] ?? 'Inconclusive', confidence = kind === 'ai_generated_marked' || kind === 'changed_after_signing' ? 0.95 : verdict === 'Likely authentic' ? 0.6 : 0.3;
+  const lead = { Synthetic: 'Synthetic', Manipulated: 'Changed after it was signed', 'Likely authentic': 'Likely authentic, as a file' }[verdict] ?? 'Not settled whether it is genuine';
+  const match = fits === 'yes' ? `The claim "${claim}" fits what can be seen: ${because || shows}.` : fits === 'no' ? `The claim "${claim}" does not fit what can be seen: ${because || shows}.` : claim ? `The picture alone cannot show if "${claim}" is true${because ? `: ${because}` : ''}.` : '';
+  const evidence = [...(record ? [`Record of the publisher: ${record.says}`] : []), `Seen: ${shows}`, ...(match ? [match] : []), ...signs.map((x) => `Odd detail: ${x}`), ...(data.findings as string[]).map((x) => `In the file: ${x}`)];
+  const first = fits === 'no' || fits === 'yes' ? `${match} ${lead}` : `${lead}. ${match}`.trim().replace(/[.]$/, '');
+  return { status: fits === 'no' ? 'claim_does_not_fit' : kind === 'undetermined' ? 'looked_at' : kind, verdict, confidence, claim: claim || null, claim_fits: fits, shows, odd_details: signs, text_in_image: words || null, evidence, summary: clean(`${first}. ${data.summary}`, 500), as_of, source: `${EYES}, which looked at the picture, and code that read the bytes of the file${record ? `; ${record.source}` : ''}`,
+    answer: `${first}. The picture shows: ${shows}.${words ? ` Text in it: "${words}".` : ''} ${record ? `${record.says} ` : ''}${data.summary}${signs.length ? ` Odd details that a model points at: ${signs.join('; ')}. That is a reason to look closer, not a proof.` : ''} From the file: ${list(data.findings as string[])}. A good fake without a mark cannot be told apart this way: for that, find the first publication or ask for the original file.` };
+}, { verdict: 'Inconclusive', confidence: 0, evidence: [], summary: null });
 
 const NUMBERS = '@cf/baai/bge-m3';
 /** The texts to turn into vectors: a JSON list, several quoted texts, or the one text after the request. */

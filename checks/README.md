@@ -35,6 +35,10 @@ It comes from our [TON miners](../miners/README.md). There, a red light ("aborte
 | `/cert` | `SSL_VERIFICATION_CERT` | "It has a padlock" | Is the chain trusted, does the name fit, and when does it end? |
 | `/scan` | `URL_SCAN_VERDICT` | "No threat found" | Which lists were read, how old is the domain, and where does the link lead? |
 | `/evidence` | `RESEARCH_QUERY_GENERAL` | "Studies show" | Which studies, of which kind, and what do they conclude in their own words? |
+| `/down` | `SERVER_UPTIME_MONITOR_GENERAL` | "All systems operational" | Which parts and incidents are open on the status page now, and does our own request agree? |
+| `/picture` | `IMAGE_VERIFICATION_GENERAL` | "This photo shows ..." | Does the claim fit what can be seen, and what does the file say about its origin? Was it changed after its content credential was signed? Code calculates the hashes and the signature. For a file of NASA or Wikimedia Commons the record of the publisher stands beside it. A look alone never gives "real" or "fake". |
+| `/write` | `TEXT_GENERATION_GENERAL` | "Exactly 50 words" | Is it 50? Code counts words, sentences, lines, bullets, forbidden words and forbidden letters. The answer is only the text; a remark stands below it only when something is not met. |
+| `/rewrite` | `LANGUAGE_GENERATION_GENERAL` | "Same text, better tone" | Is each number of the old text still in the new one, with its sign? Did a new one come in? |
 | `/synthesis` | `RESEARCH_SYNTHESIS_GENERAL` | "Research agrees" | How many studies are for, against or undecided, in their own words, and why do they differ? |
 | `/code` | `CODE_GENERATION_GENERAL` | "Here is the code" | Does a second reading get the same results by hand? What was assumed? Was it run? (No.) |
 | `/task` | `TASK_COMPLETION_GENERAL` | "Task completed" | Which parts are done, and which only sound done? |
@@ -101,7 +105,7 @@ It comes from our [TON miners](../miners/README.md). There, a red light ("aborte
 | `/speech` | `SPEECH_TO_TEXT_GENERAL` | A sound file | What is said, when, and what is hard to hear? |
 | `/caption` | `IMAGE_CAPTIONING_GENERAL` | A picture | What does it show to a person who cannot see it? |
 | `/embed` | `EMBEDDING_GENERATION_GENERAL` | A text | Which vector does an open model give for it? |
-| `/media` | `MEDIA_FORENSIC_VERIFY_GENERAL` | A real looking picture | What does the file say about itself, and what can it not say? |
+| `/media` | `MEDIA_FORENSIC_VERIFY_GENERAL` | A real looking picture | What does the file say about itself, and what can it not say? In a JPEG, code also calculates the hashes and the signature of a content credential (C2PA). |
 
 ## Try it
 

@@ -1,0 +1,72 @@
+version: "1"
+kind: miner
+slug: false-green-down
+protocol: generic
+name: "False Green: Down, or Is It Me?"
+description: "Says if a service or a website is up now. It reads the open incidents and the parts on the status page of the company, and it sends its own request to the address in the question. When the green page and the request disagree, the answer shows both. It also calculates an uptime from given minutes."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /down
+    external_path: /down
+    method: GET
+    description: "Is a service or a website up now: the parts and open incidents on its status page, and our own request to the address."
+    intents: [SERVER_UPTIME_MONITOR_GENERAL]
+    params:
+      query:
+        required:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word, with the name of the service and the web address."
+
+semantics:
+  supported_intents:
+    - SERVER_UPTIME_MONITOR_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [question]
+  properties:
+    question:
+      type: string
+      description: "The full question of the user, word for word, with the name of the service and the web address."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    up: { type: [boolean, "null"] }
+    service: { type: [string, "null"] }
+    part: { type: [string, "null"] }
+    affected: { type: array }
+    incidents: { type: array }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  SERVER_UPTIME_MONITOR_GENERAL:
+    endpoint: /down
+    input:
+      question: { from: question }
+    output:
+      status: { path: status }
+      up: { path: up }
+      service: { path: service }
+      part: { path: part }
+      affected: { path: affected }
+      incidents: { path: incidents }
+      source: { path: source }
+      as_of: { path: as_of }
+      answer: { path: answer }

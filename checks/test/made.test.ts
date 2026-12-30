@@ -26,13 +26,17 @@ describe('/code', () => {
   const first = { kind: 'code', language: 'Python', code: '```python\ndef add(a, b):\n    return a + b\n```', tests: [{ input: 'add(1, 2)', expected: '3' }], assumptions: ['Numbers only'], note: 'Adds.' };
   it('keeps the line breaks and says that nobody ran it', async () => {
     const r = await code({ question: 'Write add in Python' }, turns(first, { results: [{ n: 1, got: '3' }], fault: '', fixed: '' }));
-    expect(r).toMatchObject({ status: 'checked_by_hand', code: 'def add(a, b):\n    return a + b' }); expect(r.answer).toContain('Nobody ran this code');
+    expect(r).toMatchObject({ status: 'checked_by_hand', code: 'def add(a, b):\n    return a + b' }); expect(r.answer).toContain('Nobody ran this code'); expect(r.answer.startsWith('```python\ndef add(a, b):\n    return a + b\n```\n')).toBe(true);
   });
   it('shows another result of the second reading, and a correction', async () => {
     expect(await code({ question: 'Write add in Python' }, turns(first, { results: [{ n: 1, got: '4' }], fault: '', fixed: '' }))).toMatchObject({ status: 'doubtful' });
     expect(await code({ question: 'Write add in Python' }, turns(first, { results: [], fault: 'It fails for text', fixed: 'def add(a, b):\n    return float(a) + float(b)' }))).toMatchObject({ status: 'corrected', code: 'def add(a, b):\n    return float(a) + float(b)' });
   });
-  it('knows the same value in another form', () => { expect(same('[[1,3], [8, 10]]', '[[1, 3],[8,10]]')).toBe(true); expect(same("'ab'", 'ab')).toBe(true); expect(same('True', 'true')).toBe(true); expect(same('"1"', '1')).toBe(false); expect(same('"A"', '"a"')).toBe(false); expect(same('"a b"', '"ab"')).toBe(false); });
+  it('knows the same value in another form', () => { expect(same('[[1,3], [8, 10]]', '[[1, 3],[8,10]]')).toBe(true); expect(same("'ab'", 'ab')).toBe(true); expect(same('True', 'true')).toBe(true); expect(same('"1"', '1')).toBe(false); expect(same('20.0', '20')).toBe(true); expect(same('20.5', '20')).toBe(false); expect(same('"A"', '"a"')).toBe(false); expect(same('"a b"', '"ab"')).toBe(false); expect(same('[[1,0],[3,2]]', '[(1,0),(3,2)]', true)).toBe(true); expect(same('[1]', '(1)')).toBe(false); expect(same(`[("O'Neil (x)")]`, `[("O'Neil [x]")]`, true)).toBe(false); expect(same('[["a(b)"]]', '[["a[b]"]]', true)).toBe(false); });
+  it('shows no example by hand for code that reads the network', async () => {
+    const net = (c: string) => code({ question: 'Write it' }, turns({ ...first, code: c }, { results: [{ n: 1, got: '3' }], fault: '', fixed: '' }));
+    expect((await net('def fetch(url):\n    return requests.get(url).text')).tests).toEqual([]); expect((await net('def open(x):\n    return x + 2')).status).toBe('checked_by_hand');
+  });
   it('lives without the second reading', async () => {
     let i = 0; const r = await code({ question: 'Write add in Python' }, async () => { if (i++) throw new Error('x'); return first; }); expect(r).toMatchObject({ status: 'written_not_checked' }); expect(r.answer).toContain('nobody checked');
   });
