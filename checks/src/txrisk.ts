@@ -23,6 +23,7 @@ export function calldata(data: string): { what: string; signs: Sign[]; parties: 
 /** Warnings that a description can hold. Every one is a fixed rule, so the same words always give the same grade. */
 const RULES: [RegExp, number, string][] = [
   [/\b(sanction(s|ed)?|ofac|sdn|embargo(ed)?|north korea|dprk|iran(ian)?|lazarus)\b/i, 80, 'it names sanctions or a sanctioned party'],
+  [/\b(?:duplicate[ds]?|identical|repeat(?:ed)?)\b[^.;]{0,30}\b(?:payments?|charges?|transfers?|invoices?|wires?|transactions?|debits?)\b|\b(?:payments?|charges?|transfers?|invoices?|wires?|debits?|transactions?)\b[^.;]{0,30}\b(?:is|are|was|were|looks?|seems?)\s+(?:a\s+)?(?:duplicate|identical)|\b(?:paid|charged|billed|debited|sent)(?: \w+)? (?:twice|two times)\b|\bdouble[ -](?:charged?|paid|payments?|billed|billing|spend)\b|\b(?:already (?:been )?paid)\b[^;]{0,80}\b(?:again|second|queued|scheduled|pending)\b/i, 55, 'the same payment seems to be made two times, so hold the second one and compare the invoice, the amount and the payee'],
   [/\b(tornado ?cash|mixers?|tumblers?|sinbad|chipmixer|blender\.io)\b/i, 70, 'the money comes from or goes to a mixer'],
   [/\b(unlimited|infinite|max(imum)?[ _]?(uint256|approval|allowance)|uint256[ .]?max)\b/i, 45, 'it gives an unlimited approval'],
   [/\b(setApprovalForAll|permit2?|increaseAllowance)\b/i, 35, 'it gives another party the right to move assets'],

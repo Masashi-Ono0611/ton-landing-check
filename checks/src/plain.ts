@@ -33,6 +33,10 @@ const CASE: Record<string, RegExp> = {
   '/picture': /\p{L}{3}/u, '/media': /\p{L}{3}/u, '/liveness': /\d|\p{L}{3}/u,
 };
 const ASKS = /\b(?:how|why|which|when|what (?:signs?|does|is (?:a|an|the (?:difference|best|usual))|are)|explain|difference|compare|best way|rule of thumb)\b|^\W*(?:can|could|do|does) (?:an? |the )?(?!you\b|we\b|i\b|my\b|our\b|this\b|that\b|these\b|his\b|her\b|their\b)[\w -]{3,50} (?:prove|detect|show|reveal|tell)\b/i;
+/** Words with a capital that name no company: the start of a sentence, places of the law, classes and months. */
+const PLAIN = /^(?:what|which|who|whom|when|where|why|how|is|are|am|was|were|do|does|did|can|could|should|would|will|must|may|might|if|the|an?|my|our|your|i|we|it|its|this|that|these|those|in|on|at|for|from|to|by|of|and|or|not|no|yes|under|after|before|with|without|explain|compare|define|describe|tell|please|give|list|name|say|find|check|calculate|assess|verify|suppose|assume|given|does|has|have|had|there|then|also|but|because|passenger|airlines?|flights?|tickets?|fares?|refund\w*|non-?refundable|delivery|shipping|transit|orders?|parcels?|packages?|carriers?|customers?|eu|eea|uk|us|usa|u\.s|dot|ec|ec261|eu261|iata|icao|montreal|convention|regulation|article|art|part|cfr|european|union|united|states|kingdom|canada|appr|basic|premium|economy|business|first|second|class|main|cabin|saver|standard|flex\w*|light|lite|classic|plus|full|discount|promo\w*|codeshare|pnr|etkt|eta|etd|sla|q|a|usd|eur|gbp|jpy|ok|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|june|july|august|september|october|november|december|christmas|new|year|day|eve|cut-?off|incoterms?|ddp|dap|fob|cif)$/i;
+/** The question is about the rule of one named seller. A model remembers such rules wrongly, and fees change. */
+export const named = (s: string) => [...s.matchAll(/(?<![\p{L}\p{N}.-])(\p{Lu}[\p{L}\p{N}'’&-]*)/gu)].some((m) => { const before = s.slice(0, m.index), next = /^[\s]+(\p{Lu}[\p{L}\p{N}'’&-]*)/u.exec(s.slice(m.index! + m[0].length))?.[1], first = /(?:^|[.!?:;"“(\n])\s*$/.test(before), place = /\b(?:from|to|in|via|between|and|at|new|san|los)\s+$/i.test(before); const word = m[1]!.replace(/['’]s$/, ''); return !PLAIN.test(word) && !place && (!first || !!next && !/^(?:EU|UK|US|USA)$/.test(next)); });
 /** Asks how something works, or brings all that is needed in its own words. Nothing here says that a file was heard or seen. */
 export async function plain(path: string, question: string, none: Answer, ask: Ask, needs?: () => Promise<Answer>): Promise<Answer> {
   if (question.trim().length < 12) return none;
@@ -43,6 +47,7 @@ No file and no link came with this request. "kind": "explain" if it asks how som
   } catch (e) { if (e instanceof Spent || e instanceof Silent) return none; throw e; }
   const kind = str(r.kind), answer = clean(str(r.answer), 900);
   if (kind === 'needs_fact' && needs) return needs();
+  if (kind === 'explain' && ['/fare', '/delivery'].includes(path) && named(question)) return none;
   // It got no file, so a sentence about what it saw or heard is made up.
   if (/\bI (?:can |could )?(?:saw|see|hear|heard|listened|looked|viewed|watched)\b|\b(?:attached|provided|uploaded) (?:photo|image|picture|audio|recording|file)\b/i.test(answer)) return none;
   if (!answer || !['explain', 'from_words'].includes(kind)) return none;

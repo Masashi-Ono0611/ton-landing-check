@@ -3,7 +3,7 @@ import { InputError, UpstreamError } from './errors.ts';
 /** Public nodes, the second one for when the first is busy. */
 export const CHAINS: Record<string, { id: number; coin: string; names: string[]; urls: string[] }> = {
   ethereum: { id: 1, coin: 'ETH', names: ['ethereum', 'eth', 'mainnet', 'ethereum mainnet'], urls: ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org'] },
-  base: { id: 8453, coin: 'ETH', names: ['base', 'base mainnet'], urls: ['https://base-rpc.publicnode.com', 'https://base.drpc.org'] },
+  base: { id: 8453, coin: 'ETH', names: ['base', 'base mainnet'], urls: ['https://base-rpc.publicnode.com', 'https://base.drpc.org', 'https://mainnet.base.org'] },
   arbitrum: { id: 42161, coin: 'ETH', names: ['arbitrum', 'arbitrum one'], urls: ['https://arbitrum-one-rpc.publicnode.com', 'https://arbitrum.drpc.org'] },
   optimism: { id: 10, coin: 'ETH', names: ['optimism', 'op', 'op mainnet'], urls: ['https://optimism-rpc.publicnode.com', 'https://optimism.drpc.org'] },
   polygon: { id: 137, coin: 'POL', names: ['polygon', 'matic', 'polygon pos'], urls: ['https://polygon-bor-rpc.publicnode.com', 'https://polygon.drpc.org'] },
@@ -18,16 +18,34 @@ export function chainOf(text: string): string {
   return hit[0];
 }
 /** Asks a node. A revert of the contract is an answer (null), a node that fails is not. */
+/** The most that we read from a node. The logs of a busy token can be larger than the memory of the worker. */
+export const LARGEST = 8_000_000;
+export class TooLarge extends UpstreamError {}
+async function read(res: Response): Promise<string> {
+  if (!res.body) return '';
+  const from = res.body.getReader(), decode = new TextDecoder(); let out = '', size = 0;
+  for (;;) {
+    const { done, value } = await from.read(); if (done) return out + decode.decode();
+    if ((size += value.byteLength) > LARGEST) { await from.cancel().catch(() => {}); throw new TooLarge('the reply of the node is too large'); }
+    out += decode.decode(value, { stream: true });
+  }
+}
+/** A node that did not answer in time is asked last for a minute, and then only for a short time. Without this each of many calls waits for the same dead node. */
+const slow = new Map<string, number>();
+export const nodesOf = (chain: string, now = Date.now()) => { const urls = CHAINS[chain]!.urls, late = (u: string) => (slow.get(u) ?? 0) > now; return [...urls.filter((u) => !late(u)).map((url) => ({ url, wait: 6000 })), ...urls.filter(late).map((url) => ({ url, wait: 4000 }))]; };
+export const asleep = (url: string, now = Date.now()) => { if ((slow.get(url) ?? 0) <= now) slow.set(url, now + 60_000); }, awake = (url: string) => slow.delete(url);
 export async function node<T = string>(chain: string, method: string, params: unknown[]): Promise<T | null> {
   let last = '';
-  for (const url of CHAINS[chain]!.urls) {
+  for (const { url, wait } of nodesOf(chain)) {
+    let ok = false;
     try {
-      const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(6000) });
-      const b = (await res.json()) as { result?: T | null; error?: { code?: number; message?: string } };
+      const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(wait) });
+      // A large page of an error says nothing about the question, so the next node is asked.
+      ok = res.ok; if (ok) awake(url); const b = JSON.parse(await read(res)) as { result?: T | null; error?: { code?: number; message?: string } };
       if (b.error) { if (b.error.code === 3 || /revert|invalid opcode|out of gas|bad jump/i.test(b.error.message ?? '')) return null; last = `error ${b.error.code}`; continue; }
       if (res.ok && b.result !== undefined) return b.result;
       last = `HTTP ${res.status}`;
-    } catch (e) { last = String(e); }
+    } catch (e) { last = String(e); if (e instanceof TooLarge && ok) throw e; if ((e as Error).name === 'TimeoutError') asleep(url); }
   }
   throw new UpstreamError(`${chain}: ${last}`);
 }
@@ -38,13 +56,17 @@ export async function codesOf(chain: string, addresses: string[]): Promise<strin
   const parts = Array.from({ length: Math.ceil(addresses.length / 15) }, (_, i) => addresses.slice(i * 15, i * 15 + 15));
   return (await Promise.all(parts.map(async (part) => {
     let last = '';
-    for (const url of CHAINS[chain]!.urls) {
+    for (const { url, wait } of nodesOf(chain)) {
       try {
-        const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(part.map((a, id) => ({ jsonrpc: '2.0', id, method: 'eth_getCode', params: [a, 'latest'] }))), signal: AbortSignal.timeout(8000) });
-        const got = await res.json() as { id: number; result?: string }[], by = new Map((Array.isArray(got) ? got : []).map((g) => [g.id, g.result]));
-        if (res.ok && part.every((_, i) => /^0x(?:[0-9a-f]{2})*$/i.test(by.get(i) ?? ''))) return part.map((_, i) => by.get(i)!);
-        last = `HTTP ${res.status}, not every address has an answer`;
-      } catch (e) { last = String(e); }
+        // This provider refuses more than three questions in one call.
+        const size = /drpc\.org/.test(url) ? 3 : 15, by = new Map<number, string | undefined>(), asked = part.map((a, id) => ({ jsonrpc: '2.0', id, method: 'eth_getCode', params: [a, 'latest'] }));
+        const states = await Promise.all(Array.from({ length: Math.ceil(asked.length / size) }, async (_, i) => {
+          const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(asked.slice(i * size, i * size + size)), signal: AbortSignal.timeout(wait + 2000) });
+          const got = await res.json() as { id: number; result?: string }[]; for (const g of Array.isArray(got) ? got : []) by.set(g.id, g.result); return res.status;
+        }));
+        if (part.every((_, i) => /^0x(?:[0-9a-f]{2})*$/i.test(by.get(i) ?? ''))) return part.map((_, i) => by.get(i)!);
+        last = `HTTP ${[...new Set(states)].join(' and ')}, not every address has an answer`;
+      } catch (e) { last = String(e); if ((e as Error).name === 'TimeoutError') asleep(url); }
     }
     throw new UpstreamError(`${chain}: ${last}`);
   }))).flat();

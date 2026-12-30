@@ -44,3 +44,12 @@ it('reads the days from the name of a service whose pages we could not read', ()
   expect(delivery({ carrier: 'FedEx 2Day', route: 'Miami, FL -> Boston, MA' })).toMatchObject({ status: 'by_name', transit_days_max: 2 });
   expect(delivery({ carrier: 'FedEx', route: 'Miami, FL -> Boston, MA' }).status).toBe('page_not_read');
 });
+it('knows the rules of two railways, and brings no law for flights', () => {
+  const s = fare({ fare: 'Smart EX, can I change the train after a delay?' }, now); expect(s).toMatchObject({ status: 'found', change_allowed: true, change_fee: 0 }); expect(s.answer).not.toContain('By law'); expect(s.answer).toContain('page of the railway');
+  expect(fare({ fare: 'Deutsche Bahn Super Sparpreis' }, now)).toMatchObject({ fare: 'Deutsche Bahn Super Sparpreis', refundable: false, change_allowed: false }); expect(fare({ fare: 'DB Sparpreis' }, now)).toMatchObject({ fare: 'Deutsche Bahn Sparpreis', change_fee: 10 });
+  expect(fare({ fare: 'Deutsche Bahn Super Saver Fare' }, now)).toMatchObject({ fare: 'Deutsche Bahn Super Sparpreis' }); expect(fare({ fare: 'Alaska Airlines' }, now)).toMatchObject({ status: 'several_fares' });
+});
+it('keeps two sellers and two names apart', () => {
+  const a = fare({ fare: 'Compare JetBlue Main and Deutsche Bahn Sparpreis' }, now); expect(a.status).toBe('several_fares'); expect(a.answer).toContain("JetBlue Main: "); expect(a.answer).toContain("Deutsche Bahn Sparpreis: "); expect(a.answer).not.toContain('sells 5'); const b = fare({ fare: 'Condor Zero and airBaltic FLEX' }, now); expect(b.rules).toHaveLength(2); expect(b.answer).not.toContain('Condor Economy Flex'); expect(fare({ fare: 'SmartEX and Deutsche Bahn Sparpreis' }, now).answer).not.toContain('Name the fare');
+  expect(fare({ fare: 'Compare Deutsche Bahn Super Sparpreis and Sparpreis' }, now)).toMatchObject({ status: 'several_fares' }); expect(fare({ fare: 'Delta Main Classic' }, now)).toMatchObject({ status: 'found' }); expect(fare({ fare: 'Compare Main on JetBlue with Basic on Southwest' }, now).answer).toMatch(/JetBlue Main: .*Southwest Airlines Basic: /);
+});

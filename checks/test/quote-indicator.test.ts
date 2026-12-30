@@ -35,3 +35,18 @@ describe('/indicator', () => {
   it('takes the indicator from the question when its field holds none', async () => { expect(await indicator({ indicator: 'the file', question: 'Is 44d88612fea8a8f36de82e1278abb02f malware?' })).toMatchObject({ kind: 'file hash', malicious: true }); await expect(indicator({ indicator: 'x' })).rejects.toThrow('Give one indicator'); });
   it('does not call an unknown file clean', async () => { expect(await indicator({ indicator: 'a'.repeat(64) }, new Map(), async () => null)).toMatchObject({ malicious: null, verdict: 'unknown', listed_on: [] }); });
 });
+it('takes an equation as the offer, and the middle rate that the question gives', async () => {
+  expect(offered('A bank quotes 1 USD = 0.90 EUR. I exchange 1,000 USD.', 'EUR')).toEqual({ rate: 0.9, sure: true }); expect(offered('1 EUR = 1.05 USD', 'EUR')!.rate).toBeCloseTo(0.95238, 4);
+  const a = await ask('A bank quotes 1 USD = 10.2 SEK while the mid-market rate is 10.4. What do I lose?'); expect(a).toMatchObject({ quoted_rate: 10.2, difference_percent: -1.92, rate: expect.closeTo(10.537, 2) }); expect(a.answer).toContain('We used the middle rate of your question, 10.4. Now: 1 USD is 10.5');
+});
+it('keeps the way round of a middle rate, and does not take it for the offer', async () => {
+  expect(await ask('Mid-market rate was 11 SEK per USD. Bank offers 1 USD = 11 SEK.')).toMatchObject({ quoted_rate: 11, difference_percent: 0 });
+  expect(await ask('The mid was 1 USD = 6.5 SEK. My bank offers 6.175 SEK per USD.')).toMatchObject({ difference_percent: -5 });
+  expect(await ask('The mid-market rate yesterday was 1 USD = 10 SEK. My bank offered 9.5 SEK.')).toMatchObject({ quoted_rate: 9.5, difference_percent: -5 });
+  expect(await ask('Mid-market: 1 USD = 10 SEK. Bank offers 9.5 SEK per USD.')).toMatchObject({ quoted_rate: 9.5, difference_percent: -5 });
+});
+it('says what is lost on the sum of the question', async () => {
+  expect((await ask('A bank quotes 1 USD = 9 SEK while mid market is 10. I exchange 1,000 USD. What do I lose?')).answer).toMatch(/^For 1,000 USD you get 9,000 SEK, and the middle rate gives 10,000 SEK: 1,000 SEK less\. /);
+  expect((await ask('Mid market is 10 SEK per USD. I sell 500 SEK at 1 USD = 12.5 SEK.')).answer).toMatch(/^For 500 SEK you get 40 USD, and the middle rate gives 50 USD: 10 USD less\. /);
+  expect((await ask('Exchange 100,50 SEK to USD', { quoted_rate: '10.2' })).answer).not.toContain('For 10,050');
+});

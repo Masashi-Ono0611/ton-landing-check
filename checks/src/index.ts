@@ -5,7 +5,7 @@ import { front } from './front.ts';
 import { attribution } from './attribution.ts';
 import { air } from './air.ts';
 import { tidied } from './tidy.ts';
-import { EXTRA, given, WANTS } from './given.ts';
+import { EXTRA, given, story, WANTS } from './given.ts';
 import { shipment } from './shipment.ts';
 import { ledger, order } from './books.ts';
 import { cert } from './cert.ts';
@@ -256,11 +256,11 @@ export class Checker {
       const all = `${get('vendor')} ${get('vat_number')} ${get('question')}`, lei = /\b[0-9A-Z]{18}\d{2}\b/.exec(all)?.[0], vat = /\d/.test(get('vat_number')) ? get('vat_number') : /\b[A-Z]{2}(?=[0-9A-Z]*\d{4})[0-9A-Z]{6,13}\b/.exec(all)?.[0] ?? get('vat_number');
       a = lei && !/\bvat\b/i.test(all) ? await registry({ company: lei, jurisdiction: '' }) : await vendor({ vendor: get('vendor') || (vat ? get('question') : ''), vat_number: vat });
     }
-    else if (pathname === '/papers') a = await papers({ query: get('query') });
-    else if (pathname === '/packages') a = await packages({ target: get('target') });
+    else if (pathname === '/papers') a = await papers({ query: get('query') || get('question') });
+    else if (pathname === '/packages') a = await packages({ target: get('target') || get('question') });
     else if (pathname === '/power') a = await power({ node_or_zone: get('node_or_zone'), interval_start: get('interval_start') }, this.open);
-    else if (pathname === '/sla') a = fromNumbers({ service: get('service'), period: get('period'), downtime: get('downtime'), maintenance: get('maintenance'), failed_requests: get('failed_requests'), total_requests: get('total_requests'), measured_uptime: get('measured_uptime'), target: get('target') })
-      ?? (get('question') ? numbersIn(get('question'), get('target') && `target ${get('target').replace(/%?\s*$/, '')}%`) : null) ?? await upptime({ service: get('service'), period: get('period'), target: get('target'), question: get('question') }, this.open) ?? numbersIn(get('service'), [get('period'), get('target') && `target ${get('target').replace(/%?\s*$/, '')}%`].filter(Boolean).join(', ')) ?? await sla({ service: get('service'), period: [get('period') || get('question'), get('target') && `${get('target').replace(/%?\s*$/, '')}%`].filter(Boolean).join(', ') }, this.open);
+    else if (pathname === '/sla') { a = fromNumbers({ service: get('service'), period: get('period'), downtime: get('downtime'), maintenance: get('maintenance'), failed_requests: get('failed_requests'), total_requests: get('total_requests'), measured_uptime: get('measured_uptime'), target: get('target') })
+      ?? (get('question') ? numbersIn(get('question'), get('target') && `target ${get('target').replace(/%?\s*$/, '')}%`) : null) ?? await upptime({ service: get('service'), period: get('period'), target: get('target'), question: get('question') }, this.open) ?? numbersIn(get('service'), [get('period'), get('target') && `target ${get('target').replace(/%?\s*$/, '')}%`].filter(Boolean).join(', ')) ?? await sla({ service: get('service'), period: [get('period') || get('question'), get('target') && `${get('target').replace(/%?\s*$/, '')}%`].filter(Boolean).join(', ') }, this.open); if (/^not_covered$/.test(String(a.status)) && story(get('question'))) a = await given(a, get('question'), WANTS.sla, this.ask); }
     else if (pathname === '/patch') a = await patch({ patch: get('patch') }, github(this.env.GITHUB_READ_KEY));
     else if (pathname === '/cert') a = await cert({ host: siteIn(get('host')) }, undefined, this.open);
     else if (pathname === '/scan') a = await scan({ url: siteIn(get('url')) }, this.open);

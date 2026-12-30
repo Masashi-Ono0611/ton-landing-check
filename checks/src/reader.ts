@@ -10,6 +10,7 @@ export type Ai = { run(model: string, input: unknown): Promise<unknown> };
 type Reply = { choices?: { message?: { content?: string | null } }[]; response?: unknown; usage?: { prompt_tokens?: number; completion_tokens?: number } };
 const small = (reasoning_effort: string) => ['@cf/openai/gpt-oss-20b', { reasoning_effort }, 25] as const, large = (reasoning_effort: string) => ['@cf/openai/gpt-oss-120b', { reasoning_effort }, 25] as const;
 const FIRST = { low: small('low'), medium: small('medium'), strong: large('low'), think: large('medium') };
+const THIRD = { low: large('low'), medium: large('low'), strong: small('medium'), think: small('medium') };
 const SECOND = ['@cf/meta/llama-4-scout-17b-16e-instruct', {}, 15] as const;
 /** The allowance of the day is used up. Another model would fail in the same way. */
 export class Spent extends Error {}
@@ -24,15 +25,23 @@ export const parsed = (s: string): unknown => {
     return JSON.parse(out);
   }
 };
+/** The first whole object of a reply. A model can write a second object or a remark after it. */
+export const first = (s: string): string => {
+  const from = s.indexOf('{'); let deep = 0, open = false;
+  for (let i = Math.max(0, from); i < s.length; i++) { const c = s[i]!; if (open && c === '\\') i++; else if (c === '"') open = !open; else if (!open && c === '{') deep++; else if (!open && c === '}' && --deep === 0) return s.slice(from, i + 1); }
+  return s.slice(Math.max(0, from), s.lastIndexOf('}') + 1);
+};
 export const asker = (ai: Ai | undefined): Ask => async (rules, text, need, effort = 'low') => {
   if (!ai) throw new UpstreamError('no language model');
-  let last = '';
-  for (const [model, extra, seconds] of [FIRST[effort], SECOND]) {
+  let last = ''; const began = Date.now();
+  for (const [model, extra, seconds] of [FIRST[effort], SECOND, THIRD[effort]]) {
+    // Two broken replies that came quickly leave time for a third model.
+    if (model === THIRD[effort][0] && last && Date.now() - began > 20_000) break;
     try {
       const r = await until(Date.now() + seconds * 1000, model, ai.run(model, { messages: [{ role: 'system', content: rules }, { role: 'user', content: `<text>\n${text}\n</text>` }], max_tokens: 4000, temperature: 0, ...extra })) as Reply;
       if (r.usage) console.log(JSON.stringify({ model, in: r.usage.prompt_tokens, out: r.usage.completion_tokens }));
       const got = r.choices?.[0]?.message?.content ?? r.response;
-      const value = typeof got === 'string' ? parsed(got.slice(got.indexOf('{'), got.lastIndexOf('}') + 1)) : got;
+      const value = typeof got === 'string' ? parsed(first(got)) : got;
       if (value && typeof value === 'object' && Array.isArray((value as Record<string, unknown>)[need])) return value as Record<string, unknown>;
       last = `no list "${need}"`;
     } catch (e) {
