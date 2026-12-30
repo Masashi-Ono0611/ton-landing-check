@@ -19,4 +19,5 @@ describe('/evidence', () => {
     expect(a).toMatchObject({ status: 'found', sources: ['https://arxiv.org/abs/2401.01234'] }); expect(a.answer).toContain('preprint, not checked by reviewers'); web([]); expect(await evidence({ question: 'qwzx blorfing' })).toMatchObject({ status: 'none_found' });
   });
   it('takes a silent register for no answer', async () => { vi.stubGlobal('fetch', vi.fn(async () => new Response('no', { status: 503 }))); await expect(evidence({ question: 'creatine memory' })).rejects.toThrow(); });
+  it('keeps a vitamin and a joined word as one term', () => { expect(topics('Does high-dose vitamin D prevent fractures?')[0]).toBe('vitamin d'); expect(topics('Is self-consistency good for accuracy?')[0]).toBe('self consistency'); });
 });

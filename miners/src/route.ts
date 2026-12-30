@@ -4,6 +4,7 @@ import { EVM, EVM_ADDRESS, findTonAddress, resolveChain } from './chains';
 import { InputError, UpstreamError } from './errors';
 import { ABI, evm, isRevert, MULTICALL, readErc20, resolveToken, type Erc20, type Hex } from './evm';
 import { units } from './num';
+import { fromQuestion, mechanics, without } from './orders';
 import { FACTORIES, POOL_ABI, wrapped } from './pools';
 import { TOKENS, tokenBySymbol, isKnownToken } from './tokens';
 import { MethodError, parseTonAddress, readJetton, withTon, type Jetton, type Ton } from './ton';
@@ -175,7 +176,7 @@ async function venues(client: PublicClient, quotes: PublicClient, alone: PublicC
 /** Ways to divide a size between two routes, in tenths. */
 export const parts = (n: bigint) => [1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n, 9n].map((k) => [(n * k) / 10n, n - (n * k) / 10n] as const);
 
-const NATIVE: Record<string, string[]> = { ETH: ['ETH'], POL: ['POL', 'MATIC', 'WPOL'] };
+const NATIVE: Record<string, string[]> = { ETH: ['ETH'], POL: ['POL', 'MATIC', 'WPOL', 'WMATIC'] };
 
 async function evmRoute(chain: string, from: string, to: string, size: string): Promise<Answer> {
   if (!QUOTER[chain]) throw new InputError(`Routes on ${chain} are not supported. Supported: ton, ${Object.keys(QUOTER).join(', ')}.`);
@@ -429,13 +430,20 @@ async function tonRoute(from: string, to: string, size: string): Promise<Answer>
   });
 }
 
-export async function route(q: { from: string; to: string; amount: string; chain: string | null }): Promise<Answer> {
+export async function route(q: { from: string; to: string; amount: string; chain: string | null; question?: string | null }): Promise<Answer> {
   if (!q.from.trim() || !q.to.trim()) throw new InputError('Send "from" and "to" tokens.');
   if (!q.amount.trim()) throw new InputError('Missing "amount", the trade size.');
+  const asked = (q.question ?? '').slice(0, 4000);
   const { size, unit } = parseAmount(q.amount);
   const subject = [q.from, q.to].filter((t) => findTonAddress(t) || EVM_ADDRESS.test(t)).join(' ') || ([q.from, q.to].some((t) => /^(ton|gram|toncoin)$/i.test(t.trim())) ? 'ton' : '');
   const chain = resolveChain(q.chain, subject);
   const plain = (t: string) => (t.trim().toUpperCase() === 'WETH' ? 'ETH' : t);
   if (unit && conflicts(chain, plain(unit), plain(q.from))) throw new InputError(`The size is in ${unit}, but the token to sell is ${q.from}.`);
-  return chain === 'ton' ? tonRoute(q.from, q.to, size) : evmRoute(chain, q.from, q.to, size);
+  const told = asked ? fromQuestion(asked, q.from, q.to, q.amount) : null; if (told) return told;
+  try {
+    const a = await (chain === 'ton' ? tonRoute(q.from, q.to, size) : evmRoute(chain, q.from, q.to, size)), more = asked ? mechanics(asked, q.from, q.amount) : '';
+    return more ? { ...a, answer: `${a.answer} ${more}` } : a;
+  } catch (e) {
+    const plain = e instanceof InputError && /^Unknown token/.test(e.message) && asked ? without(asked, q.from, q.to, q.amount, chain) : null; if (plain) return plain; throw e;
+  }
 }

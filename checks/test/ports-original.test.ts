@@ -3,6 +3,11 @@ import { lay, original, split } from '../src/original.ts';
 import { ports, readScan } from '../src/ports.ts';
 
 const no = async () => null;
+describe('/ports without a host', () => {
+  it('explains', async () => {
+    expect((await ports({ question: 'What is the difference between a filtered and a closed port in nmap?' })).answer).toContain('RST'); expect((await ports({ question: 'Which ports should a public web server expose, and which never?' })).status).toBe('explained'); await expect(ports({ question: 'Is it open?' })).rejects.toThrow();
+  });
+});
 describe('open ports', () => {
   it('says that a scan is missing', async () => { expect(await ports({ question: 'How many TCP ports are open on db-primary.internal.example in this scan from 2026-11-04?' })).toMatchObject({ status: 'no_scan', open_ports: null }); expect(await ports({ question: 'How many ports are open on a.example in this scan: 22/tcp open ssh' })).toMatchObject({ open_ports: [22] }); });
   it('reads the table of a scan, also on one line', () => {

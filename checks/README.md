@@ -165,7 +165,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 
 - `/health` sees one moment from one place. It is not an uptime figure. It does not log in anywhere.
 - `/mail` does not verify the DKIM signature of a message. It reads a pasted "dmarc=pass" as a claim, because the sender can write that line too.
-- `/sanctions` did not pass the network's validation in three tries (2 of 5 right in the last one). The network does not publish why. We keep it running, but we do not count it.
+- `/sanctions` failed the validation of the network three times (2 of 5 right in the third one), and passed at a later try (5 of 5).
 - `/sanctions` covers OFAC, UN, UK and EU. The EU list holds asset freezes only, not the limits on trade or loans. A name in another script is found only if a list writes it that way too. It is not legal advice.
 - `/payment` cannot confirm the issuer. The bank, country and type of a card come from a public list of 374,788 BINs that volunteers keep. It is from February 2025, and it has mistakes. A BIN that starts with 65 can be Discover, RuPay or Elo, so without a line in the list we do not name the network.
 - `/reserves` compares a count of reserves from some hours ago with the supply of now. It sees no debts, and it does not check who holds the keys. For USDC, USDT, EURC, PYUSD, RLUSD, USD1, USDG, USDP, PAXG and XAUT it gives the figures of the last signed report that we read, copied by hand from the PDF. A newer report is not picked up on its own.
