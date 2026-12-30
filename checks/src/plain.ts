@@ -23,6 +23,8 @@ export const ABOUT: Record<string, string> = {
   '/game': 'the rules, the scoring and the records of games. Never state the result of a real game: that is "needs_fact"',
   '/attribution': 'who wrote a text, quotes, plagiarism and the detection of machine-written text',
   '/vessel': 'ship positions, AIS messages, headings, courses, draughts and port calls',
+  '/down': 'the monitoring of websites and servers: uptime, probes, alerts, false alarms, status codes, and what log lines or readings in the request show. Never state if a named service is up now: that is "needs_fact"',
+  '/picture': 'how pictures are verified: reverse search, metadata, content credentials, shadows and signs of a generator. If the request describes a picture, weigh the described signs and say that nobody saw the picture',
   '/usage': 'the use of CPU, memory, disk and network by servers, containers and cloud resources',
 };
 /** Asks how something works, or brings all that is needed in its own words. Nothing here says that a file was heard or seen. */
@@ -44,7 +46,7 @@ No file and no link came with this request. "kind": "explain" if it asks how som
 export const asksAboutVectors = (s: string) => !/^\s*(?:please\s+)?(?:can|could|would|will) you\b[^?]*\b(?:generate|create|make|give|return|produce|embed|encode|turn|convert)\b/i.test(s) && ( /(?:^|[.;:,)]\s+)(?:why|how|what|which|when|does|is|are|should|explain)\b[^"“]*\?\s*$/i.test(s) && !/\b(?:embed(?:ding)?s?(?: vectors?)? (?:of|for)|generate|produce|return|compute)\b[^?]*["“]/i.test(s) && (s.match(/\b(?:embeddings?|vectors?|cosine|dot|dimensions?|normali[sz]\w*|retrieval|norm|l2)\b/gi)?.length ?? 0) >= 2 || /^\s*(?:why|how|when|which|does|do|is|are|can|should|explain|compare|describe|given|suppose|if)\b/i.test(s) && /embedding|vector|cosine|dimension|normali[sz]|token|euclid|distance|similarity|model/i.test(s) || /^\s*what\b/i.test(s) && !/\bembedding(?: vector)? (?:of|for)\b/i.test(s) && /embedding|vector|cosine|dimension/i.test(s));
 /** The results that say no more than "we have nothing on this". Only then a request is read again for what its own words answer. */
 const EMPTY: Record<string, RegExp> = {
-  '/indicator': /^not_checked$/, '/bot': /^(?:not_read|not_checked)$/, '/facility': /^(?:no_reading|not_checked)$/, '/rate': /^(?:no_output|no_task|not_checked)$/, '/vendor': /^not_checked$/,
+  '/down': /^(?:not_known|not_checked)$/, '/indicator': /^not_checked$/, '/bot': /^(?:not_read|not_checked)$/, '/facility': /^(?:no_reading|not_checked)$/, '/rate': /^(?:no_output|no_task|not_checked)$/, '/vendor': /^not_checked$/,
   '/packages': /^(?:several_packages|no_such_package|not_covered|not_checked)$/, '/media': /^(?:no_media|not_checked)$/, '/original': /^not_checked$/, '/delivery': /^(?:not_known|not_checked|carrier_not_known)$/, '/fare': /^(?:not_known|not_checked)$/, '/event': /^(?:unresolved|not_checked)$/, '/liveness': /^(?:not_known|not_checked)$/, '/game': /^(?:not_known|not_found|no_game_then|not_checked)$/, '/attribution': /^(?:not_found|not_checked)$/, '/vessel': /^not_checked$/,
 };
 export const empty = (path: string, a: Answer) => Object.hasOwn(EMPTY, path) && EMPTY[path]!.test(String(a.status)) && (a.status !== 'unresolved' || /^Not settled: we hold no record/.test(String(a.answer))) && (a.status !== 'no_game_then' || /^The collection holds no/.test(String(a.answer))); // a price that is too near to call is a finding

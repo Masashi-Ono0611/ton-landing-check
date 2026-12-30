@@ -31,6 +31,12 @@ describe('/game', () => {
     pages({ [A]: box('28 December 2026', '1–0') + box('29 December 2026', '2–3'), [C]: '' }); expect(await game({ game: 'Arsenal vs Chelsea yesterday' }, now)).toMatchObject({ date: '2026-12-28' });
     expect(final('F', '\n| team1 = A\n| team2 = B\n| team1score = 1\n| team2score = 1\n| penaltyscore = 5–4\n| date = 1 May 2026\n')).toMatchObject({ extra: 'penalties 5–4' });
   });
+  it('takes the first name as the home team when no day is named', async () => {
+    const box = (day: string, h: string, a: string, x: string) => `\n{{football box\n|date=${day}\n|team1=[[${h}]]\n|team2=[[${a}]]\n|score=${x}\n}}`, H = 'Hamburger SV', K = '1. FC Köln', page = box('7 February 2016', H, K, '1–1') + box('9 April 2016', K, H, '2–0'), now = Date.parse('2016-05-20T00:00:00Z');
+    pages({ '2015–16 Hamburger SV season': page, '2015–16 1. FC Köln season': page });
+    expect(await game({ game: 'Hamburger SV v 1. FC Köln' }, now)).toMatchObject({ status: 'final', date: '2016-02-07', home_score: 1 });
+    expect((await game({ game: 'latest result Hamburger SV v 1. FC Köln' }, now)).date).toBe('2016-04-09');
+  });
   it('reads football boxes and finals', () => {
     expect(boxes('{{Football box collapsible\n| date = 31 August 2026\n| team1 = [[Aston Villa F.C.|Aston Villa]]\n| score = 0–1\n| team2 = Arsenal\n}}\n{{Football box\n| date = 9 January 2027\n| team1 = Arsenal\n| score = \n| team2 = Leeds\n}}')).toEqual([{ day: '2026-08-31', home: 'Aston Villa', away: 'Arsenal', hs: 0, as: 1, extra: null }]);
     expect(final('X', '{{Infobox NFL game\n| visitor = [[a|Seattle Seahawks]]\n| home = [[b|New England Patriots]]\n| visitor_qtr1 = 3\n| visitor_qtr2 = 6\n| visitor_qtr3 = 3\n| visitor_qtr4 = 17\n| home_qtr1 = 0\n| home_qtr2 = 0\n| home_qtr3 = 0\n| home_qtr4 = 13\n| date = February 8, 2026\n}}')).toMatchObject({ away: 'Seattle Seahawks', as: 29, hs: 13 });

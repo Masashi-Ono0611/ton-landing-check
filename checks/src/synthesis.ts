@@ -28,7 +28,7 @@ export const synthesis = (q: { question: string }, ask: Ask, find: Find = (quest
     if (items.length) items = [...single, ...items];
   }
   const base = { claim: claim || null, as_of: now() }, source = own ? `${MODEL}, from the findings in the request` : `Europe PMC; arXiv; sorted by a ${MODEL[0]!.toLowerCase()}${MODEL.slice(1)}`;
-  const elsewhere = async (): Promise<Answer> => { const a = await pages(text); return { ...a, studies: [], agreement: 'no_studies', source_count: Array.isArray(a.sources) ? a.sources.length : 0, answer: `${a.answer} This is no synthesis of studies: ${failed ? 'the registers of papers did not answer' : 'we found no study on it in Europe PMC or arXiv'}.` }; };
+  const elsewhere = async (): Promise<Answer> => { const a = await pages(text), given = a.status === 'answered' && (text.match(/\d+(?:\.\d+)?/g) ?? []).length >= 4; return { ...a, studies: [], agreement: 'no_studies', source_count: Array.isArray(a.sources) ? a.sources.length : 0, answer: `${a.answer}${given ? ' We used no published study for it.' : ` This is no synthesis of studies: ${failed ? 'the registers of papers did not answer' : 'we found no study on it in Europe PMC or arXiv'}.`}` }; };
   if (!items.length) return elsewhere();
   // The sentences have numbers, and the model names a number. So the words that we show are always the words of the source.
   const lines = items.map((s) => sentences(s.text).filter((x) => x.trim())), shown = items.map((s, i) => `[${i + 1}] ${s.name} (${s.kind}): ${lines[i]!.map((x, k) => `(s${k + 1}) ${x}`).join(' ')}`).join('\n');

@@ -1,0 +1,70 @@
+version: "1"
+kind: miner
+slug: false-green-written-to-order
+protocol: generic
+name: "False Green: Written to Order, and Counted"
+description: "Writes a text to order, and then code counts what the order demands: words, sentences, paragraphs, lines, bullet points, and words that must or must not be there. If a count is wrong, the text is written again. The answer shows each count, also one that is still not met."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /write
+    external_path: /write
+    method: GET
+    description: "A finished text for an order, with each countable demand counted by code."
+    intents: [TEXT_GENERATION_GENERAL]
+    params:
+      query:
+        required:
+          - name: prompt
+            type: string
+            intents: ["*"]
+            description: "The full order of the user, word for word, with all limits, facts and names in it."
+
+semantics:
+  supported_intents:
+    - TEXT_GENERATION_GENERAL
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [prompt]
+  properties:
+    prompt:
+      type: string
+      description: "The full order of the user, word for word, with all limits, facts and names in it."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    text: { type: [string, "null"] }
+    title: { type: [string, "null"] }
+    brief: { type: [string, "null"] }
+    checks: { type: array }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  TEXT_GENERATION_GENERAL:
+    endpoint: /write
+    input:
+      prompt: { from: prompt }
+    output:
+      status: { path: status }
+      text: { path: text }
+      title: { path: title }
+      brief: { path: brief }
+      checks: { path: checks }
+      source: { path: source }
+      as_of: { path: as_of }
+      answer: { path: answer }

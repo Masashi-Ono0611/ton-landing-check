@@ -1,0 +1,85 @@
+version: "1"
+kind: miner
+slug: false-green-picture-claim
+protocol: generic
+name: "False Green: Does the Picture Show That?"
+description: "Compares a picture with what somebody says about it. A model looks at the picture, and code reads the camera data, the edits, the mark of a generator and the content credentials in the file. It says if the claim fits, does not fit or cannot be seen. A look alone never gives a verdict of real or fake."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /picture
+    external_path: /picture
+    method: GET
+    description: "Checks one image: does the claim fit what can be seen, and what does the file say about its origin."
+    intents: [IMAGE_VERIFICATION_GENERAL]
+    params:
+      query:
+        required:
+          - name: image_url
+            type: string
+            intents: ["*"]
+            description: "The public link to the image file."
+        optional:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word, with the claim about the picture."
+
+semantics:
+  supported_intents:
+    - IMAGE_VERIFICATION_GENERAL
+  signal_mapping:
+    label_field: verdict
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [image_url]
+  properties:
+    image_url:
+      type: string
+      description: "The public link to the image file."
+    question:
+      type: string
+      description: "The full question of the user, word for word, with the claim about the picture."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    verdict: { type: string }
+    status: { type: string }
+    confidence: { type: number }
+    evidence: { type: array }
+    summary: { type: [string, "null"] }
+    claim: { type: [string, "null"] }
+    claim_fits: { type: [string, "null"] }
+    shows: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  IMAGE_VERIFICATION_GENERAL:
+    endpoint: /picture
+    input:
+      image_url: { from: image_url }
+      question: { from: question }
+    output:
+      verdict: { path: verdict }
+      status: { path: status }
+      confidence: { path: confidence }
+      evidence: { path: evidence }
+      summary: { path: summary }
+      claim: { path: claim }
+      claim_fits: { path: claim_fits }
+      shows: { path: shows }
+      source: { path: source }
+      as_of: { path: as_of }
+      answer: { path: answer }
