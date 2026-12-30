@@ -10,12 +10,14 @@ const now = Date.UTC(2026, 11, 29, 16, 0), web = (f: (u: string) => unknown) => 
 describe('/vessel', () => {
   it('reads numbers and names in a question', () => {
     expect(wanted('What is the current AIS position, speed and draft of MMSI 636019825?')).toEqual({ mmsi: '636019825', imo: null, name: null });
+    expect(wanted('Reading the Suape AIS archive, At 2025-05-09 00:44:48 UTC, what is the speed of MMSI 710006947?')).toEqual({ mmsi: '710006947', imo: null, name: null });
     expect(wanted('Where is the vessel MSC Anna heading?')).toMatchObject({ name: 'MSC Anna' }); expect(wanted('MSC Anna (IMO 9777204)')).toMatchObject({ imo: '9777204', name: 'MSC Anna' });
     expect(imoOk('9811000')).toBe(true); expect(imoOk('1234568')).toBe(false); expect(due(2 << 16 | 31 << 11 | 12 << 6, now)).toBeNull(); expect(due(842496, now)).toBe(Date.UTC(2026, 11, 27, 12, 0));
   });
   const ships = [...Array(25).keys()].map((i) => ({ mmsi: 230000000 + i, imo: 0, name: `NORA ${i}`, draught: 0, eta: 0, shipType: 70, destination: '' })), at = (min: number) => ({ features: [{ geometry: { coordinates: [23.5, 59.6] }, properties: { sog: 12, cog: 90, heading: 511, navStat: 1, timestampExternal: now - min * 60_000 } }] });
   it('says how old the report is, and when the status does not fit the speed', async () => {
     web((u) => (u.endsWith('/vessels') ? ships : at(2))); expect(await vessel({ vessel: "Nora 3" }, new Map(), now)).toMatchObject({ status: 'live', speed_knots: 12, latitude: 59.6, heading_deg: null, warnings: [expect.stringContaining('moves at 12 knots')] });
+    const old = await vessel({ vessel: 'MMSI 230000003', question: 'Where was it on 2025-05-09?' }, new Map(), now); expect(old).toMatchObject({ status: 'no_archive', vessel: 'NORA 3', speed_knots: null }); expect(old.answer).toContain('at 2025-05-09');
     web((u) => (u.endsWith('/vessels') ? ships : at(600))); const a = await vessel({ vessel: 'MMSI 230000003' }, new Map(), now); expect(a.status).toBe('old_report'); expect(a.answer).toContain('too old to say where she is now');
   });
   it('gives no position for a ship that the feed does not hear', async () => {

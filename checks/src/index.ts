@@ -1,3 +1,4 @@
+import { add, metered, type Sums } from './budget.ts';
 import { front } from './front.ts';
 import { attribution } from './attribution.ts';
 import { air } from './air.ts';
@@ -87,7 +88,7 @@ type Env = {
   GITHUB_READ_KEY?: string;
   /** The version of this code that runs now. */
   VERSION?: { id: string };
-  /** The language models of Cloudflare, on the free daily allowance. */
+  /** The language models of Cloudflare, with a limit for each day (budget.ts). */
   AI?: { run(model: string, input: unknown): Promise<unknown> };
 };
 
@@ -122,9 +123,12 @@ export class Checker {
   private open: Open = new Map();
   private env: Env;
   private store: Store | undefined;
-  constructor(state: { storage?: Store } | undefined, env: Env) { this.env = env; this.store = state?.storage; }
+  constructor(state: { storage?: Store } | undefined, env: Env) {
+    this.store = state?.storage;
+    this.env = { ...env, AI: metered(env.AI, async (n) => ((await (await env.CHECKER.get(env.CHECKER.idFromName('budget')).fetch(new Request(`https://checks.local/budget?add=${n}`))).json()) as { sum: number }).sum) };
+  }
 
-  /** The model for the facts of a question, with a memory: the network sends each question two to six times, and the free allowance is small. */
+  /** The model for the facts of a question, with a memory: the network sends each question two to six times, and each call to the model counts for the limit of the day. */
   private ask: Ask = async (rules, text, need, effort) => await memo(this.store, await keyOf('ask', new URLSearchParams({ rules, text, need, effort: effort ?? '' })), 24, async () => (await asker(this.env.AI)(rules, text, need, effort)) as Answer) as Record<string, unknown>;
 
   /** Empties the kept answers. */
@@ -132,6 +136,8 @@ export class Checker {
 
   async fetch(req: Request): Promise<Response> {
     const { pathname, searchParams: q } = new URL(req.url), hours = hoursFor(pathname, q);
+    // Only another checker can ask this: the entry above lets no such path in.
+    if (pathname === '/budget') return Response.json({ sum: await add(this.store as Sums, Number(q.get('add')) || 0) });
     try {
       return json(hours ? await memo(this.store, await keyOf(pathname, q, this.env.VERSION?.id), hours, () => this.check(pathname, q)) : await this.check(pathname, q), 200, pathname);
     } catch (e) {
@@ -182,7 +188,7 @@ export class Checker {
     else if (pathname === '/price') a = await price({ symbol: get('symbol') }, readFeed(this.open));
     else if (pathname === '/geo') a = await geo({ ip: get('ip') }, (name) => this.text(`geo/${name}`));
     else if (pathname === '/landing') a = await landing({ url: get('url') || get('question') }, this.open);
-    else if (pathname === '/vessel') { a = await vessel({ vessel: get('vessel') || get('question') }, this.open); if (a.status !== 'live') a = stated(full('vessel'), a) ?? await given(a, full('vessel'), WANTS.vessel, this.ask); }
+    else if (pathname === '/vessel') { a = await vessel({ vessel: get('vessel') || get('question'), question: get('question') }, this.open); if (a.status !== 'live') a = stated(full('vessel'), a) ?? await given(a, full('vessel'), WANTS.vessel, this.ask); }
     else if (pathname === '/sensor') { a = await sensor({ sensor: get('sensor'), metric: get('metric') }); if (/^(?:not_reachable|numbers_fit|problem_found)$/.test(String(a.status))) a = await given(a, `${get('sensor')}. ${get('metric')}`, WANTS.sensor, this.ask); }
     else if (pathname === '/game') { const files = (n: string) => this.text(n).catch(() => null); a = await game({ game: full('game') || get('question') }, Date.now(), files); if (a.status === 'not_known' && get('question') && get('game')) a = await game({ game: get('game') }, Date.now(), files); a = yesOrNo(a, get('question') || get('game')); }
     else if (pathname === '/facility') a = await facility({ facility: get('facility'), question: get('question') }, async () => JSON.parse(await this.text('dc/lulea.json')) as Lulea, Date.now());

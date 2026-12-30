@@ -2,7 +2,7 @@
 export type Mode = 'ocean' | 'parcel' | 'air' | 'road' | 'rail' | 'unknown';
 export type Base = { late: number; what: string; say: string; url: string | null; advice: string; measured: boolean };
 export const MODES: [Mode, RegExp][] = [
-  ['ocean', /\b(?:containers?|[A-Z]{3}[UJZ]\d{7}|reefers?|overseas|short[ -]sea|ferr(?:y|ies)|bulk (?:carrier|grain|vessel)|ocean|sea ?freight|vessels?|(?:by|the|a|this|cargo|container|feeder) ship|sail(?:s|ed|ing)?|FCL|LCL|TEUs?|port of|bill of lading|maersk|MSC|CMA CGM|hapag|cosco|evergreen|ONE line|wan hai|ZIM|HMM|yang ming)\b/i],
+  ['ocean', /\b(?:containers?|[A-Z]{3}[UJZ]\d{7}|reefers?|overseas|short[ -]sea|ferr(?:y|ies)|ro-?ro|bulk (?:carrier|grain|vessel)|ocean|sea ?freight|vessels?|(?:by|the|a|this|cargo|container|feeder) ship|sail(?:s|ed|ing)?|FCL|LCL|TEUs?|port of|bill of lading|maersk|MSC|CMA CGM|hapag|cosco|evergreen|ONE line|wan hai|ZIM|HMM|yang ming)\b/i],
   ['air', /\b(?:air ?(?:freight|cargo|waybill)|AWB|by air|flights?|flown)\b/i],
   ['rail', /\b(?:rail|train|intermodal)\b/i],
   ['parcel', /\b(?:parcels?|packages?|UPS|FedEx|USPS|DHL|postal|courier|mail(?:er|ed)?|1Z[0-9A-Z]{16})\b/i],
@@ -27,4 +27,19 @@ export const HOLIDAYS: { name: string; from: string; to: string; step: number; w
   { name: 'New Year holidays', from: '2026-12-28', to: '2027-01-04', step: 0.2, why: 'many offices, warehouses and customs brokers are closed or work short hours' },
   { name: 'rush before Lunar New Year', from: '2027-01-08', to: '2027-02-04', step: 0.4, why: 'China closes from 5 to 13 February 2027, and many factories stop earlier', lands: ['CN', 'HK'], url: 'https://www.news.cn/politics/20261105/f90cd6ad4df94ab4833b141e52ccfc13/c.html' },
   { name: 'Lunar New Year', from: '2027-02-05', to: '2027-02-28', step: 0.8, why: 'China closes from 5 to 13 February 2027, and factories need time to restart', lands: ['CN', 'HK'], url: 'https://www.news.cn/politics/20261105/f90cd6ad4df94ab4833b141e52ccfc13/c.html' },
+];
+/** Ferries and short sea lanes: no port change and few calls, so the figure of the big container lines does not fit. */
+export const SHORT_SEA: Base = { late: 0.2, what: 'ferries and short sea ships', say: 'we found no public on-time figure for ferries and short sea ships, so the start of 20% is our own assumption: they run often, on fixed times, with no change of ship.', url: null, advice: 'Ask the ferry line for the next sailing, because a missed one costs hours and not a week.', measured: false };
+/** What usually makes this kind of transport late. */
+export const CAUSES: Record<Mode, string[]> = {
+  ocean: ['queues at the port', 'a missed change of ship', 'customs holds', 'bad weather at sea'], parcel: ['a missed sort or scan', 'bad weather at a hub', 'a wrong address'], air: ['too little cargo space', 'missed connections', 'customs papers'],
+  road: ['traffic and road works', 'waiting time at the dock', 'bad weather'], rail: ['track works', 'waiting time at the terminal', 'lack of trucks for the last part'], unknown: ['the carrier and the lane', 'customs, if it crosses a border', 'the weather'],
+};
+/** What the kind of goods adds. */
+export const GOODS: [RegExp, string][] = [
+  [/\bfurniture|\bsofas?\b|\bwood(?:en)?\b/i, 'furniture is bulky, often shares a container with other loads, and its wood packaging must meet the ISPM 15 rule at customs'],
+  [/\b(?:reefers?|perishables?|fresh|frozen|chilled|fruit|seafood|flowers|cold chain)\b/i, 'cooled goods need a plug at each port and often a health check, and a short delay can spoil them'],
+  [/\b(?:vaccines?|pharma\w*|medicines?|insulin)\b/i, 'medicines need a steady temperature and import papers'],
+  [/\b(?:lithium|batter(?:y|ies)|hazmat|dangerous goods|chemicals?)\b/i, 'dangerous goods need extra papers, and a carrier can refuse or delay them'],
+  [/\b(?:oversized?|heavy lift|machinery|project cargo|turbines?)\b/i, 'large machines need special lifts and permits'],
 ];
