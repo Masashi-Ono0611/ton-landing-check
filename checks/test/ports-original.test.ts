@@ -4,6 +4,7 @@ import { ports, readScan } from '../src/ports.ts';
 
 const no = async () => null;
 describe('open ports', () => {
+  it('says that a scan is missing', async () => { expect(await ports({ question: 'How many TCP ports are open on db-primary.internal.example in this scan from 2026-11-04?' })).toMatchObject({ status: 'no_scan', open_ports: null }); expect(await ports({ question: 'How many ports are open on a.example in this scan: 22/tcp open ssh' })).toMatchObject({ open_ports: [22] }); });
   it('reads the table of a scan, also on one line', () => {
     expect(readScan('22/tcp open ssh OpenSSH 7.4\n3306/tcp open mysql MySQL 5.7\n8080/tcp filtered http-proxy').map((p) => [p.port, p.state, p.service, p.banner])).toEqual([[22, 'open', 'ssh', 'OpenSSH 7.4'], [3306, 'open', 'mysql', 'MySQL 5.7'], [8080, 'filtered', 'http-proxy', null]]);
     expect(readScan('22/tcp open ssh, 443/tcp closed https').map((p) => [p.port, p.state])).toEqual([[22, 'open'], [443, 'closed']]);
@@ -53,4 +54,10 @@ describe('the original of a text', () => {
   });
   it('says that it does not know when no page has the text', async () => { vi.stubGlobal('fetch', async () => new Response('{"query":{"search":[]}}')); const a = await original({ content: 'The supplier delivers the goods within thirty days of the order.' }); expect(a.status).toBe('not_verified'); });
   it('tells when a library was not read', async () => { vi.stubGlobal('fetch', async () => { throw new Error('down'); }); const a = await original({ content: 'The supplier delivers the goods within thirty days of the order.' }); expect(a.answer).toMatch(/Not read: .*Wikisource/); });
+});
+
+describe('a question about a policy', () => {
+  const none = async () => { throw new Error('no connection'); };
+  it('gets a short answer', async () => { const a = await ports({ question: 'Policy for files40.example.org allows only 23, 25, 53, 110. Scan shows open 23, 110. Compliant?' }, none as never); expect(a.answer).toMatch(/^Compliant: /); expect(a.answer).toContain('Telnet on port 23 is a high risk that the policy itself allows'); expect(a.answer).not.toContain('Remediation'); });
+  it('gets the repair when it asks for it', async () => { const a = await ports({ question: 'Policy allows only port 22.\n22/tcp open ssh\nWhat remediation is recommended?' }, none as never); expect(a.answer).toContain('Remediation'); });
 });

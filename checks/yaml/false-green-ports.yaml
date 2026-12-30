@@ -48,10 +48,11 @@ output_schema:
     status: { type: string }
     host: { type: [string, "null"] }
     checked_live: { type: boolean }
-    open_ports: { type: array }
+    open_ports: { type: [array, "null"] }
     ports: { type: array }
     source: { type: string }
     as_of: { type: string }
+    limits: { type: string }
     answer: { type: string }
 
 intent_mapping:
@@ -67,4 +68,5 @@ intent_mapping:
       ports: { path: ports }
       source: { path: source }
       as_of: { path: as_of }
+      limits: { path: limits }
       answer: { path: answer }

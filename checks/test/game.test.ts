@@ -38,7 +38,16 @@ describe('/game', () => {
   it('compares both pages, and gives no score when they differ', async () => {
     const L = '2026–27 Los Angeles Lakers season', B = '2026–27 Boston Celtics season';
     pages({ [L]: LAL, [B]: bos(110) }); expect(await game({ game: 'Lakers vs Celtics December 3 2026' }, now)).toMatchObject({ status: 'final', winner: 'Boston Celtics', home_score: 110, away_score: 101, answer: expect.stringContaining('pages of both teams') });
-    pages({ [L]: LAL, [B]: bos(112) }); expect(await game({ game: 'Lakers vs Celtics December 3 2026' }, now)).toMatchObject({ status: 'pages_differ', winner: null, home_score: null });
+    pages({ [L]: LAL, [B]: bos(112) }); expect(await game({ game: 'Lakers vs Celtics December 3 2026' }, now)).toMatchObject({ status: 'scores_differ', winner: 'Boston Celtics', home_score: null, away_score: null });
+    pages({ [L]: LAL, [B]: bos(99) }); expect(await game({ game: 'Lakers vs Celtics December 3 2026' }, now)).toMatchObject({ status: 'pages_differ', winner: null, home_score: null });
+  });
+  it('names a football game that is one or two days off, and says so', async () => {
+    const page = '\n{{football box\n|date=7 February 2016\n|team1=[[Hamburger SV]]\n|team2=[[1. FC Köln]]\n|score=1–1\n}}', both = { '2015–16 Hamburger SV season': page, '2015–16 1. FC Köln season': page };
+    pages(both); expect(await game({ game: 'Hamburger SV v 1. FC Köln on February 5, 2016' }, now)).toMatchObject({ status: 'other_day', winner: null, home_score: 1, away_score: 1, date: '2016-02-07', answer: expect.stringContaining('two days after the date in the question') });
+    const by = (h: string, a: string, x: string) => `\n{{football box\n|date=7 February 2016\n|team1=[[${h}]]\n|team2=[[${a}]]\n|score=${x}\n}}`, H = 'Hamburger SV', K = '1. FC Köln', ask = (a: string, b: string, day: string) => { pages({ '2015–16 Hamburger SV season': a, '2015–16 1. FC Köln season': b }); return game({ game: `Hamburger SV v 1. FC Köln on February ${day}, 2016` }, now); };
+    expect(await ask(by(H, K, '2–1'), by(K, H, '2–1'), '5')).toMatchObject({ status: 'no_game_then', winner: null });
+    expect((await ask(by(H, K, '2–1'), by(K, H, '1–2'), '7')).answer).toContain('Both give 2-1, but they do not agree on the home team');
+    pages(both); const far = await game({ game: 'Hamburger SV v 1. FC Köln on February 1, 2016' }, now); expect(far).toMatchObject({ status: 'no_game_then', winner: null, home_score: null }); expect(far.answer).toContain('drew 1-1 on 2016-02-07');
   });
   it('gives no score for a game that is not there', async () => {
     pages({ '2026–27 Los Angeles Lakers season': LAL }); expect(await game({ game: 'Lakers vs Celtics December 9 2026' }, now)).toMatchObject({ status: 'no_game_then', winner: null }); expect(await game({ game: 'Lakers vs Zorbia' }, now)).toMatchObject({ status: 'not_found' }); expect(await game({ game: 'the chess game' }, now)).toMatchObject({ status: 'not_known', winner: null });

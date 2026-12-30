@@ -64,7 +64,7 @@ describe('price', () => {
 });
 
 describe('fx', () => {
-  const E: Ecb = { day: '2026-12-28', rates: { EUR: 1, USD: 1.25, GBP: 0.8, JPY: 200, SEK: 10, CAD: 1.6 } };
+  const E: Ecb = { day: '2026-12-28', rates: { EUR: 1, USD: 1.25, GBP: 0.8, JPY: 200, NOK: 10, CAD: 1.6 } };
   const of: Record<string, number> = { EUR: 1.25, GBP: 1.5625, JPY: 0.00625, CAD: 0.78125 };
   const feed = (at = old(3600), more: Record<string, number> = {}) => async (f: Feed) => ({ value: { ...of, ...more }[Object.keys(FIAT).find((k) => FIAT[k] === f)!]!, at });
   const ask = (from_currency: string, to_currency: string, amount = '', src: Partial<Parameters<typeof fx>[1] & object> = {}, at = now) => fx({ from_currency, to_currency, amount }, { feed: feed(), ecb: async () => E, ...src }, at);
@@ -76,7 +76,7 @@ describe('fx', () => {
     expect((await ask('USD', 'EUR', '0')).converted_amount).toBe(0);
   });
   it('uses the daily rate when a side has no feed or the feed is late', async () => {
-    expect(await ask('USD', 'SEK', '100')).toMatchObject({ status: 'daily_rate', converted_amount: 800, rate_at: '2026-12-28' });
+    expect(await ask('USD', 'NOK', '100')).toMatchObject({ status: 'daily_rate', converted_amount: 800, rate_at: '2026-12-28' });
     const late = await ask('USD', 'EUR', '100', { feed: feed(old(90000)) });
     expect(late.status).toBe('daily_rate');
     expect(late.answer).toContain('live feed was late');
@@ -85,7 +85,7 @@ describe('fx', () => {
   it('says when the sources differ, are old or are gone', async () => {
     expect(await ask('USD', 'EUR', '100', { feed: feed(old(60), { EUR: 1.3 }) })).toMatchObject({ status: 'sources_differ', converted_amount: null, rate: null, ecb_amount: 80, feed_amount: 76.9230769230769 });
     const gone = async () => { throw new Error(); };
-    expect(await ask('USD', 'SEK', '1', { ecb: async () => ({ ...E, day: '2026-12-10' }) })).toMatchObject({ status: 'stale', converted_amount: null });
+    expect(await ask('USD', 'NOK', '1', { ecb: async () => ({ ...E, day: '2026-12-10' }) })).toMatchObject({ status: 'stale', converted_amount: null });
     await expect(ask('USD', 'EUR', '1', { feed: gone, ecb: gone })).rejects.toThrow('no source');
     expect((await ask('USD', 'EUR', '1', { feed: feed(Date.parse('2026-12-27T09:00:00Z') / 1000) }, Date.parse('2026-12-27T10:00:00Z'))).status).toBe('ok');
     expect((await ask('USD', 'EUR', '1', { feed: feed(Date.parse('2026-12-27T09:00:00Z') / 1000), ecb: async () => ({ ...E, day: '2026-12-25' }) }, Date.parse('2026-12-27T10:00:00Z'))).answer).toMatch(/at 2026-12-27 09:00 UTC\..*closed for the weekend\./);
@@ -130,7 +130,7 @@ describe('fx', () => {
   });
   it('names the step of each feed', async () => {
     const a = await fx({ from_currency: 'MXN', to_currency: 'EUR', amount: '1' }, { feed: async () => ({ value: 1, at: old(60) }), ecb: async () => { throw new Error(); } }, now);
-    expect(a.answer).toContain('(MXN 0.1%, EUR 0.15%)');
+    expect(a.answer).toContain('(MXN 0.1%, EUR 0.1%)');
   });
   it('refuses more digits than it can give back', async () => {
     for (const a of ['999999999999999.99', '0.1234567890123456']) await expect(ask('USD', 'USD', a), a).rejects.toThrow('15 digits');

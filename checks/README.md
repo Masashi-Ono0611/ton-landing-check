@@ -35,6 +35,8 @@ It comes from our [TON miners](../miners/README.md). There, a red light ("aborte
 | `/cert` | `SSL_VERIFICATION_CERT` | "It has a padlock" | Is the chain trusted, does the name fit, and when does it end? |
 | `/scan` | `URL_SCAN_VERDICT` | "No threat found" | Which lists were read, how old is the domain, and where does the link lead? |
 | `/ip` | `THREAT_IP_REPUTATION_GENERAL` | "It is on a blocklist" | Which list, and does it name an attacker or only a Tor exit? |
+| `/indicator` | `THREAT_INTELLIGENCE_INDICATOR` | "It was reported" | Reported by whom, and as what: an attacker, a fake page, malware, or only a shared exit? |
+| `/quote` | `FX_NOW_EUR` | "This is our rate" | How far is it from the middle rate, and what does that cost on 1,000 dollars? |
 | `/contract` | `SMART_CONTRACT_AUDIT_GENERAL` | "The source is verified" | Who can replace the code, and with how many keys? |
 | `/tx-risk` | `TRANSACTION_RISK_GENERAL` | "Low risk" | Does this transaction exist, and what does it allow? |
 | `/order` | `PURCHASE_ORDER_VERIFY_GENERAL` | "The order is approved" | Do its own lines add up, and did the goods arrive? |

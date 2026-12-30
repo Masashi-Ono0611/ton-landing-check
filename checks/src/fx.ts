@@ -3,12 +3,13 @@ import { ago, cached, COMMON, esc, late, minute, only, readFeed, type Feed, type
 
 /** Chainlink feeds that give one unit in US dollars, all with 8 decimals, from the Chainlink directory. */
 export const FIAT: Record<string, Feed> = {
-  EUR: { chain: 'Ethereum', address: '0xb49f677943BC038e9857d61E7d053CaA2C1734C1', beat: 86400, move: 0.15 },
+  EUR: { chain: 'Arbitrum', address: '0xA14d53bC1F1c0F31B4aA3BD109344E5009051a84', beat: 3600, move: 0.1 },
   GBP: { chain: 'Ethereum', address: '0x5c0Ab2d9b5a7ed9f470386e82BB36A3613cDd4b5', beat: 86400, move: 0.15 },
   JPY: { chain: 'Ethereum', address: '0xBcE206caE7f0ec07b545EddE332A47C2F75bbeb3', beat: 86400, move: 0.15 },
   CHF: { chain: 'Ethereum', address: '0x449d117117838fFA61263B61dA6301AA2a88B13A', beat: 86400, move: 0.15 },
   CAD: { chain: 'Ethereum', address: '0xa34317DB73e77d453b1B8d04550c44D10e981C8e', beat: 86400, move: 0.15 },
   AUD: { chain: 'Ethereum', address: '0x77F9710E7d0A19669A13c055F62cd80d313dF022', beat: 86400, move: 0.15 },
+  SEK: { chain: 'Arbitrum', address: '0xdE89a55d04DEd40A410877ab87d4F567ee66a1f0', beat: 86400, move: 0.3 },
   NZD: { chain: 'Ethereum', address: '0x3977CFc9e4f29C184D4675f4EB8e0013236e5f3e', beat: 86400, move: 0.3 },
   SGD: { chain: 'Ethereum', address: '0xe25277fF4bbF9081C75Ab0EB13B4A13a721f3E13', beat: 86400, move: 0.15 },
   KRW: { chain: 'Ethereum', address: '0x01435677FB11763550905594A16B645847C1d0F3', beat: 86400, move: 0.15 },
@@ -28,7 +29,7 @@ const NAMES: Record<string, string[]> = {
 };
 const CODES = Object.keys(NAMES);
 /** Only a name has a plural: USDS is a coin of its own. */
-const SIGNS = CODES.flatMap((code) => [code, ...NAMES[code]!].map((n) => ({ code, n }))).sort((a, b) => b.n.length - a.n.length).map(({ code, n }) => ({ code, r: new RegExp(`${esc(n)}${n === code ? '(?![a-z])' : /\w$/.test(n) ? 's?(?![a-z])' : ''}`, 'iy') }));
+export const SIGNS = CODES.flatMap((code) => [code, ...NAMES[code]!].map((n) => ({ code, n }))).sort((a, b) => b.n.length - a.n.length).map(({ code, n }) => ({ code, r: new RegExp(`${esc(n)}${n === code ? '(?![a-z])' : /\w$/.test(n) ? 's?(?![a-z])' : ''}`, 'iy') }));
 const KNOWN = new Set([...CODES.map((c) => c.toLowerCase()), ...Object.values(NAMES).flat()]);
 const ASK = `${COMMON} convert converted conversion exchange rate currency code worth value price cost amount equals have`;
 /** Zeros to add. A shift of the point is exact, a multiplication is not. */

@@ -3,7 +3,7 @@ kind: miner
 slug: false-green-game-result
 protocol: generic
 name: "False Green: Game Result"
-description: "The final score of a game of the NBA, NFL, NHL, MLB, a football club in Europe or a men's national football team since 1872, and of big finals. It compares the season pages of both teams, or names the one collection that holds the game. If the game is not there, it says so and gives no score. It also gives the points and the ground when they are asked."
+description: "The final score of a game of the NBA, NFL, NHL, MLB, one of 196 football clubs in Europe or a men's national football team since 1872, and of big finals. It compares the season pages of both teams, or names the one collection that holds the game. If the game is not there, it says so and gives no score. It also gives the points and the ground when they are asked."
 # The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
 base_url: https://false-green.ton-direct-miners.workers.dev
 

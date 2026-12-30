@@ -1,0 +1,83 @@
+version: "1"
+kind: miner
+slug: false-green-indicator
+protocol: generic
+name: "False Green: Threat Indicator"
+description: "Says if an IP address, a domain, a link or a file hash is reported as malicious, by which public list, and as what. A shared Tor exit is told apart from an attacker, and an unknown file from a clean one."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /indicator
+    external_path: /indicator
+    method: GET
+    description: "Looks for one indicator of any kind on public threat lists, and names each list that was read and each one that has it."
+    intents: [THREAT_INTELLIGENCE_INDICATOR]
+    params:
+      query:
+        required:
+          - name: indicator
+            type: string
+            intents: ["*"]
+            description: "The IP address, domain, link or file hash that the question names."
+        optional:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word. Put it here even when the other fields are filled."
+
+semantics:
+  supported_intents:
+    - THREAT_INTELLIGENCE_INDICATOR
+  signal_mapping:
+    label_field: verdict
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [indicator]
+  properties:
+    indicator:
+      type: string
+      description: "The IP address, domain, link or file hash that the question names."
+    question:
+      type: string
+      description: "The full question of the user, word for word. Put it here even when the other fields are filled."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    indicator: { type: string }
+    kind: { type: string }
+    malicious: { type: [boolean, "null"] }
+    verdict: { type: string }
+    risk_score: { type: [number, "null"] }
+    listed_on: { type: array }
+    tor_exit: { type: boolean }
+    source: { type: string }
+    as_of: { type: string }
+    limits: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  THREAT_INTELLIGENCE_INDICATOR:
+    endpoint: /indicator
+    input:
+      indicator: { from: indicator }
+      question: { from: question }
+    output:
+      malicious: { path: malicious }
+      indicator: { path: indicator }
+      verdict: { path: verdict }
+      risk_score: { path: risk_score }
+      status: { path: status }
+      source: { path: source }
+      limits: { path: limits }
+      answer: { path: answer }
