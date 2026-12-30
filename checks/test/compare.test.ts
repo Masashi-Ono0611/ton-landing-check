@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { counted, decimals, termVector, vectors } from '../src/compare.ts';
+import { similar } from '../src/words.ts';
+
+describe('a number that the question tells how to get', () => {
+  it('counts words', () => {
+    // Shared by hand: obey, the, orders, of, superiors. All words stand once in their text.
+    const a = counted('Score this pair by cosine similarity of the word-count vectors (lowercase, no punctuation). Round to two decimals.', 'Soldiers must obey the orders of their superiors.', 'As a good soldier, I always obey the orders of my superiors.')!;
+    expect(a.score).toBeCloseTo(5 / Math.sqrt(8 * 12), 9); expect(a.answer).toMatch(/^0\.51 is the cosine similarity of the word counts\. 5 \/ √\(8 × 12\)/);
+  });
+  it('counts groups of words', () => {
+    const a = counted('Determine the four-decimal cosine similarity using pooled word n-gram counts for n in {1, 2, 3} over consecutive lowercase [a-z0-9]+ tokens: "red green blue" and "red green grey"', '', '')!;
+    // each text: 3 + 2 + 1 groups; shared: red, green, red green
+    expect(a.score).toBeCloseTo(3 / 6, 9); expect(a.answer).toMatch(/^0\.5000 is/);
+  });
+  it('says which of two is closer, and that a text is missing', () => {
+    expect(counted('Which sentence is closer to A by cosine similarity of word counts, B or C? Give both scores to two decimals. A: a b c d. B: a b x y. C: a z q r.', '', '')!.answer).toMatch(/^B is closer to A: A and B 0\.50, A and C 0\.25\./);
+    expect(counted('Which sentence is closer to A by cosine similarity of word counts, B or C?', 'a b', 'a c')!.answer).toContain('did not reach us');
+  });
+  it('stays away from other questions', () => { expect(counted('Do these mean the same?', 'a', 'b')).toBeNull(); expect(counted('Character n-gram cosine of "ab" and "cd"', '', '')).toBeNull(); expect(vectors('Compare [1, 2] with nothing')).toBeNull(); });
+  it('compares vectors', () => {
+    expect(vectors('Compute the exact cosine similarity between vectors u = [3, 4] and v = [6, 8]')!.answer).toMatch(/^The cosine similarity is 1, exactly\. Dot product: 50\..*the second is 2 times the first/);
+    expect(vectors('cosine of (1, 0) and (0, 1)')!.answer).toContain('right angle'); expect(vectors('cosine of [1, 0] and [0, 0]')!.answer).toContain('not defined'); expect(vectors('cosine of [1, 0] and [-1, 0]')!.score).toBe(-1);
+  });
+  it('does not mix up the kinds of a number', () => {
+    expect(vectors('Jaccard similarity of [1,2] and [2,3]')).toBeNull(); expect(vectors('cosine of [1,0] and [1,0.000001]')!.answer).not.toContain('exactly');
+    expect(counted('Jaccard A: red B: red. Round to two decimals', '', '')!.answer).toMatch(/^1\.00 is/); expect(counted('Bigram Jaccard of "red" and "blue"', '', '')!.answer).toContain('not defined');
+    expect(counted('Cosine of word counts, tokens "[a-z0-9]+", for "a b" and "a c"', '', '')!.answer).toMatch(/^0\.500 is/);
+  });
+  it('gives the distance, and 0 for a text without a pair of words', () => { expect(vectors('cosine distance of [1,2] and [1,2]')!.answer).toContain('distance is 1 minus this: 0.000'); expect(counted('Bigram Jaccard of "red" and "red blue"', '', '')!.answer).toMatch(/^0\.000 is/); });
+  it('counts over a given vocabulary', () => {
+    const q = 'Generate an embedding for the text "glaze fire glaze fire fire fire pot". Use a term-count vector over the vocabulary [glaze, pot, fire, kiln], in that order, normalised to unit length, and return the floats to 4 decimals.';
+    expect(termVector(q)!.answer).toMatch(/^\[0\.4364, 0\.2182, 0\.8729, 0\.0000\]\. Counts in the order \[glaze, pot, fire, kiln\]: \[2, 1, 4, 0\]\. Length: √21/);
+    expect(termVector(q.replace('normalised to unit length', 'without normalisation'))!.vector).toEqual([2, 1, 4, 0]); expect(termVector('Embed "a b"')).toBeNull();
+    const v = 'term-count vector over the vocabulary';
+    expect(termVector(`Cosine similarity of "cat dog" and "cat" with a ${v} [cat, dog]`)).toBeNull(); expect(termVector(`"cat cat dog", ${v} [cat, dog], L1 normalized`)).toBeNull();
+    expect(termVector(`"binary binary cat", ${v} [binary, cat]`)).toMatchObject({ vector: [2, 1], normalized: false }); expect(termVector(`"don’t stop", ${v} [don’t, stop]`)!.vector).toEqual([1, 1]);
+    expect(termVector(`"zebra", ${v} [cat, dog], L2`)).toMatchObject({ vector: [0, 0], normalized: false }); expect(termVector(`"cat", ${v} [cat, dog], L2`)!.normalized).toBe(true);
+  });
+  it('reads the wished decimals', () => { expect([decimals('to two decimals'), decimals('four-decimal score'), decimals('3 decimal places'), decimals('')]).toEqual([2, 4, 3, 3]); });
+});
+it('answers the question before the number', async () => {
+  const q = { text: '', first: 'She purchased a new automobile.', second: 'She bought a new car.', question: 'Is semantic similarity high or low?' }, says = (r: object) => async () => ({ differences: [], relation: 'same', scale: 5, ...r });
+  expect((await similar(q, says({ reply: 'High: both say that she bought a new car.', about: 'texts' }), async () => [[1, 0], [1, 0]])).answer).toMatch(/^High: both say.*Similarity of the meaning: 1 of 1/);
+  expect(await similar(q, says({ reply: 'Rounding can push the dot product above 1.', about: 'method' }), async () => [[1, 0], [1, 0]])).toMatchObject({ status: 'explained', similarity: null });
+});
+it('keeps two different figures apart, whatever the model says', async () => {
+  const says = async () => ({ differences: [], relation: 'same', scale: 5, reply: 'Yes, the same.', about: 'texts' }), near = async () => [[1, 0], [1, 0]];
+  expect(await similar({ text: '', first: '10 cats', second: '20 cats', question: 'Do these mean the same?' }, says, near)).toMatchObject({ status: 'close_words_other_meaning' });
+  expect(await similar({ text: '', first: 'about one hour and ten minutes', second: 'about 70 minutes', question: 'Do these mean the same?' }, says, near)).toMatchObject({ status: 'compared' });
+});
+it('gives the choice among three texts without a grade of two of them', async () => {
+  const q = 'Which is closer to the reference, 1 or 2? Reference: "A dog runs." 1: "A hound runs." 2: "A cat sleeps."', says = async () => ({ a: 'A dog runs.', b: 'A hound runs.', differences: [], relation: 'same', scale: 5, reply: '1 is closer.', about: 'choice' });
+  expect(await similar({ text: q, first: '', second: '', question: q }, says, async () => { throw new Error('no vectors are needed'); })).toMatchObject({ status: 'chosen', similarity: null, answer: expect.stringMatching(/^1 is closer\./) });
+});

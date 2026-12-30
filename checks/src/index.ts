@@ -1,4 +1,6 @@
 import { add, metered, type Sums } from './budget.ts';
+import { termVector, vectors } from './compare.ts';
+import { asksAboutVectors, asksForList, empty, general, plain } from './plain.ts';
 import { front } from './front.ts';
 import { attribution } from './attribution.ts';
 import { air } from './air.ts';
@@ -63,7 +65,7 @@ import { sanctions, type Lists } from './sanctions.ts';
 import { forecast, recorded, storm, temperature } from './weather.ts';
 import { asker, embedder, extract, grammar, review, type Ask } from './reader.ts';
 import { profile } from './business.ts';
-import { media } from './media.ts';
+import { linkIn, media } from './media.ts';
 import { hoursFor, keyOf, memo, type Store } from './memo.ts';
 import { caption, embed, speech } from './senses.ts';
 import { satellite } from './satellite.ts';
@@ -162,13 +164,33 @@ export class Checker {
 
   /** The full question can hold facts that no field holds. Then the answer starts with what follows from them, and our own finding comes after it. */
   private async check(pathname: string, q: URLSearchParams): Promise<Answer> {
+    const question = (q.get('question') ?? '').trim(); let a: Answer, failed: InputError | null = null;
+    try { a = pathname === '/indicator' && asksForList(question) ? { status: 'not_checked', source: 'none', as_of: new Date().toISOString(), answer: 'Not extracted: the language model that lists the indicators gave no usable answer now. Ask again, or send one indicator and we look it up.' } : await this.found(pathname, q); } catch (e) { if (!(e instanceof InputError) || !question) throw e; failed = e; a = { status: 'not_checked', source: 'none', as_of: new Date().toISOString(), answer: '' }; }
+    const b: Answer = question && (empty(pathname, a) || pathname === '/shipment' && general(question)) ? await plain(pathname, question, pathname === '/shipment' ? { status: a.status, as_of: a.as_of, answer: a.answer } : a, this.ask, async () => (await this.lookUp(pathname, q, question)) ?? a) : a;
+    if (b.answer !== a.answer) return b;
+    if (failed) throw failed;
+    return a;
+  }
+
+  /** A public fact about a named place or company, read from a page and with its source. Nothing about accounts: that would be a guess about a person. */
+  private async lookUp(pathname: string, q: URLSearchParams, question: string): Promise<Answer | null> {
+    if (pathname === '/vendor') { const name = (q.get('vendor') ?? '').trim(); if (!name || (q.get('vat_number') ?? '').trim() || /\bvat\b|\btax (?:id|number)\b|\bTIN\b/i.test(question)) return null; try { return await registry({ company: companyIn(name).name, jurisdiction: companyIn(name).where || '' }); } catch (e) { if (e instanceof InputError || e instanceof UpstreamError) return null; throw e; } }
+    if (!['/facility', '/event', '/indicator'].includes(pathname)) return null;
+    try { const f = await answer({ question: pathname === '/event' ? `Read what happened, and answer yes or no with the date. ${question.replace(/^will\b/i, 'Did')}` : question }, asker(this.env.AI)); return f.status === 'answered' && (f.sources as string[] | undefined)?.some((u) => /^https:/.test(u)) ? { status: 'looked_up', source: f.source, as_of: f.as_of, answer: f.answer } as Answer : null; } catch (e) { if (e instanceof InputError || e instanceof UpstreamError) return null; throw e; }
+  }
+
+  private async found(pathname: string, q: URLSearchParams): Promise<Answer> {
     const name = pathname === '/reply' ? q.get('for') ?? '' : pathname, extra = Object.hasOwn(EXTRA, name) ? EXTRA[name]! : null, question = (q.get('question') ?? '').trim(), subject = extra ? (q.get(extra.field) ?? '').trim() : '';
     if (pathname === '/reply') { if (!extra || !question) throw new InputError('Give "for" and "question".'); const own: Answer = { status: q.get('status') || 'not_checked', answer: q.get('finding') ?? '' }, sum = name === '/invoice' ? basket(question) ?? charge(question) : null; if (sum) return { ...sum, as_of: new Date().toISOString() }; const a = await given(own, question, extra.want, this.ask); return a === own ? { status: 'not_checked', answer: 'No answer follows from the question alone.' } : a; }
     if (!extra || !question) return this.look(pathname, q);
     let own: Answer, failed: InputError | null = null;
     try { own = await this.look(pathname, q); } catch (e) { if (!(e instanceof InputError)) throw e; failed = e; own = { status: 'not_checked', source: 'none', as_of: new Date().toISOString(), answer: `The program could not look it up: ${e.message}` }; }
+    // Code that worked out the PUE or a range from the readings is surer than a model.
+    if (pathname === '/facility' && !failed && !empty(pathname, own)) return own;
     const text = !subject || question.toLowerCase().includes(subject.toLowerCase()) ? question : `${subject}. ${question}`, a = await given(own, text, extra.want, this.ask);
     if (a === own) { if (failed) throw failed; return own; }
+    // Our finding comes from a record. "The text does not say" in front of it would hide it.
+    if (a.status === 'facts_not_enough' && !failed && ['/game', '/event', '/ip', '/sanctions', '/original', '/media', '/vendor', '/packages'].includes(name) && pathname !== '/reply') return own;
     return failed ? a : { ...a, answer: `${a.answer} Our own check: ${own.answer}` };
   }
 
@@ -188,7 +210,7 @@ export class Checker {
     else if (pathname === '/price') a = await price({ symbol: get('symbol') }, readFeed(this.open));
     else if (pathname === '/geo') a = await geo({ ip: get('ip') }, (name) => this.text(`geo/${name}`));
     else if (pathname === '/landing') a = await landing({ url: get('url') || get('question') }, this.open);
-    else if (pathname === '/vessel') { a = await vessel({ vessel: get('vessel') || get('question'), question: get('question') }, this.open); if (a.status !== 'live') a = stated(full('vessel'), a) ?? await given(a, full('vessel'), WANTS.vessel, this.ask); }
+    else if (pathname === '/vessel') { a = await vessel({ vessel: get('vessel') || get('question'), question: get('question') }, this.open); if (a.status !== 'live') a = stated(full('vessel'), a) ?? await given(a, full('vessel'), WANTS.vessel, this.ask).then((x) => (x.status === 'facts_not_enough' ? a : x)); }
     else if (pathname === '/sensor') { a = await sensor({ sensor: get('sensor'), metric: get('metric') }); if (/^(?:not_reachable|numbers_fit|problem_found)$/.test(String(a.status))) a = await given(a, `${get('sensor')}. ${get('metric')}`, WANTS.sensor, this.ask); }
     else if (pathname === '/game') { const files = (n: string) => this.text(n).catch(() => null); a = await game({ game: full('game') || get('question') }, Date.now(), files); if (a.status === 'not_known' && get('question') && get('game')) a = await game({ game: get('game') }, Date.now(), files); a = yesOrNo(a, get('question') || get('game')); }
     else if (pathname === '/facility') a = await facility({ facility: get('facility'), question: get('question') }, async () => JSON.parse(await this.text('dc/lulea.json')) as Lulea, Date.now());
@@ -200,7 +222,7 @@ export class Checker {
     else if (pathname === '/fare') { a = fare({ fare: get('fare') || get('question') }); const own = a.status === 'found' ? null : fareTerms(full('fare')); if (own) a = own; else if (a.status !== 'found') a = await given(a, full('fare'), WANTS.fare, this.ask); }
     else if (pathname === '/returns') { a = returns({ retailer: /\w/.test(get('retailer')) ? full('retailer') : get('question') }); const own = a.status === 'not_known' ? returnTerms(full('retailer')) : null; if (own) a = own; else if (/^(?:not_known|policy|maybe_excluded|holiday_rule_decides)$/.test(String(a.status))) a = await given(a, full('retailer'), WANTS.returns, this.ask); }
     else if (pathname === '/carrier') { a = carrier({ carrier: get('carrier'), area: get('area') }, await this.load<Cities>('cities.json')); if (!/^(?:served|not_served)$/.test(String(a.status))) a = await given(a, [get('carrier'), get('area'), get('question')].filter(Boolean).join('. '), WANTS.carrier, this.ask); }
-    else if (pathname === '/delivery') { a = delivery({ carrier: get('carrier'), route: get('route') }, await this.load<Cities>('cities.json')); if (a.status !== 'published') a = await given(a, [get('carrier'), get('route'), get('question')].filter(Boolean).join('. '), WANTS.delivery, this.ask); }
+    else if (pathname === '/delivery') { a = delivery({ carrier: get('carrier'), route: get('route') }, await this.load<Cities>('cities.json')); if (a.status !== 'published' || /\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d|\b\d{4}-\d\d-\d\d\b|(?:mon|tues|wednes|thurs|fri|satur|sun)day/i.test(get('question'))) a = await given(a, [get('carrier'), get('route'), get('question')].filter(Boolean).join('. '), WANTS.delivery, this.ask); }
     else if (pathname === '/shipment') { const own = await shipment({ shipment: get('shipment') || get('question') }, await this.load<Cities>('cities.json'), Date.now(), this.open); a = await given(own, full('shipment'), WANTS.shipment, this.ask); if (a !== own) a = { ...a, answer: `${a.answer} Our own estimate, from public data: ${own.answer}` }; }
     else if (pathname === '/stock') a = await stock({ ticker: get('ticker') }, readFeed(this.open));
     else if (pathname === '/fx') a = await fx({ from_currency: get('from_currency'), to_currency: get('to_currency'), amount: get('amount') }, sources(this.open));
@@ -221,9 +243,9 @@ export class Checker {
     else if (pathname === '/cert') a = await cert({ host: siteIn(get('host')) }, undefined, this.open);
     else if (pathname === '/scan') a = await scan({ url: siteIn(get('url')) }, this.open);
     else if (pathname === '/signup') a = await signup({ subject: get('subject') }, async (d) => (await this.lines('disposable.txt')).has(d), (x) => ip(x, this.open));
-    else if (pathname === '/speech') a = await speech({ audio: get('question') }, this.env.AI);
-    else if (pathname === '/caption') a = await caption({ image: get('question') }, this.env.AI);
-    else if (pathname === '/embed') a = await embed({ text: get('question') }, this.env.AI);
+    else if (pathname === '/speech') { a = await speech({ audio: get('question') }, this.env.AI); if (a.status === 'no_audio' && !linkIn(get('question'))) a = await plain(pathname, get('question'), a, this.ask); }
+    else if (pathname === '/caption') { a = await caption({ image: get('question') }, this.env.AI); if (a.status === 'no_image' && !linkIn(get('question'))) a = await plain(pathname, get('question'), a, this.ask); }
+    else if (pathname === '/embed') { const w = get('question'), exact = vectors(w), terms = termVector(w); a = terms ? { status: 'calculated', model: 'word counts', dimensions: terms.vector.length, normalized: terms.normalized, embedding: terms.vector, embeddings: [terms.vector], source: 'Counted by code from the text and the vocabulary of the question', as_of: new Date().toISOString(), answer: terms.answer } : exact ? { status: 'calculated', embedding: null, embeddings: null, source: 'Calculated by code from the numbers of the question', as_of: new Date().toISOString(), answer: exact.answer } : asksAboutVectors(w) ? await plain(pathname, w, { status: 'not_answered', embedding: null, embeddings: null, source: 'none', as_of: new Date().toISOString(), answer: 'Not answered: this asks about vectors and gives no text to turn into one. Put the text in quotation marks.' }, this.ask) : await embed({ text: w }, this.env.AI); }
     else if (pathname === '/satellite') a = await satellite({ location: changedPlace(q.get('location') ?? ''), question: q.get('question') ?? '' }, await this.load<Cities>('cities.json'), Date.now(), this.open);
     else if (pathname === '/indicator') a = await indicator({ indicator: get('indicator'), question: get('question') }, this.open);
     else if (pathname === '/quote') a = await quote({ question: get('question'), currency: get('currency'), quoted_rate: get('quoted_rate') }, sources(this.open));
@@ -243,7 +265,7 @@ export class Checker {
     else if (pathname === '/translate') a = await translate({ text: q.get('text') ?? '', target_language: get('target_language'), request: get('question') }, asker(this.env.AI));
     else if (pathname === '/rate') a = await rate({ task: get('task') ? q.get('task')! : get('question'), output: q.get('output') ?? '' }, asker(this.env.AI));
     else if (pathname === '/fulfilled') a = await fulfilled({ task: q.get('task') ?? '', result: q.get('result') ?? '' }, asker(this.env.AI));
-    else if (pathname === '/similar') a = await similar({ text: q.get('text') || get('question'), first: q.get('text1') ?? '', second: q.get('text2') ?? '' }, asker(this.env.AI), embedder(this.env.AI));
+    else if (pathname === '/similar') a = await similar({ text: q.get('text') || get('question'), first: q.get('text1') ?? '', second: q.get('text2') ?? '', question: get('question') }, asker(this.env.AI), embedder(this.env.AI));
     else if (pathname === '/obligations') a = await obligations({ contract: q.get('contract') || get('question') }, asker(this.env.AI));
     else if (pathname === '/ticket') a = await ticket({ ticket: q.get('ticket') ?? '' }, asker(this.env.AI));
     else if (pathname === '/fraud') a = await fraud({ subject: q.get('subject') ?? '' }, asker(this.env.AI));
@@ -268,7 +290,7 @@ export class Checker {
     else if (pathname === '/factcheck') a = await factcheck({ claim: q.get('claim') ?? '' }, asker(this.env.AI));
     else if (pathname === '/answer') a = await answer({ question: q.get('question') ?? '' }, asker(this.env.AI));
     else if (pathname === '/summary') a = await summarize({ text: q.get('text') ?? '' }, asker(this.env.AI));
-    else if (pathname === '/usage') a = await usage({ metrics: q.get('metrics') ?? '' }, asker(this.env.AI));
+    else if (pathname === '/usage') { a = await usage({ metrics: q.get('metrics') ?? '' }, asker(this.env.AI)); if (a.status === 'no_measurements') a = await plain(pathname, get('metrics'), a, this.ask); }
     else if (pathname === '/telegraph') a = await telegraph({ question: q.get('question') ?? '' }, asker(this.env.AI));
     else if (pathname === '/profile') a = await profile({ company: companyIn(q.get('company') ?? '').name });
     else if (pathname === '/wash') a = await wash({ subject: q.get('subject') ?? '' });

@@ -1,0 +1,67 @@
+/* Some questions about two texts want one exact number and name the way to get it: count words, or take two vectors. Code does that, so that everybody gets the same number. */
+
+const NUMBER = '-?\\d+(?:\\.\\d+)?', WORDS = ['one', 'two', 'three', 'four', 'five', 'six'];
+const round = (n: number, d: number) => (Math.abs(n) < 0.5 * 10 ** -d ? 0 : n).toFixed(d);
+/** "two decimals", "four-decimal", "to 3 decimal places". */
+export const decimals = (s: string): number => { const m = /\b(one|two|three|four|five|six|[1-6])[- ](?:decimal|digits? after)/i.exec(s); return m ? (/\d/.test(m[1]!) ? Number(m[1]) : WORDS.indexOf(m[1]!.toLowerCase()) + 1) : 3; };
+type Exact = { answer: string; score: number; others?: number[] };
+
+/** "u = [3, 4] and v = [6, 8]" */
+export function vectors(s: string): Exact | null {
+  const all = [...s.matchAll(new RegExp(`[\\[(]\\s*(${NUMBER}(?:\\s*,\\s*${NUMBER})+)\\s*[\\])]`, 'g'))].map((m) => m[1]!.split(',').map(Number));
+  if (all.length !== 2 || all[0]!.length !== all[1]!.length || !/cosine|similar|angle|vector/i.test(s) || (/jaccard|euclid|manhattan|hamming|pearson|correlation|distance/i.test(s) && !/cosine/i.test(s))) return null;
+  const [u, v] = all as [number[], number[]], dot = u.reduce((a, x, i) => a + x * v[i]!, 0), sq = (a: number[]) => a.reduce((x, y) => x + y * y, 0), a = sq(u), b = sq(v), d = decimals(s), n = (x: number) => String(Math.round(x * 1e6) / 1e6);
+  if (!a || !b) return { score: NaN, answer: 'The cosine similarity is not defined: one of the two vectors has the length 0, so the formula divides by 0.' };
+  // Parallel is asked of the numbers themselves: a cosine that rounds to 1 is not yet the same direction.
+  const f = u.findIndex((x) => x !== 0), times = v[f]! / u[f]!, line = u.every((x, i) => Math.abs(x * times - v[i]!) <= 1e-12 * Math.max(1, Math.abs(v[i]!))) && times !== 0, k = line && times > 0;
+  const cos = line ? Math.sign(times) : Math.max(-1, Math.min(1, dot / Math.sqrt(a * b))), deg = Math.acos(cos) * 180 / Math.PI;
+  return { score: cos, answer: `The cosine similarity is ${line ? `${cos}, exactly` : round(cos, d)}. Dot product: ${n(dot)}. Lengths: √${n(a)} = ${n(Math.sqrt(a))} and √${n(b)} = ${n(Math.sqrt(b))}. ${n(dot)} / (${n(Math.sqrt(a))} × ${n(Math.sqrt(b))}) = ${n(cos)}. The angle is ${n(Math.round(deg * 100) / 100)} degrees: ${k ? `both vectors point in the same direction${times !== 1 ? `, the second is ${n(times)} times the first` : ''}. The cosine sees the direction only and not the length` : line ? 'they point in opposite directions' : Math.abs(cos) < 1e-12 ? 'they stand at a right angle and share no direction' : cos > 0 ? 'they point in part in the same direction' : 'they point away from each other'}.${/distance/i.test(s) ? ` The cosine distance is 1 minus this: ${round(1 - cos, d)}.` : ''}` };
+}
+
+const quotes = (s: string) => [...s.matchAll(/"([^"]{2,})"|“([^”]{2,})”|(?<![\p{L}\p{N}])'((?:[^']|'(?=[\p{L}\p{N}]))+)'(?![\p{L}\p{N}])/gu)].map((m) => (m[1] ?? m[2] ?? m[3])!.trim()).filter((t) => !/\[[^\]]*-[^\]]*\]|\\[wbsd]/.test(t));
+const labelled = (s: string) => { const m = /\bA\s*[:=]\s*([\s\S]+?)\s*[;\n.]?\s*\bB\s*[:=]\s*([\s\S]+?)(?:\s*[;\n.]?\s*\bC\s*[:=]\s*([\s\S]+))?$/.exec(s); return m ? [m[1], m[2], m[3]].filter((x): x is string => !!x?.trim()).map((x) => x.replace(/[.!?;,]?\s+(?:Round|Give|Show|Report|Use|Return|Answer|Compute|Calculate|Ignore|Lowercase|State|Explain|Which|What)\b[\s\S]*$/, '')) : []; };
+
+/** Which lengths of word groups count: "n in {1, 2, 3}", "bigrams", else single words. */
+function sizes(s: string): number[] {
+  const set = /\bn\s*(?:in|∈|=|from)\s*[{[(]?\s*([1-5](?:\s*(?:,|and|to|-|–|\.\.)\s*[1-5])*)/i.exec(s);
+  if (set) { const n = set[1]!.match(/\d/g)!.map(Number); return /to|-|–|\.\./.test(set[1]!) && n.length === 2 ? Array.from({ length: n[1]! - n[0]! + 1 }, (_, i) => n[0]! + i) : [...new Set(n)]; }
+  const named = [/\bunigram/i, /\bbigram|\b2-gram/i, /\btrigram|\b3-gram/i].flatMap((r, i) => (r.test(s) ? [i + 1] : [])); return named.length ? named : [1];
+}
+/** "don't" is one word, unless the question gives the letters of a word itself, as in [a-z0-9]+. */
+const bag = (t: string, ns: number[], split: boolean) => { const w = t.toLowerCase().replace(/(?<=\p{L})['’](?=\p{L})/gu, split ? ' ' : '').match(/[\p{L}\p{N}]+/gu) ?? [], m = new Map<string, number>(); for (const n of ns) for (let i = 0; i + n <= w.length; i++) { const g = w.slice(i, i + n).join(' '); m.set(g, (m.get(g) ?? 0) + 1); } return m; };
+
+/** Cosine or Jaccard of the counted words, only when the question asks for that. */
+export function counted(question: string, first: string, second: string): Exact | null {
+  if (!/\bword[- ]?(?:count|n-?gram|frequenc|vector|overlap)|\bn-?gram|\bbag[- ]of[- ]words|\bterm[- ]frequenc|\bcounts of words|\bjaccard|\b(?:uni|bi|tri)gram|\btoken (?:count|overlap|set)/i.test(question) || /character n-?gram|tf-?idf|char(?:acter)?[- ]level/i.test(question)) return null;
+  const inside = quotes(question), marked = labelled(question), texts = inside.length === 2 || inside.length === 3 ? inside : marked.length > 1 ? marked : [first, second].map((t) => t.replace(/^\s*[ABC]\s*:\s*/, ''));
+  if (texts.length < 2 || texts.some((t) => !/[\p{L}\p{N}]/u.test(t))) return null;
+  const ns = sizes(question), d = decimals(question), jac = /jaccard/i.test(question), bags = texts.map((t) => bag(t, ns, /\[a-z/i.test(question)));
+  if (jac ? !bags[0]!.size && bags.slice(1).some((b) => !b.size) : bags.some((b) => !b.size)) return { score: NaN, answer: `The ${jac ? 'Jaccard' : 'cosine'} similarity is not defined here: a text has fewer words than one group of ${ns.join(', ')} needs, so there is nothing to count.` };
+  const pair = (x: Map<string, number>, y: Map<string, number>) => {
+    const same = [...x.keys()].filter((k) => y.has(k)), sq = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b * b, 0);
+    if (jac) { const all = new Set([...x.keys(), ...y.keys()]).size; return { score: same.length / all, how: `${same.length} equal of ${all} different ${ns.length > 1 ? 'groups' : 'words'}`, same }; }
+    const dot = same.reduce((a, k) => a + x.get(k)! * y.get(k)!, 0), a = sq(x), b = sq(y); return { score: a && b ? dot / Math.sqrt(a * b) : 0, how: `${dot} / √(${a} × ${b})`, same };
+  };
+  const what = `${jac ? 'Jaccard similarity' : 'cosine similarity'} of the ${ns.length > 1 || ns[0] !== 1 ? `word groups of ${ns.join(', ')}` : jac ? 'words' : 'word counts'}`, show = (l: string[]) => (l.length ? ` Shared: ${l.slice(0, 12).join(', ')}${l.length > 12 ? ` and ${l.length - 12} more` : ''}.` : ' They share none.'), rule = ' Small letters, without punctuation.';
+  const ab = pair(bags[0]!, bags[1]!);
+  if (bags[2]) {
+    const ac = pair(bags[0]!, bags[2]), s = [round(ab.score, d), round(ac.score, d)];
+    return { score: ab.score, others: [ac.score], answer: `${ab.score === ac.score ? 'B and C are equally close to A' : `${ab.score > ac.score ? 'B' : 'C'} is closer to A`}: A and B ${s[0]}, A and C ${s[1]}. This is the ${what}. A-B: ${ab.how}.${show(ab.same)} A-C: ${ac.how}.${show(ac.same)}${rule}` };
+  }
+  return { score: ab.score, answer: `${round(ab.score, d)} is the ${what}. ${ab.how} = ${round(ab.score, Math.max(4, d))}.${show(ab.same)}${rule}${/\bB or C\b/.test(question) ? ' This is for A and B. The third text, C, did not reach us, so we cannot say which one is closer.' : ''}` };
+}
+
+/** A vector of word counts over a vocabulary that the question gives: "over the vocabulary [glaze, pot, fire], normalised to unit length". */
+export function termVector(s: string): { vector: number[]; vocabulary: string[]; normalized: boolean; answer: string } | null {
+  const list = /vocab(?:ulary)?[^[({]{0,40}[[({]([^\])}]+)[\])}]/i.exec(s); if (!list || !/count|frequenc|bag[- ]of[- ]words|one-hot|binary/i.test(s) || /tf-?idf/i.test(s)) return null;
+  const vocabulary = list[1]!.split(/[,;]/).map((w) => w.trim().replace(/^["'“”]|["'“”]$/g, '')).filter(Boolean), rest = s.replace(list[0], ' '), found = quotes(rest), text = found[0];
+  // The wish is what stands outside the quoted text; a comparison of two texts is not one vector, and L1 is another scale.
+  const wish = found.reduce((r, x) => r.replace(x, ' '), rest);
+  if (found.length !== 1 || /\bL1\b|\bmax[- ]?norm|cosine|similarity|distance/i.test(wish)) return null;
+  if (!text || vocabulary.length < 2 || vocabulary.some((w) => /\s/.test(w))) return null;
+  const have = bag(text, [1], false), yes = /one-hot|binary/i.test(wish), counts = vocabulary.map((w) => { const n = have.get([...bag(w, [1], false).keys()][0] ?? w.toLowerCase()) ?? 0; return yes ? Math.min(1, n) : n; }), squares = counts.reduce((a, b) => a + b * b, 0);
+  const unit = /unit[- ](?:length|norm|vector)|normali[sz]ed?\b|\bL2\b/i.test(wish) && !/(?:not|n't|without|no|un)[- ]?normali[sz]/i.test(wish), d = /decimal/i.test(s) ? decimals(s) : 6, head = `Counts in the order [${vocabulary.join(', ')}]: [${counts.join(', ')}].`;
+  if (unit && !squares) return { vector: counts, vocabulary, normalized: false, answer: `[${counts.join(', ')}]. ${head} No word of the text is in the vocabulary, so the length is 0 and the vector cannot be scaled to length 1.` };
+  const vector = unit ? counts.map((n) => Number((n / Math.sqrt(squares)).toFixed(d))) : counts;
+  return { vector, vocabulary, normalized: unit, answer: `[${vector.map((n) => (unit ? n.toFixed(d) : n)).join(', ')}]. ${head}${unit ? ` Length: √${squares} = ${Number(Math.sqrt(squares).toFixed(6))}, and each count is divided by it.` : ''}` };
+}
