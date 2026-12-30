@@ -83,6 +83,12 @@ describe('/usage', () => {
     expect(await wash({ subject: 'Binance ETHUSDT=$1564.14 (vol 273563.5 ETH) vs Kraken ETH/USD=$1562.73 (vol 36876.4 ETH)' }, none as never)).toMatchObject({ status: 'numbers_only', verdict: 'undetermined', signals: ['price gap 0.09%', 'volume ratio 7.4'] }); expect((await wash({ subject: '0xee4di4 (batch_v2_13)' }, none as never)).status).toBe('not_an_address');
     for (const t of ['Alpha BTC/USD = 100 (vol 10) Beta ETH/USD = 100 (vol 20)', 'Alpha BTC/USD = 1,2 (vol 10) Beta BTC/USD = 12 (vol 20)']) expect((await wash({ subject: t }, none as never)).status).toBe('address_needed');
   });
+  it('joins an average with its peak, and compares Mi with Gi and millicores with cores', async () => {
+    const pod = { resource: 'pod', metric: 'memory', unit: 'Mi', request: '4', request_unit: 'Gi', limit: '' }, r = await usage({ metrics: 'The pod requests 4Gi memory. It uses 600Mi on average, peak 900Mi.' }, turns({ series: [{ ...pod, values: ['600'], label: 'average' }, { ...pod, values: ['900'], label: 'peak' }] }));
+    expect((r.series as unknown[]).length).toBe(1); expect((r.series as object[])[0]).toMatchObject({ mean: 600, peak: 900, limit: 4096, against: 'request', state: 'oversized' }); expect(r.answer).toContain('of the requested 4096');
+    const cpu = await usage({ metrics: 'api limit 2 cores, peak 1900m' }, turns({ series: [{ resource: 'api', metric: 'cpu', unit: 'm', values: ['1900'], limit: '2', limit_unit: 'cores', label: 'peak' }] })); expect((cpu.series as object[])[0]).toMatchObject({ limit: 2000, state: 'tight' });
+    const odd = await usage({ metrics: 'api limit 2 cores, peak 900Mi' }, turns({ series: [{ resource: 'api', metric: 'memory', unit: 'Mi', values: ['900'], limit: '2', limit_unit: 'cores', label: 'peak' }] })); expect((odd.series as object[])[0]).toMatchObject({ limit: null });
+  });
   it('has no numbers of its own', async () => expect((await usage({ metrics: 'How much CPU do I use?' }, turns({ series: [{ resource: 'x', metric: 'cpu', unit: '%', values: ['55'] }] }))).status).toBe('no_measurements'));
 });
 
@@ -178,4 +184,10 @@ it('finds a file on Wikimedia Commons by its name', async () => {
   const a = await media({ media_url: 'Capileira seen (DSCF5861).jpg' }, get);
   expect(asked).toEqual(['https://commons.wikimedia.org/wiki/Special:FilePath/Capileira_seen_(DSCF5861).jpg']); expect(a.answer).toContain('gave us no file with this name');
   await media({ media_url: 'my holiday photo' }, get); await media({ media_url: 'C:/x/y.jpg' }, get); expect(asked.length).toBe(1);
+});
+
+it('looks a short question up, also when the model takes it for a passage', async () => {
+  const page = { title: 'Frankenstein', url: 'https://en.wikipedia.org/wiki/Frankenstein', text: 'Frankenstein is an 1818 novel written by Mary Shelley.' };
+  const say = [{ basis: 'missing', answer: 'Mary Shelley, 1818.', searches: [] }, { evidence: [{ page: 1, words: page.text }], answer: 'Mary Shelley wrote it, and it came out in 1818.', brief: 'Mary Shelley, 1818', open: '' }]; let n = 0;
+  const a = await answer({ question: 'Who wrote the novel Frankenstein and in which year was it published?' }, async () => say[n++]!, async () => [page]); expect(a).toMatchObject({ status: 'answered', basis: 'pages' });
 });

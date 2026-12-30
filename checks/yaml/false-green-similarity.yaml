@@ -16,24 +16,15 @@ endpoints:
   - path: /similar
     external_path: /similar
     method: GET
-    description: "How near two texts are in meaning, from 0 to 1, with the cosine of a public model, the relation, and the places where they differ."
+    description: "Compares texts: nearness in meaning from 0 to 1, exact cosine or Jaccard of word counts or vectors, or which of several texts is closer."
     intents: [SEMANTIC_SIMILARITY_GENERAL]
     params:
       query:
         required:
-          - name: text1
-            type: string
-            intents: ["*"]
-            description: "The first text, complete, word for word."
-          - name: text2
-            type: string
-            intents: ["*"]
-            description: "The second text, complete, word for word."
-        optional:
           - name: question
             type: string
             intents: ["*"]
-            description: "The full question of the user, word for word. Put it here even when the other fields are filled."
+            description: "The full question, word for word, with every text that it compares (A, B, C, a reference or a list) and the wished form of the answer."
 
 semantics:
   supported_intents:
@@ -44,17 +35,11 @@ semantics:
 
 input_schema:
   type: object
-  required: [text1, text2]
+  required: [question]
   properties:
-    text1:
-      type: string
-      description: "The first text, complete, word for word."
-    text2:
-      type: string
-      description: "The second text, complete, word for word."
     question:
       type: string
-      description: "The full question of the user, word for word. Put it here even when the other fields are filled."
+      description: "The full question, word for word, with every text that it compares (A, B, C, a reference or a list) and the wished form of the answer."
 
 output_schema:
   type: object
@@ -74,8 +59,6 @@ intent_mapping:
   SEMANTIC_SIMILARITY_GENERAL:
     endpoint: /similar
     input:
-      text1: { from: text1 }
-      text2: { from: text2 }
       question: { from: question }
     output:
       status: { path: status }
