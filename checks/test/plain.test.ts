@@ -31,3 +31,8 @@ it('tells a general question from one about a case', () => {
   for (const s of ['What are the three most common reasons for a container delay?', 'How is a delay risk measured?', 'Why do shipments from Asia come late?']) expect(general(s)).toBe(true);
   for (const s of ['What is the delay risk for my container?', 'Will the MSC Anna be late in Rotterdam?', 'Why is this parcel late?', 'Explain the delay risk for shipment ABC123']) expect(general(s)).toBe(false);
 });
+
+it('sees a question about vectors behind a long introduction, and still embeds a quoted text', () => {
+  expect(asksAboutVectors('A benchmark uses dot(q, d) while the vectors are not normalized. What goes wrong?')).toBe(true);
+  expect(asksAboutVectors('Generate an embedding for: Why is the sky blue?')).toBe(false); expect(asksAboutVectors('Embed the text "How do vectors and embeddings differ?"')).toBe(false);
+});

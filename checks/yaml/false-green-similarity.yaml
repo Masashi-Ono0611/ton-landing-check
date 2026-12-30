@@ -24,7 +24,20 @@ endpoints:
           - name: question
             type: string
             intents: ["*"]
-            description: "The full question, word for word, with every text that it compares (A, B, C, a reference or a list) and the wished form of the answer."
+            description: "What is asked about the texts, word for word, with the wished form of the answer, a rule or a number of decimals."
+          - name: text1
+            type: string
+            intents: ["*"]
+            description: "The first text (A, or the reference), complete, word for word. For vectors: the first vector."
+          - name: text2
+            type: string
+            intents: ["*"]
+            description: "The second text (B, or the first candidate), complete, word for word. For vectors: the second vector."
+        optional:
+          - name: text3
+            type: string
+            intents: ["*"]
+            description: "The third text (C, or the second candidate), complete, word for word, if there is one."
 
 semantics:
   supported_intents:
@@ -35,11 +48,20 @@ semantics:
 
 input_schema:
   type: object
-  required: [question]
+  required: [question, text1, text2]
   properties:
     question:
       type: string
-      description: "The full question, word for word, with every text that it compares (A, B, C, a reference or a list) and the wished form of the answer."
+      description: "What is asked about the texts, word for word, with the wished form of the answer, a rule or a number of decimals."
+    text1:
+      type: string
+      description: "The first text (A, or the reference), complete, word for word. For vectors: the first vector."
+    text2:
+      type: string
+      description: "The second text (B, or the first candidate), complete, word for word. For vectors: the second vector."
+    text3:
+      type: string
+      description: "The third text (C, or the second candidate), complete, word for word, if there is one."
 
 output_schema:
   type: object
@@ -60,6 +82,9 @@ intent_mapping:
     endpoint: /similar
     input:
       question: { from: question }
+      text1: { from: text1 }
+      text2: { from: text2 }
+      text3: { from: text3 }
     output:
       status: { path: status }
       similarity: { path: similarity }
