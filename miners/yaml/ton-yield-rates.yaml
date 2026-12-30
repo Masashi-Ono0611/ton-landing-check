@@ -21,11 +21,11 @@ endpoints:
     params:
       query:
         optional:
-          - name: protocol
+          - name: project
             type: string
             intents: ["*"]
             description: "Protocol name: Tonstakers, Lido, ether.fi, Rocket Pool, Coinbase, Binance, Ethena, Sky, Renzo, Kelp, Maple, Frax, Aave V3, Compound V3, SparkLend or Morpho. Leave empty to compare protocols."
-          - name: asset
+          - name: symbol
             type: string
             intents: ["*"]
             description: "Asset, such as GRAM, ETH or USDC, a staking token such as wstETH or ezETH, the name of a Morpho vault, or the contract address of a vault."
@@ -48,10 +48,10 @@ semantics:
 input_schema:
   type: object
   properties:
-    protocol:
+    project:
       type: string
       description: "Protocol name: Tonstakers, Lido, ether.fi, Rocket Pool, Coinbase, Binance, Ethena, Sky, Renzo, Kelp, Maple, Frax, Aave V3, Compound V3, SparkLend or Morpho. Leave empty to compare protocols."
-    asset:
+    symbol:
       type: string
       description: "Asset, such as GRAM, ETH or USDC, a staking token such as wstETH or ezETH, the name of a Morpho vault, or the contract address of a vault."
     chain:
@@ -63,8 +63,9 @@ input_schema:
 
 output_schema:
   type: object
-  required: [apy_percent, answer]
+  required: [supply_apy, answer]
   properties:
+    supply_apy: { type: number, description: "The rate in basis points: 1% is 100." }
     apy_percent: { type: number }
     protocol: { type: string }
     pool: { type: string }
@@ -80,11 +81,12 @@ intent_mapping:
   CRYPTO_YIELD_RATE_GENERAL:
     endpoint: /yield
     input:
-      protocol: { from: protocol }
-      asset: { from: asset }
+      project: { from: project }
+      symbol: { from: symbol }
       chain: { from: chain }
       question: { from: question }
     output:
+      supply_apy: { path: supply_apy }
       protocol: { path: protocol }
       apy_percent: { path: apy_percent }
       as_of: { path: as_of }

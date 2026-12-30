@@ -204,6 +204,7 @@ export async function yields(q: { protocol: string; asset: string; chain: string
   const protocol = q.protocol.replace(/[-_]+/g, ' '); // "aave-v3" and "rocket-pool" are common spellings
   const { asset } = q;
   if (!protocol.trim() && !asset.trim()) throw new InputError('Send "protocol", "asset" or both.');
+  if (/\b(?:aave|compound)\s*v?\s*[12]\b/i.test(protocol)) throw new InputError(`"${protocol.trim().slice(0, 40)}" is an older version, and we read only version 3 of Aave and Compound. Their rates are not the same.`);
   const about = `${protocol} ${asset}`;
   const onTon = /\bton\s*stakers?\b|\b(ton|gram|toncoin|tston)\b/i.test(about) || findTonAddress(asset) !== null;
   const chain = resolveChain(q.chain, onTon ? 'ton' : about);

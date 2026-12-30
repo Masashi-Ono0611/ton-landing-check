@@ -8,7 +8,7 @@ const OPTIONAL: Record<string, string[]> = {
   '/health': ['expect'], '/contract': ['chain'], '/fx': ['amount'], '/quote': ['currency', 'quoted_rate'], '/mail': ['record_type'], '/forecast': ['window_hours'], '/storm': ['window_hours'], '/ledger': ['tolerance'], '/macro': ['year'],
   '/order': ['po_number', 'vendor', 'limit'], '/payment': ['institution'], '/sanctions': ['list'], '/sla': ['period', 'downtime', 'maintenance', 'failed_requests', 'total_requests', 'measured_uptime', 'target'], '/tx-risk': ['chain'], '/classify': ['categories'],
   '/hashprice': ['block_height', 'efficiency', 'unit'], '/at-block': ['chain', 'metric'], '/authentic': ['code', 'brand'], '/dns': ['record_type', 'type'], '/balance': ['token'], '/gas': ['block'], '/supply': ['chain'],
-  '/invoice': ['order_id', 'merchant', 'currency', 'to', 'amount', 'token', 'memo', 'from', 'since', 'tx_hash', 'chain'], '/verify': ['from', 'to', 'amount', 'token'], '/route': ['chain'], '/validator': ['chain'], '/yield': ['protocol', 'asset', 'chain'], '/tx': ['chain', 'account'],
+  '/invoice': ['order_id', 'merchant', 'currency', 'to', 'amount', 'token', 'memo', 'from', 'since', 'tx_hash', 'chain'], '/verify': ['from', 'to', 'amount', 'token'], '/route': ['chain'], '/validator': ['chain'], '/yield': ['protocol', 'asset', 'chain', 'project', 'symbol'], '/tx': ['chain', 'account'],
 };
 const flat = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 

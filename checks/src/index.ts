@@ -1,3 +1,4 @@
+import { front } from './front.ts';
 import { attribution } from './attribution.ts';
 import { air } from './air.ts';
 import { tidied } from './tidy.ts';
@@ -13,6 +14,7 @@ import { voice } from './voice.ts';
 import { lock } from './lock.ts';
 import { search } from './search.ts';
 import { evidence } from './evidence.ts';
+import { fareTerms, returnTerms } from './terms.ts';
 import { liveness } from './liveness.ts';
 import { bot } from './bots.ts';
 import { credit } from './credit.ts';
@@ -70,7 +72,7 @@ import { wash } from './wash.ts';
 import { answer, factcheck, summarize, telegraph, usage } from './wiki.ts';
 import { classify, entities, fulfilled, keywords, moderate, rate, sentiment, similar, translate } from './words.ts';
 
-const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+const json = (body: unknown, status = 200, path = '') => Response.json(front(body, path), { status, headers: { 'cache-control': 'no-store' } });
 /** Names of parameters that the log may hold. */
 const KNOWN = new Set(['company', 'media_url', 'claim', 'question', 'metrics', 'change', 'source', 'subject', 'ticket', 'categories', 'output', 'result', 'target_language', 'task', 'text1', 'text2', 'chain', 'code', 'content', 'fields', 'text', 'contract', 'host', 'invoice', 'ip', 'ledger', 'limit', 'order', 'po_number', 'received', 'tolerance', 'transaction', 'amount', 'asset', 'company', 'country', 'cve', 'cves', 'date', 'domain', 'downtime', 'failed_requests', 'maintenance', 'measured_uptime', 'total_requests', 'expect', 'from_currency', 'indicator', 'institution', 'interval_start', 'jurisdiction', 'list', 'location', 'message', 'name', 'node_or_zone', 'number', 'patch', 'period', 'query', 'quoted_rate', 'currency', 'rate', 'record_type', 'route_or_flight', 'service', 'symbol', 'target', 'to_currency', 'url', 'vat_number', 'vendor', 'version', 'window_hours', 'year']);
 const PATHS = ['/evidence', '/search', '/lock', '/liveness', '/voice', '/landing', '/attribution', '/facility', '/reply', '/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/indicator', '/quote', '/contract', '/tx-risk', '/order', '/ledger', '/temperature', '/grammar', '/extract', '/review', '/moderate', '/sentiment', '/classify', '/entities', '/keywords', '/translate', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/ports', '/original', '/hash', '/parcel', '/regression', '/factcheck', '/answer', '/summary', '/usage', '/telegraph', '/profile', '/wash', '/signup', '/stock', '/geo', '/vessel', '/sensor', '/game', '/event', '/headlines', '/news', '/bot', '/credit', '/fare', '/returns', '/carrier', '/delivery', '/shipment', '/satellite', '/speech', '/caption', '/embed', '/media'];
@@ -131,7 +133,7 @@ export class Checker {
   async fetch(req: Request): Promise<Response> {
     const { pathname, searchParams: q } = new URL(req.url), hours = hoursFor(pathname, q);
     try {
-      return json(hours ? await memo(this.store, await keyOf(pathname, q, this.env.VERSION?.id), hours, () => this.check(pathname, q)) : await this.check(pathname, q));
+      return json(hours ? await memo(this.store, await keyOf(pathname, q, this.env.VERSION?.id), hours, () => this.check(pathname, q)) : await this.check(pathname, q), 200, pathname);
     } catch (e) {
       if (e instanceof InputError) {
         // Only the shape of each value: a for letters, 0 for digits, and the length. The message can repeat a value, so it stays out.
@@ -189,8 +191,8 @@ export class Checker {
     else if (pathname === '/news') a = await news({ query: get('query') });
     else if (pathname === '/bot') a = await bot({ account: get('account') });
     else if (pathname === '/credit') a = credit({ question: get('question') });
-    else if (pathname === '/fare') { a = fare({ fare: get('fare') || get('question') }); if (a.status !== 'found') a = await given(a, full('fare'), WANTS.fare, this.ask); }
-    else if (pathname === '/returns') { a = returns({ retailer: get('retailer') || get('question') }); if (/^(?:not_known|policy|maybe_excluded|holiday_rule_decides)$/.test(String(a.status))) a = await given(a, full('retailer'), WANTS.returns, this.ask); }
+    else if (pathname === '/fare') { a = fare({ fare: get('fare') || get('question') }); const own = a.status === 'found' ? null : fareTerms(full('fare')); if (own) a = own; else if (a.status !== 'found') a = await given(a, full('fare'), WANTS.fare, this.ask); }
+    else if (pathname === '/returns') { a = returns({ retailer: /\w/.test(get('retailer')) ? full('retailer') : get('question') }); const own = a.status === 'not_known' ? returnTerms(full('retailer')) : null; if (own) a = own; else if (/^(?:not_known|policy|maybe_excluded|holiday_rule_decides)$/.test(String(a.status))) a = await given(a, full('retailer'), WANTS.returns, this.ask); }
     else if (pathname === '/carrier') { a = carrier({ carrier: get('carrier'), area: get('area') }, await this.load<Cities>('cities.json')); if (!/^(?:served|not_served)$/.test(String(a.status))) a = await given(a, [get('carrier'), get('area'), get('question')].filter(Boolean).join('. '), WANTS.carrier, this.ask); }
     else if (pathname === '/delivery') { a = delivery({ carrier: get('carrier'), route: get('route') }, await this.load<Cities>('cities.json')); if (a.status !== 'published') a = await given(a, [get('carrier'), get('route'), get('question')].filter(Boolean).join('. '), WANTS.delivery, this.ask); }
     else if (pathname === '/shipment') { const own = await shipment({ shipment: get('shipment') || get('question') }, await this.load<Cities>('cities.json'), Date.now(), this.open); a = await given(own, full('shipment'), WANTS.shipment, this.ask); if (a !== own) a = { ...a, answer: `${a.answer} Our own estimate, from public data: ${own.answer}` }; }

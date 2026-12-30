@@ -8,6 +8,7 @@ import { lookupTx } from './lookup';
 import { route } from './route';
 import { signed } from './signed';
 import { validator } from './validator';
+import { front } from '../../checks/src/front';
 import { tidied } from '../../checks/src/tidy';
 import { crossing } from './crossing';
 import { conflicts, verify } from './verify';
@@ -20,7 +21,7 @@ import { balance, gas, liquidity, supply, type Answer } from './services';
 const inWords = (finding: unknown, real: unknown, no: string) => ({ verdict: real === true ? 'Authentic' : real === false ? no : 'Inconclusive', finding });
 
 /** Names of parameters that the log may hold. */
-const KNOWN = new Set(['question', 'account', 'address', 'amount', 'asset', 'block', 'block_height', 'brand', 'chain', 'chains', 'checksum', 'code', 'currency', 'document', 'domain', 'efficiency', 'from', 'memo', 'merchant', 'metric', 'name', 'network', 'order_id', 'pool', 'product', 'protocol', 'record_type', 'reference', 'signature', 'signer', 'since', 'timestamp', 'to', 'token', 'tx_hash', 'type', 'unit', 'validator', 'validator_index']);
+const KNOWN = new Set(['question', 'account', 'address', 'amount', 'asset', 'block', 'block_height', 'brand', 'chain', 'chains', 'checksum', 'code', 'currency', 'document', 'domain', 'efficiency', 'from', 'memo', 'merchant', 'metric', 'name', 'network', 'order_id', 'pool', 'product', 'project', 'protocol', 'symbol', 'record_type', 'reference', 'signature', 'signer', 'since', 'timestamp', 'to', 'token', 'tx_hash', 'type', 'unit', 'validator', 'validator_index']);
 
 const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
   '/invoice': async (q) => {
@@ -43,7 +44,7 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
   '/liquidity': (q) => liquidity({ pool: q.get('pool') ?? '', chain: q.get('chain') }),
   '/verify': (q) => verify({ tx_hash: q.get('tx_hash') ?? '', chain: q.get('chain'), from: q.get('from') ?? '', to: q.get('to') ?? '', amount: q.get('amount') ?? '', token: q.get('token') ?? '' }),
   '/gas': (q) => gas({ chain: q.get('chain') ?? '', block: q.get('block') ?? '' }),
-  '/yield': (q) => yields({ protocol: q.get('protocol') ?? '', asset: q.get('asset') ?? '', chain: q.get('chain') }),
+  '/yield': async (q) => { const r = await yields({ protocol: q.get('protocol') || q.get('project') || '', asset: q.get('asset') || q.get('symbol') || '', chain: q.get('chain') }), apy = (r as { apy_percent?: unknown }).apy_percent; return typeof apy === 'number' ? { ...r, supply_apy: Math.round(apy * 1e6) / 1e4 } : r; },
   '/validator': (q) => validator({ validator: q.get('validator_index') ?? q.get('validator') ?? '', chain: q.get('chain') }),
   '/dns': async (q) => {
     const a = await dns({ name: q.get('name') ?? '', type: q.get('record_type') ?? q.get('type') ?? '' });
@@ -52,10 +53,10 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
   '/authentic': async (q) => { const product = q.get('product')?.trim() ?? '', code = q.get('code')?.trim() || codeIn(product); const a = !code && product ? unproven(product) : await authentic({ code, brand: [q.get('brand'), product].filter(Boolean).join(' ') }); return { ...a, ...inWords(a.verdict, a.authentic, 'Likely counterfeit'), ...(a.verdict === 'invalid_number' ? { verdict: 'Invalid number, item not proven' } : {}), evidence: a.answer }; },
   '/tx': (q) => lookupTx({ tx_hash: q.get('tx_hash') ?? '', chain: q.get('chain'), account: q.get('account') ?? '' }),
   '/crossing': (q) => crossing({ reference: q.get('reference') ?? '', chains: q.get('chains') ?? '' }),
-  '/route': (q) => route({ from: q.get('from') ?? '', to: q.get('to') ?? '', amount: q.get('amount') ?? '', chain: q.get('chain') }),
+  '/route': (q) => route({ from: q.get('from') ?? '', to: q.get('to') ?? '', amount: q.get('amount') ?? '', chain: q.get('chain'), question: q.get('question') }),
 };
 
-const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+const json = (body: unknown, status = 200) => Response.json(front(body), { status, headers: { 'cache-control': 'no-store' } });
 
 /**
  * Reading TON takes 1 to 2 seconds of CPU for a token transfer: the ADNL stream is decrypted and every cell is hashed.

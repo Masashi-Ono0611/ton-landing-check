@@ -45,7 +45,7 @@ Most TON services copy an indexer. These answers come from the contracts, so the
 | `/invoice` | `COMMERCE_PURCHASE_VERIFY_GENERAL` | `to` (shop), `amount`, `memo` or `order_id`, optional `token`, `from`, `since`, `tx_hash` |
 | `/signed` | `DOCUMENT_AUTHENTICITY_GENERAL` | `document`, `signature`, `signer`, optional `domain`, `timestamp`, `checksum` |
 | `/validator` | `VALIDATOR_PERFORMANCE_VERIFY_GENERAL` | `validator_index`, optional `chain` |
-| `/yield` | `CRYPTO_YIELD_RATE_GENERAL` | `protocol`, `asset` or both, optional `chain` |
+| `/yield` | `CRYPTO_YIELD_RATE_GENERAL` | `project`, `symbol` or both, optional `chain` |
 | `/route` | `OPTIMAL_EXECUTION_ROUTE_GENERAL` | `from`, `to`, `amount`, optional `chain` |
 | `/balance` | `WALLET_BALANCE_CHECK_GENERAL` | `address`, `chain`, optional `token` |
 | `/supply` | `TOKEN_TOTAL_SUPPLY_VERIFY_GENERAL` | `token`, optional `chain` |
@@ -96,7 +96,7 @@ Then open `http://localhost:8787/gas?chain=ton`.
 - For tokens outside the known list (`token_known: false`), the result relies on what the token's own contract reports.
 - TON liquidity covers STON.fi pools only. Pool values trust what the pool contract reports, so a contract that imitates a pool can report false reserves.
 - `/authentic` cannot prove that a physical product is genuine. A correct check digit only shows that the number is well formed, and the answer says so.
-- Three miners did not pass validation. The network rejected `/route` three times: it answered every question, but no answer matched the reference, and the reason is not published. It rejected `/yield` twice, because the questions cover many more protocols than it reads. It rejected `/invoice` three times: the questions are about orders in web shops, with items, discounts and taxes, and this service reads payments on a blockchain. We do not count these three as working contributions.
+- `/route` has not passed validation. `/yield` and `/invoice` passed after we corrected them: the first now names the way that each rate was measured, the second also works out orders of web shops from the figures in the question. Then we saw that the network sent no question to `/yield`, although it was active: our file did not name the field `supply_apy`. An active miner is not always a miner that gets questions, so read the `warnings` of the registry.
 - `/route` compares one or two pools per route on Uniswap v3 and v2, PancakeSwap v3, SushiSwap, Curve and Aerodrome, and splits an order over at most two routes. It does not see private market makers, so an aggregator can be better for large orders.
 - `/at-block` does not give the number of transactions that an address received. On chains other than Ethereum and Polygon only one node keeps old states, and the answer says that nothing confirms it.
 - `/hashprice` covers Bitcoin only. It is income before electricity and pool fees. For a past block it uses the fees of that block alone, and gives no dollar value, because the price of that day is not read. The next difficulty is not rounded in the way that Bitcoin stores it, so it can be off by up to 0.05%.
