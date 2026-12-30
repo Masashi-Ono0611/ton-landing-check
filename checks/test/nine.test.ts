@@ -492,7 +492,7 @@ describe('packages', () => {
   it('does not give 0 flaws for a version that does not exist', async () => {
     const asked = web([['deps.dev', has('1.0.0', '1.1.0')]]);
     expect(await packages({ target: 'npm lodash 9.9.9' })).toMatchObject({ status: 'no_such_version', vulnerability_count: null, verdict: null });
-    expect(asked.some((u) => u.includes('osv'))).toBe(false);
+    expect(asked.some((u) => u.includes('osv'))).toBe(true); // a version that is gone can have been harmful
     web([['deps.dev', 404]]);
     expect(await packages({ target: 'npm nopkg 1.0.0' })).toMatchObject({ status: 'no_such_package', vulnerability_count: null });
   });

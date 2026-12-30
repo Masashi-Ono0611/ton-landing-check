@@ -57,6 +57,8 @@ export function target(text: string): Target | null {
     if (FILL.has(w.toLowerCase())) { before = w; continue; }
     names.push(w);
   }
+  // "safe to use in production": these are names of packages too, so they fall away only next to another name.
+  if (names.length > 1) { const real = names.filter((w) => !/^(?:use|used|production|prod|should|still|currently|now|today|we|i|my|our|app|project)$/i.test(w)); if (real.length === 1) names.splice(0, names.length, real[0]!); }
   // "npm php": the second word is the name.
   if (!names.length && spare) names.push(spare);
   if (!home && /[a-z\d\]]\s*==\s*\d/i.test(t) && !names[0]?.includes('/')) home = 'pypi';
@@ -68,7 +70,7 @@ export function target(text: string): Target | null {
 }
 
 type Versions = { versions: { versionKey: { version: string }; publishedAt?: string; isDefault: boolean; isDeprecated?: boolean }[] };
-type Vuln = { id: string; summary?: string; aliases?: string[]; withdrawn?: string; database_specific?: { severity?: string }; severity?: { type: string; score: string }[] };
+type Vuln = { id: string; summary?: string; aliases?: string[]; withdrawn?: string; database_specific?: { severity?: string; cwe_ids?: string[] }; severity?: { type: string; score: string }[] };
 const RANK = ['LOW', 'MODERATE', 'HIGH', 'CRITICAL'];
 
 /** One flaw often has a record in several databases. Records that share a name are one flaw. */
@@ -77,7 +79,7 @@ export function merge(all: Vuln[]) {
   for (const v of all.filter((x) => !x.withdrawn)) {
     const ids = new Set([v.id, ...(v.aliases ?? [])]);
     const mine = groups.filter((g) => [...ids].some((i) => g.ids.has(i)));
-    const one = { ids, grade: RANK.indexOf(v.database_specific?.severity?.toUpperCase().replace('MEDIUM', 'MODERATE') ?? ''), summary: v.summary ? clean(v.summary, 140) : null, bad: v.id.startsWith('MAL-') };
+    const one = { ids, grade: RANK.indexOf(v.database_specific?.severity?.toUpperCase().replace('MEDIUM', 'MODERATE') ?? ''), summary: v.summary ? clean(v.summary, 140) : null, bad: v.id.startsWith('MAL-') || (v.database_specific?.cwe_ids ?? []).includes('CWE-506') }; // CWE-506: harmful code was put in
     for (const g of mine) { for (const i of g.ids) one.ids.add(i); one.grade = Math.max(one.grade, g.grade); one.summary ??= g.summary; one.bad ||= g.bad; groups.splice(groups.indexOf(g), 1); }
     groups.push(one);
   }
@@ -154,6 +156,12 @@ export async function packages(q: { target: string }): Promise<Answer> {
   const newest = found.versions.find((x) => x.isDefault) ?? null;
   const pick = t.version ? has(found) : newest;
   const label = `${HOMES[home][0]} ${t.name}`;
+  if (!pick && t.version) {
+    // A harmful version is taken off the registry, so "it does not exist" would hide the one thing that matters.
+    const gone = merge(await known(home, home === 'composer' ? t.name.toLowerCase() : t.name, t.version).catch((e) => { if (e instanceof UpstreamError) return []; throw e; })).filter((g) => g.rank === 9);
+    const say = `${label} ${t.version} is reported as MALICIOUS: ${gone[0]?.id}${gone[0]?.summary ? ` (${gone[0].summary})` : ''}. It is not in the registry any more, so a copy can come only from a cache or a mirror. Do not install it. If a lock file names it, treat the machine that installed it, and its keys, as stolen.${newest ? ` The default version is now ${newest.versionKey.version}.` : ''}`;
+    if (gone.length) return { ...base, status: 'malicious', ...none, package: t.name, ecosystem: HOMES[home][0], version: t.version, verdict: 'Insecure', vulnerability_count: gone.length, issues: gone.slice(0, 20).map((f) => f.id), summary: say, answer: say };
+  }
   if (!pick) {
     const say = t.version ? `${label} has no version ${t.version}. A database would show 0 flaws for it, and that 0 means nothing.${newest ? ` The default version is ${newest.versionKey.version}.` : ''}` : `${label} has no default version. Give the version that you use.`;
     return { ...base, status: 'no_such_version', ...none, package: t.name, ecosystem: HOMES[home][0], version: t.version, summary: say, answer: say };

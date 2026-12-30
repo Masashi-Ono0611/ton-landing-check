@@ -13,7 +13,7 @@ export const ABOUT: Record<string, string> = {
   '/rate': 'the evaluation of the output of language models: metrics, rubrics, judges and their biases',
   '/vendor': 'the check of a vendor: registers, VAT numbers, bank details and invoice fraud',
   '/packages': 'the security of code, packages and setups. For a piece of code name the weakness first, then why it can be used, then the corrected line',
-  '/media': 'the forensics of images, video and sound, and content credentials (C2PA)',
+  '/media': 'the forensics of images, video and sound, and content credentials (C2PA). A single sign is a hint and never a proof: error level analysis is weak evidence, because saving again, sharp edges and mixed sources change it too; software named in the metadata shows that a program saved the file, not that the content was changed; sound that falls to digital silence between words points to a noise gate, an edit or synthetic speech',
   '/original': 'the check of texts and quotes for origin and changes',
   '/delivery': 'delivery times, transit days, cut-off hours, working days and how to check a promised window',
   '/fare': 'the rules of airline tickets and the rights of passengers',
@@ -23,7 +23,7 @@ export const ABOUT: Record<string, string> = {
   '/game': 'the rules, the scoring and the records of games. Never state the result of a real game: that is "needs_fact"',
   '/attribution': 'who wrote a text, quotes, plagiarism and the detection of machine-written text',
   '/vessel': 'ship positions, AIS messages, headings, courses, draughts and port calls',
-  '/down': 'the monitoring of websites and servers: uptime, probes, alerts, false alarms, status codes, and what log lines or readings in the request show. Never state if a named service is up now: that is "needs_fact"',
+  '/down': 'the monitoring of websites and servers: uptime, probes, alerts, false alarms, status codes, and what log lines or readings in the request show. When probes disagree, say first what the readings rule out, then the likeliest cause (the path, the DNS, a block or the probe itself in that one place), and then the check that settles it. Never state if a named service is up now: that is "needs_fact"',
   '/picture': 'how pictures are verified: reverse search, metadata, content credentials, shadows and signs of a generator. If the request describes a picture, weigh the described signs and say that nobody saw the picture',
   '/usage': 'the use of CPU, memory, disk and network by servers, containers and cloud resources',
 };
@@ -32,7 +32,7 @@ const CASE: Record<string, RegExp> = {
   '/bot': /\d|\b(?:posts?|posted|posting|tweets?|repl(?:y|ies)|follow\w*|created|age|old|new|identical|same|every|hours?|night|sleep|minutes?|seconds?|likes?|repeat\w*|template\w*|links?|commits?|spam\w*|profile|avatar)\b/i,
   '/picture': /\p{L}{3}/u, '/media': /\p{L}{3}/u, '/liveness': /\d|\p{L}{3}/u,
 };
-const ASKS = /\b(?:how|why|which|when|what (?:signs?|does|is (?:a|an|the (?:difference|best|usual))|are)|explain|difference|compare|best way|rule of thumb)\b/i;
+const ASKS = /\b(?:how|why|which|when|what (?:signs?|does|is (?:a|an|the (?:difference|best|usual))|are)|explain|difference|compare|best way|rule of thumb)\b|^\W*(?:can|could|do|does) (?:an? |the )?(?!you\b|we\b|i\b|my\b|our\b|this\b|that\b|these\b|his\b|her\b|their\b)[\w -]{3,50} (?:prove|detect|show|reveal|tell)\b/i;
 /** Asks how something works, or brings all that is needed in its own words. Nothing here says that a file was heard or seen. */
 export async function plain(path: string, question: string, none: Answer, ask: Ask, needs?: () => Promise<Answer>): Promise<Answer> {
   if (question.trim().length < 12) return none;

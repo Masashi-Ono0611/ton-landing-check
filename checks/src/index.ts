@@ -56,6 +56,7 @@ import { rewrite, write } from './draft.ts';
 import { upptime } from './upptime.ts';
 import { papers } from './papers.ts';
 import { binOf, listed, payment } from './payment.ts';
+import { fromPublished, onTime, promised } from './ontime.ts';
 import { UnknownPlace, type Cities } from './place.ts';
 import { power } from './power.ts';
 import { price, readFeed, type Open } from './price.ts';
@@ -235,7 +236,12 @@ export class Checker {
     else if (pathname === '/fare') { a = fare({ fare: get('fare') || get('question') }); const own = a.status === 'found' ? null : fareTerms(full('fare')); if (own) a = own; else if (a.status !== 'found') a = await given(a, full('fare'), WANTS.fare, this.ask); }
     else if (pathname === '/returns') { a = returns({ retailer: /\w/.test(get('retailer')) ? full('retailer') : get('question') }); const own = a.status === 'not_known' ? returnTerms(full('retailer')) : null; if (own) a = own; else if (/^(?:not_known|policy|maybe_excluded|holiday_rule_decides)$/.test(String(a.status))) a = await given(a, full('retailer'), WANTS.returns, this.ask); }
     else if (pathname === '/carrier') { a = carrier({ carrier: get('carrier'), area: get('area') }, await this.load<Cities>('cities.json')); if (!/^(?:served|not_served)$/.test(String(a.status))) a = await given(a, [get('carrier'), get('area'), get('question')].filter(Boolean).join('. '), WANTS.carrier, this.ask); }
-    else if (pathname === '/delivery') { a = delivery({ carrier: get('carrier'), route: get('route') }, await this.load<Cities>('cities.json')); if (a.status !== 'published' || /\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d|\b\d{4}-\d\d-\d\d\b|(?:mon|tues|wednes|thurs|fri|satur|sun)day/i.test(get('question'))) a = await given(a, [get('carrier'), get('route'), get('question')].filter(Boolean).join('. '), WANTS.delivery, this.ask); }
+    else if (pathname === '/delivery') { a = delivery({ carrier: get('carrier'), route: get('route') }, await this.load<Cities>('cities.json')); if (a.status !== 'published' || /\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d|\b\d{4}-\d\d-\d\d\b|(?:mon|tues|wednes|thurs|fri|satur|sun)day/i.test(get('question'))) {
+      const own = [get('question'), [get('carrier'), get('route')].filter((x, i, l) => x && l.indexOf(x) === i).join('. ')].filter(Boolean), towns = await this.load<Cities>('cities.json'), terms = own.map(promised).find(Boolean) ?? fromPublished(a);
+      const sum = own.map((t) => onTime(t, terms, towns)).find(Boolean);
+      if (sum) a = { ...a, ...sum, first_finding: a.status, source: `Counted by code from the dates and times of the question${/^(?:published|by_name|place_not_found)$/.test(String(a.status)) ? `. Also: ${a.source}` : ''}`, answer: `${sum.answer} These are the dates and times of your question; we do not see the tracking of the parcel.${/^published$/.test(String(a.status)) ? ` ${a.answer}` : ''}` };
+      else a = await given(a, own.join('. '), WANTS.delivery, this.ask);
+    } }
     else if (pathname === '/shipment') { const own = await shipment({ shipment: get('shipment') || get('question') }, await this.load<Cities>('cities.json'), Date.now(), this.open); a = await given(own, full('shipment'), WANTS.shipment, this.ask); if (a !== own) a = { ...a, answer: `${a.answer} Our own estimate, from public data: ${own.answer}` }; }
     else if (pathname === '/stock') a = await stock({ ticker: get('ticker') }, readFeed(this.open));
     else if (pathname === '/fx') a = await fx({ from_currency: get('from_currency'), to_currency: get('to_currency'), amount: get('amount') }, sources(this.open));
@@ -246,7 +252,10 @@ export class Checker {
     else if (pathname === '/air') a = await this.place(get('location'), async (location) => air({ location }, await this.load<Cities>('cities.json'), Date.now(), this.open));
     else if (pathname === '/travel') a = await travel({ route_or_flight: get('route_or_flight') }, Date.now(), this.open);
     else if (pathname === '/registry') a = await registry({ company: companyIn(get('company')).name, jurisdiction: get('jurisdiction') === get('company') || !get('jurisdiction') ? companyIn(get('company')).where || get('jurisdiction') : get('jurisdiction') });
-    else if (pathname === '/vendor') a = await vendor({ vendor: get('vendor'), vat_number: get('vat_number') });
+    else if (pathname === '/vendor') {
+      const all = `${get('vendor')} ${get('vat_number')} ${get('question')}`, lei = /\b[0-9A-Z]{18}\d{2}\b/.exec(all)?.[0], vat = /\d/.test(get('vat_number')) ? get('vat_number') : /\b[A-Z]{2}(?=[0-9A-Z]*\d{4})[0-9A-Z]{6,13}\b/.exec(all)?.[0] ?? get('vat_number');
+      a = lei && !/\bvat\b/i.test(all) ? await registry({ company: lei, jurisdiction: '' }) : await vendor({ vendor: get('vendor') || (vat ? get('question') : ''), vat_number: vat });
+    }
     else if (pathname === '/papers') a = await papers({ query: get('query') });
     else if (pathname === '/packages') a = await packages({ target: get('target') });
     else if (pathname === '/power') a = await power({ node_or_zone: get('node_or_zone'), interval_start: get('interval_start') }, this.open);
