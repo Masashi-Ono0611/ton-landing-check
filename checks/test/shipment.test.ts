@@ -36,7 +36,10 @@ describe('/shipment', () => {
   it('shows the start and each step, and does not count what the text denies', async () => {
     vi.stubGlobal('fetch', async () => new Response('', { status: 404 }));
     const a = await shipment({ shipment: 'container held at customs' }, none, now); expect(a.risk_level).toBe('severe'); expect(a.answer).toMatch(/48\.2%/); expect(a.answer).toMatch(/we did not check it/);
-    const b = await shipment({ shipment: 'container, no congestion reported' }, none, now); expect((b.factors as string[]).join()).not.toMatch(/congestion/);
+    const b = await shipment({ shipment: 'container, no congestion reported' }, none, now); expect((b.factors as string[]).some((f) => f.startsWith('congestion:'))).toBe(false); expect(b.delay_probability as number).toBeLessThan(0.52);
+    const e = await shipment({ shipment: 'Baltic ferry / short-sea berth Rotterdam (NLRTM) to Helsinki (FIHEL) under calm winds (12 km/h) and open port congestion status' }, none, now); expect(e.risk_level).toBe('low'); expect(e.lane).toEqual(['Rotterdam', 'Helsinki']);
+    expect((await shipment({ shipment: 'ferry, no available berths' }, none, now)).delay_probability).toBe(0.2); expect((await shipment({ shipment: 'Ro-Ro shipment' }, none, now)).delay_probability).toBe(0.2); expect(lane('truck from Atlantic City to Boston')).toEqual(['Atlantic City', 'Boston']);
+    const g = await shipment({ shipment: 'furniture shipment from overseas' }, none, now); expect(g.risk_level).toBe('moderate'); expect((g.factors as string[]).join()).toMatch(/ISPM 15/); expect(g.answer).toMatch(/customs holds/);
     const d = await shipment({ shipment: 'truck, customs backlog' }, none, now); expect((d.factors as string[]).filter((f) => /customs problem|congestion/.test(f))).toHaveLength(1);
     const c = await shipment({ shipment: 'goods, ready on 2027-02-10' }, none, now); expect((c.factors as string[]).join()).not.toMatch(/New Year/);
     await expect(shipment({ shipment: ' ?' }, none, now)).rejects.toThrow(/Give "shipment"/);

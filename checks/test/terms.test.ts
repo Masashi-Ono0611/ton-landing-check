@@ -4,6 +4,14 @@ import { fareTerms, returnTerms, shareTerms } from '../src/terms.ts';
 
 const NOW = Date.UTC(2026, 11, 30, 4), back = (q: string) => returnTerms(q, NOW)!, fare = (q: string) => fareTerms(q, NOW)!;
 describe('the terms in a question', () => {
+  it('reads plain terms, a day without a year, and "percent"', () => {
+    expect(back('Zenith Shoes. Terms: 30 days from delivery, unworn, 15% restocking fee. Delivered 2 December 2026, price 120 dollars, sent back 28 December. What do I get back?')).toMatchObject({ status: 'inside_terms', refund_amount: 102 });
+    expect(back('30-day returns. Delivered December 20, 2026, sent back Jan 25. Price $50.')).toMatchObject({ returnable: false });
+    expect(back('Window is 60 days from purchase. Bought 45 days ago, 200 dollars, 10 percent fee.')).toMatchObject({ refund_amount: 180 });
+    expect(returnTerms('Delivered 30 days ago. Can I return it?', NOW)).toBeNull(); expect(returnTerms('Payment terms: 30 days. Delivered 5 days ago. Can I return it?', NOW)).toBeNull();
+    expect(back('14-day returns. Delivered 1 December 2026. A size 10 may fit. Sent back 10 December 2026.')).toMatchObject({ returnable: true });
+    expect(back('30-day returns. Delivered 5 days ago. Price $100. 100 percent restocking fee.')).toMatchObject({ refund_amount: 0 });
+  });
   it('works out a return by the rule that the question gives', () => {
     expect(back('Two items ($100 + $60) shipped 14 days ago; buyer keeps $100 item, returns unopened $60 item. Policy: 30-day return, 10% restocking fee only on opened boxes, $8 return label deducted.')).toMatchObject({ status: 'inside_terms', returnable: true, refund_amount: 52 });
     expect(back('Tent bought 40 days ago, opened. Terms: 45-day member return, free. Approve or deny?').answer).toMatch(/^Approve/);

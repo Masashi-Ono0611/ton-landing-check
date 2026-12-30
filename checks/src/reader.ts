@@ -11,7 +11,7 @@ type Reply = { choices?: { message?: { content?: string | null } }[]; response?:
 const small = (reasoning_effort: string) => ['@cf/openai/gpt-oss-20b', { reasoning_effort }, 25] as const, large = (reasoning_effort: string) => ['@cf/openai/gpt-oss-120b', { reasoning_effort }, 25] as const;
 const FIRST = { low: small('low'), medium: small('medium'), strong: large('low'), think: large('medium') };
 const SECOND = ['@cf/meta/llama-4-scout-17b-16e-instruct', {}, 15] as const;
-/** The free allowance of the day is used up. Another model would fail in the same way. */
+/** The allowance of the day is used up. Another model would fail in the same way. */
 export class Spent extends Error {}
 /** No model gave a usable reply in time. */
 export class Silent extends UpstreamError {}
@@ -56,7 +56,7 @@ export const input = (s: string, name: string) => {
   return t;
 };
 const silent = { status: 'not_checked', source: 'none', answer: 'Not checked: the language model behind this check gave no usable reply in time. Try again in a minute. This says nothing about your text, neither good nor bad.' };
-const spent = { status: 'not_checked', source: 'none', answer: 'Not checked: the free daily allowance of the language model behind this check is used up. It comes back at 00:00 UTC. This says nothing about your text, neither good nor bad.' };
+const spent = { status: 'not_checked', source: 'none', answer: 'Not checked: the daily allowance of the language model behind this check is used up. It comes back at 00:00 UTC. This says nothing about your text, neither good nor bad.' };
 export const quota = async (work: () => Promise<Answer>, empty: object): Promise<Answer> => { try { return await work(); } catch (e) { if (e instanceof Spent) return { ...empty, ...spent, as_of: new Date().toISOString() }; if (e instanceof Silent) { console.error(String(e)); return { ...empty, ...silent, as_of: new Date().toISOString() }; } throw e; } };
 
 /** Same letters for a comparison: one kind of quotation mark, dash and space. The length stays the same, so a position fits both. */

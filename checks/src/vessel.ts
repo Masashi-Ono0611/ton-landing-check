@@ -15,11 +15,15 @@ export const imoOk = (n: string) => /^\d{7}$/.test(n) && [...n.slice(0, 6)].redu
 const KIND: Record<number, string> = { 3: 'fishing, towing or work vessel', 4: 'high-speed craft', 5: 'tug, pilot or rescue vessel', 6: 'passenger ship', 7: 'cargo ship', 8: 'tanker', 9: 'other type' };
 const DOES = ['under way with engine', 'at anchor', 'not under command', 'with restricted movement', 'limited by her draught', 'moored', 'aground', 'fishing', 'under sail'];
 /** "MSC ANNA (IMO 9777204)" has a number, "Where is the Finnmaid?" has a name. */
+/** With a number at hand, a phrase like this is the question and not the name of a ship. */
+const ASKS = /^(?:reading|validate|verify|check|confirm|using|per|according|based|audit|at|in|on|from|by|with)\b|\b(?:AIS|archive|snapshot|speed|position|course|heading|coordinates|report|record|feed)\b/i;
+/** A past moment that the question names, for example "2025-05-09 00:44:48 UTC". */
+const moment = (t: string, now: number) => { const m = /\b(20\d\d-\d\d-\d\d)(?:[T ](\d\d:\d\d(?::\d\d)?))?/.exec(t), at = m ? Date.parse(`${m[1]}T${m[2] ?? '23:59'}Z`) : NaN; return at < now - 86_400_000 ? `${m![1]}${m![2] ? ` ${m![2]} UTC` : ''}` : null; };
 export function wanted(text: string): { mmsi: string | null; imo: string | null; name: string | null } {
   const imo = /\bIMO\D{0,12}(\d{7})(?!\d)/i.exec(text)?.[1] ?? /(?<!\d)(\d{7})(?!\d)/.exec(text)?.[1] ?? null, mmsi = /(?<!\d)([2-7]\d{8})(?!\d)/.exec(text)?.[1] ?? null;
   const named = /"([^"]{2,40})"/.exec(text)?.[1] ?? text.replace(/\b(?:IMO|MMSI)\b\D{0,12}\d*/gi, ' ').replace(/\d{7,}/g, ' ').replace(/[?.!,;:()].*$/s, (x) => (/^[?.!,;:()\s]*$/.test(x) ? '' : x.replace(/^[^\p{L}]*$/su, ''))).split(/[?!;:(,]/)[0]!
     .replace(/^\s*(?:please\s+)?(?:(?:what|where|give|show|find|track|report|locate)\b(?:\s+(?:is|are|me|us|the|current|latest|last|live|ais|reported|position|speed|heading|course|draft|draught|destination|location|and|of|for|to|declared|telemetry|status))*)\s*/i, '').replace(/^\s*(?:(?:the|of|for|vessel|ship|cargo|container|tanker|ferry|cruise|bulk carrier|m\/?v|m\/?t|m\/?s|s\/?s)\s+)+/i, '').replace(/\s+(?:right now|now|currently|today|at the moment|heading|located)\b.*$/i, '').trim();
-  return { mmsi, imo, name: clean(named, 40).length > 1 && /\p{L}{2}/u.test(named) ? clean(named, 40) : null };
+  return { mmsi, imo, name: clean(named, 40).length > 1 && /\p{L}{2}/u.test(named) && !((mmsi || imo) && ASKS.test(named)) ? clean(named, 40) : null };
 }
 /** The time in an AIS message has no year. */
 export function due(n: number, now: number): number | null {
@@ -39,15 +43,16 @@ async function known(w: { mmsi: string | null; imo: string | null; name: string 
   return fit.length === 1 ? { name: clean(fit[0]!.labels!.en!.value, 60), about: clean(fit[0]!.descriptions?.en?.value ?? '', 120), imo: one(fit[0]!.claims, 'P458'), mmsi: one(fit[0]!.claims, 'P587') } : null;
 }
 
-export async function vessel(q: { vessel: string }, open: Open = new Map(), now = Date.now()): Promise<Answer> {
+export async function vessel(q: { vessel: string; question?: string }, open: Open = new Map(), now = Date.now()): Promise<Answer> {
   const text = clean(q.vessel, 2000), w = wanted(text); if (!text || (!w.mmsi && !w.imo && !w.name)) throw new InputError('Give "vessel": a name, a 9-digit MMSI or a 7-digit IMO number.');
   const base = { as_of: new Date(now).toISOString(), source: 'Fintraffic / digitraffic.fi, license CC BY 4.0; Wikidata (CC0) for the names of ships' }, none = { vessel: w.name ?? (w.imo ? `IMO ${w.imo}` : `MMSI ${w.mmsi}`), speed_knots: null, latitude: null, longitude: null, course_deg: null, observed_at: null };
   if (w.imo && !w.mmsi && !imoOk(w.imo)) return { ...base, status: 'wrong_number', ...none, answer: `${w.imo} is not an IMO number: its last digit does not fit the other six. No ship can have it, so any position for it would be made up. Check the number.` };
-  const ships = await cached(open, 'ships', 300, async () => { const l = await grabJson<Ship[]>(`${API}/vessels`, HEAD, 12, 2, 400, true); if (!l || l.length < 20) throw new Error('no ships'); return l; }).catch(() => null);
+  const past = moment(`${text} ${q.question ?? ''}`, now), ships = await cached(open, 'ships', 300, async () => { const l = await grabJson<Ship[]>(`${API}/vessels`, HEAD, 12, 2, 400, true); if (!l || l.length < 20) throw new Error('no ships'); return l; }).catch(() => null);
   const same = (ships ?? []).filter((s) => (w.mmsi ? String(s.mmsi) === w.mmsi && (!w.imo || !s.imo || String(s.imo) === w.imo) : w.imo ? String(s.imo) === w.imo : plain(s.name ?? '') === plain(w.name!)));
   if (!w.mmsi && same.length > 1) return { ...base, status: 'several_ships', ...none, candidates: same.slice(0, 6).map((s) => `${clean(s.name, 30)}, MMSI ${s.mmsi}`), answer: `${same.length} ships near Finland have the name ${clean(w.name ?? '', 40)}: MMSI ${list(same.slice(0, 6).map((s) => String(s.mmsi)))}. Ask with the MMSI or the IMO number.` };
   const other = w.mmsi && w.imo ? (ships ?? []).find((s) => String(s.mmsi) === w.mmsi && s.imo && String(s.imo) !== w.imo) : null;
   if (other) return { ...base, status: 'numbers_do_not_fit', ...none, answer: `The two numbers are of different ships: MMSI ${w.mmsi} reports IMO ${other.imo} (${clean(other.name, 40)}), and you gave IMO ${w.imo}. We give no position until you say which ship you mean.` };
+  if (past) return { ...base, status: 'no_archive', ...none, vessel: (same.length === 1 && clean(same[0]!.name, 40)) || none.vessel, mmsi: w.mmsi, imo: w.imo, answer: `No speed, position or course can be given for ${(same.length === 1 && clean(same[0]!.name, 40)) || none.vessel} at ${past}: the question holds no AIS line of that time that we can read, and we keep no archive. We read the live feed of Finland only${w.mmsi && LAND[w.mmsi.slice(0, 3)] ? `. The MMSI ${w.mmsi} belongs to a radio licence of ${LAND[w.mmsi.slice(0, 3)]}` : ''}. Put the line of the archive into the question (time, latitude, longitude, SOG, COG, heading), and we read it out and check it.` };
   const ship = same[0], mmsi = ship ? String(ship.mmsi) : w.mmsi;
   const f = mmsi ? await grabJson<Spot>(`${API}/locations?mmsi=${mmsi}`, HEAD, 10).then((r) => r?.features?.[0] ?? null).catch(() => undefined) : null, p = f?.properties, at = f?.geometry?.coordinates;
   if (!p || !at) {

@@ -158,7 +158,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 - **A valid VAT number can belong to somebody else.** A false invoice can carry the real number of a real company. `/vendor` compares the names. Germany does not show the name, so there we say "valid, owner not confirmed".
 - **Term SOFR is not SOFR**, and LIBOR has ended. `/rates` does not give a similar rate in place of the one that was asked for.
 - **"DD" is also called Germany.** Our country list first took the old code of East Germany, and every German company was "not found". A test of 16 real companies showed it before release.
-- **The answer to a text is kept for up to 24 hours** (3 hours when it reads a page), under a hash of the question, so that the same question does not use up the free allowance. An answer can quote your text, for example a corrected sentence. A timer empties the whole store at most about a day after the first entry. So do not send secrets.
+- **The answer to a text is kept for up to 24 hours** (3 hours when it reads a page), under a hash of the question, so that the same question does not use up the allowance of the day. An answer can quote your text, for example a corrected sentence. A timer empties the whole store at most about a day after the first entry. So do not send secrets.
 - **We do not repeat a card number**, and we do not write it to our own error log.
 
 ## Limits
@@ -190,7 +190,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 - `/ports` reads the scan that you paste. It connects to a public host only on the ports that you name, three at most, and it never scans a range.
 - `/original` finds a text only if one of its sources holds it. "Not verified" does not mean that a text is false.
 - `/hash` knows files, and it does not see the file itself. `/parcel` checks the number and sees no scans of a carrier.
-- Cost so far: 0. It runs on the free plan of Cloudflare Workers.
+- Cost so far: data 0; hosting 5 USD, for one month of the paid plan of Cloudflare Workers from 30 December 2026. Before that it ran on the free plan. The models stop at 100,000 neurons a day (at most about 1 USD), because everybody can call them without a key.
 
 ## Sources
 

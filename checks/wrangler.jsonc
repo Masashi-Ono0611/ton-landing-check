@@ -4,7 +4,7 @@
   "compatibility_date": "2026-08-01",
   // Serves the registration YAML files as they are, and lists.json, which holds the sanctions lists.
   "assets": { "directory": "./yaml", "binding": "ASSETS" },
-  // Language models for /grammar, /extract and /review. The free plan ends with an error, not with a bill.
+  // Language models for the checks of texts. The paid plan bills them, so src/budget.ts sets a limit for each day.
   // The number of the deployed version: an answer that an older version kept is not given again.
   "version_metadata": { "binding": "VERSION" },
   "ai": { "binding": "AI", "remote": true },

@@ -1,7 +1,7 @@
 import type { Answer } from './errors.ts';
 
 /*
- * The language models have a free allowance for the day. The same question often comes twice or more, so its answer is kept for some hours.
+ * The language models have an allowance for the day. The same question often comes twice or more, so its answer is kept for some hours.
  * Kept is the answer under a hash of the question. An answer can quote the text, so the whole store is emptied by an alarm at most a day later. "as_of" stays the time of the first answer.
  */
 export type Store = { get(key: string): Promise<unknown>; put(key: string, value: unknown): Promise<void>; deleteAll(): Promise<void>; getAlarm(): Promise<number | null>; setAlarm(at: number): Promise<void> };

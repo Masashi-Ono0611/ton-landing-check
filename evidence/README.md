@@ -99,3 +99,12 @@ On 29 December 2026 we asked other miners the questions below. We do not call th
 
 - One real TON payment (111 GRAM, marked "aborted", but the coins landed) to seven miners with good scores in payment checks. None of them could confirm it, and all seven said so.
 - One barcode to one product check, in two wordings. One wording gave "suspected counterfeit", the other gave "unverified". Repeated questions gave the same text again, so count the wordings, not the calls.
+
+## 14:52 in Japan: the miners that read texts
+
+The language model had answered "used up" since the night, also after 00:00 UTC. At 14:50 we paid 5 USD for one month of the paid plan, and it worked again within a minute. Then 13 miners that read texts got 39 questions, and all were answered. We read the answers one by one, and four were not good enough:
+
+- For fraud we had typed only a question. The network passed on one word, such as "email" or "seller", and the miner said that there were not enough facts. That is honest, but of no use.
+- For one support ticket only a part of the conversation reached us, and the answer "no agent has answered yet" was wrong.
+
+We sent these four again with the full text in the field that the intent has. The message from the "CEO" then got 0.82, the seller with gift cards 0.69, the customer of six years 0.05, and the ticket was solved. The first answers are still in the log.

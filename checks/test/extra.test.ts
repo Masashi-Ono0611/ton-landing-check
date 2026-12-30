@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import worker, { Checker } from '../src/index.ts';
 
-const model = (answer: Record<string, unknown>, asked: string[] = []) => ({ AI: { run: async (_m: string, i: { messages: { content: string }[] }) => { asked.push(i.messages.map((m) => m.content).join('\n')); return { response: JSON.stringify(answer) }; } } }) as never;
+const budget = { idFromName: () => 0, get: () => ({ fetch: async () => Response.json({ sum: 0 }) }) };
+const model = (answer: Record<string, unknown>, asked: string[] = []) => ({ CHECKER: budget, AI: { run: async (_m: string, i: { messages: { content: string }[] }) => { asked.push(i.messages.map((m) => m.content).join('\n')); return { response: JSON.stringify(answer) }; } } }) as never;
 const get = async (env: never, path: string, q: Record<string, string>) => (await (await new Checker(undefined, env).fetch(new Request(`https://x.test${path}?${new URLSearchParams(q)}`))).json()) as Record<string, unknown>;
 describe('the facts of the question', () => {
   it('come before our own finding', async () => {

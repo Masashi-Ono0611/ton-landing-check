@@ -42,6 +42,11 @@ describe('/attribution', () => {
     expect(k('* Alice never said: We choose the sea and sail away tomorrow.')?.kind).toBe('disputed'); expect(k('* We choose the sea and sail away tomorrow.\n** From her diary. Often misattributed to Bob Gray.')?.kind).toBe('sourced'); expect(k('* We choose the sea and sail away tomorrow.\n** Often misattributed to Alice Green.')?.kind).toBe('disputed');
     expect(k('* No matter what, we choose the sea and sail away tomorrow.')).toMatchObject({ kind: 'sourced', turned: false, cut: false }); expect(k('* The love of money is the root of all evil.', 'Money is the root of all evil')).toMatchObject({ cut: true });
   });
+  it('calls a text a paraphrase of a standard, but not when only one of the two has a "not"', async () => {
+    vi.stubGlobal('fetch', async () => new Response('Intro. Clients MUST NOT send passwords over an unencrypted connection to the server. End.'));
+    expect(await attribution({ text: 'Clients must not transmit passwords over any unencrypted connection.', question: 'Is this paraphrased from RFC 9999?' })).toMatchObject({ status: 'paraphrased', verdict: 'Paraphrased' });
+    expect(await attribution({ text: 'Clients must transmit passwords over any unencrypted connection.', question: 'Is this paraphrased from RFC 9999?' })).toMatchObject({ status: 'differs_in_not', verdict: 'Unverifiable' });
+  });
   it('gives a verdict with the remark of the page', async () => {
     wiki(); expect(await attribution({ text: '"Patience is a door that opens both ways" - Ruth Vale' })).toMatchObject({ status: 'misattributed', verdict: 'Likely fabricated', answer: expect.stringContaining('calendar of 1998') });
     expect(await attribution({ text: '"Small rivers make the great sea in the end" - Ruth Vale' })).toMatchObject({ status: 'authentic', verdict: 'Authentic' }); expect(await attribution({ text: '"Nobody ever wrote this line at all" - Ruth Vale' })).toMatchObject({ status: 'not_found', verdict: 'Unverifiable' });
