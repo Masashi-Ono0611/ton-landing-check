@@ -91,6 +91,7 @@ const API = 'https://en.wikipedia.org/w/api.php?', wikiUrl = (t: string) => `htt
 type Pages = { query?: { pages?: { title: string; index?: number; revisions?: { slots: { main: { content: string } } }[] }[] } };
 const texts = async (q: Record<string, string>) => ((await grabWiki<Pages>(`${API}${new URLSearchParams({ action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main', format: 'json', formatversion: '2', ...q })}`, 12))?.query?.pages ?? []).filter((p) => p.revisions?.[0]).sort((a, b) => (a.index ?? 0) - (b.index ?? 0)).map((p) => ({ title: p.title, text: p.revisions![0]!.slots.main.content }));
 
+const FINALS: [RegExp, string][] = [[/\bclub world cup\b/i, 'FIFA Club World Cup'], [/\bchampions league\b/i, 'UEFA Champions League'], [/\bconference league\b/i, 'UEFA Conference League'], [/\beuropa league\b/i, 'UEFA Europa League'], [/\bFA cup\b/i, 'FA Cup'], [/\b(?:EFL|carabao|league) cup\b/i, 'EFL Cup'], [/\bcopa del rey\b/i, 'Copa del Rey'], [/\bDFB[- ]?pokal\b/i, 'DFB-Pokal'], [/\bcoppa italia\b/i, 'Coppa Italia'], [/\bcoupe de france\b/i, 'Coupe de France'], [/\blibertadores\b/i, 'Copa Libertadores']];
 /** A final has a page of its own: "2026 FIFA World Cup final", "Super Bowl LX". */
 export function final(title: string, text: string): Game | null {
   const g = (k: string) => { const v = new RegExp(`\\n\\s*\\|\\s*(?:${k})\\s*=([^\\n]*)`, 'i').exec(text)?.[1]?.trim(); return v ? cell(v.replace(/<ref[\s\S]*$/, '')) : ''; }, raw = new RegExp('\\n\\s*\\|\\s*(?:date|game_date|date_game)\\s*=([^\\n]*)', 'i').exec(text)?.[1] ?? '';
@@ -158,6 +159,12 @@ export async function game(q: { game: string }, now = Date.now(), files: Files =
   if (title && of && !when?.named && !/\bgame\s+(?:\d|one|two|three|four|five|six|seven)\b/i.test(text)) {
     const page = `${of} ${/nba/i.test(title[1]!) ? 'NBA Finals' : /world/i.test(title[1]!) ? 'World Series' : 'Stanley Cup Final'}`, p = (await texts({ titles: page, redirects: '1' }))[0], s = p && series(p.text);
     if (s) return { ...none, status: 'final', winner: s.won, runner_up: s.lost, series: `${s.games[0]}-${s.games[1]}`, source: FROM, sources: [wikiUrl(p.title)], as_of, answer: `${s.won} won the ${page}. They beat ${s.lost} ${s.games[0]}-${s.games[1]} in games. One page holds this result: ${wikiUrl(p.title)} .` };
+  }
+  // "PSG v Inter, Champions League final 2025": a final has a page of its own, and the pages of a season can miss it.
+  const cup = FINALS.find(([r]) => r.test(text))?.[1], ends = /\b(20\d\d|19\d\d)(?:\s*[-–/]\s*(?:20|19)?(\d\d)\b)?/.exec(text), end = ends ? String(+ends[1]! + (ends[2] && +ends[2] === (+ends[1]! + 1) % 100 ? 1 : 0)) : null;
+  if (cup && end && t.length === 2 && /\bfinal\b/i.test(text) && !/\b(?:semi|quarter)[- ]?finals?\b|\b(?:women\W?s?|youth|u-?\d\d)\b|\b(?:first|second|1st|2nd) leg\b/i.test(text)) {
+    const p = (await texts({ titles: `${end} ${cup} final`, redirects: '1' }))[0], f = p && / final$/i.test(p.title) && p.title.startsWith(end) ? final(p.title, p.text) : null;
+    if (f && f.day <= today && t.every((x) => isTeam(f.home, x) || isTeam(f.away, x))) return give(f, [wikiUrl(p!.title)], '', `The page of this final holds the result: ${wikiUrl(p!.title)} .`);
   }
   if (t.length && !(t.length < 2 && /\b(?:final|super bowl|world cup)\b/i.test(text))) {
     const league = t[0]!.league, aim = when?.named ? when.to : now, iso = (n: number) => new Date(n).toISOString().slice(0, 10);

@@ -47,7 +47,7 @@ it('answers the question before the number', async () => {
 it('keeps two different figures apart, whatever the model says', async () => {
   const says = async () => ({ differences: [], relation: 'same', scale: 5, reply: 'Yes, the same.', about: 'texts' }), near = async () => [[1, 0], [1, 0]];
   expect(await similar({ text: '', first: '10 cats', second: '20 cats', question: 'Do these mean the same?' }, says, near)).toMatchObject({ status: 'close_words_other_meaning' });
-  expect(await similar({ text: '', first: 'about one hour and ten minutes', second: 'about 70 minutes', question: 'Do these mean the same?' }, says, near)).toMatchObject({ status: 'compared' });
+  expect(await similar({ text: '', first: 'about one hour and ten minutes', second: 'about 70 minutes', question: 'Do these mean the same?' }, says, near)).toMatchObject({ status: 'similar' });
 });
 it('gives the choice among three texts without a grade of two of them', async () => {
   const q = 'Which is closer to the reference, 1 or 2? Reference: "A dog runs." 1: "A hound runs." 2: "A cat sleeps."', says = async () => ({ a: 'A dog runs.', b: 'A hound runs.', differences: [], relation: 'same', scale: 5, reply: '1 is closer.', about: 'choice' });
@@ -76,6 +76,6 @@ it('calculates a cosine and does not take the number of the model', async () => 
 });
 it('matches a bare query against the two texts and does not answer it', async () => {
   const q = { text: '', first: 'Instructions for returning a home router to its factory settings.', second: 'How do I reset my watch?', question: 'How do I reset my router?' }, says = async () => ({ nearer: 'first', reasons: ['It speaks of the same router; the other text is about a watch.'] });
-  expect(await similar(q, says, async () => { throw new Error('no vectors are needed'); })).toMatchObject({ status: 'chosen', answer: expect.stringMatching(/^Text 1 is nearer in meaning to "How do I reset my router\?"/) });
+  expect(await similar(q, says, async () => { throw new Error('no vectors are needed'); })).toMatchObject({ status: 'text_1_is_nearer', answer: expect.stringMatching(/^Text 1 is nearer in meaning to "How do I reset my router\?"/) });
   for (const s of ['Are these two sentences equivalent in meaning?', 'Same?', 'Rate 0 to 5', '두 문장이 같은 뜻인가요?', 'Is A like B?', 'Duplicates?', 'Do the descriptions conflict?']) expect(bareQuery(s), s).toBe(false);
 });

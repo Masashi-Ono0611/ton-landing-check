@@ -115,7 +115,8 @@ describe('/similar', () => {
     const q = { text: '', first: 'It was approved for 500.', second: 'It was not approved for 500.' };
     expect(await similar(q, says({ relation: 'opposite', differences: [{ in_a: 'approved', in_b: 'not approved', kind: 'negation' }] }), near)).toMatchObject({ status: 'close_words_other_meaning', relation: 'opposite' });
     expect(await similar({ ...q, second: 'It was approved for 900.' }, says({ relation: 'related', differences: [] }), near)).toMatchObject({ status: 'close_words_other_meaning', numbers_differ: true });
-    expect(await similar(q, says({ relation: 'same', differences: [] }), near)).toMatchObject({ status: 'compared' });
+    expect(await similar(q, says({ relation: 'same', differences: [] }), near)).toMatchObject({ status: 'not_graded' });
+    for (const [relation, scale, status] of [['same', 5, 'similar'], ['related', 1.5, 'weakly_related'], ['unrelated', 0, 'not_similar'], ['unrelated', 1, 'not_similar'], ['part', 3, 'partly_similar']] as const) expect(await similar({ ...q, first: 'The dog ran home.', second: 'A dog went home.' }, says({ relation, differences: [], scale }), async () => [[1, 0], [0.6, 0.8]])).toMatchObject({ status });
   });
 });
 

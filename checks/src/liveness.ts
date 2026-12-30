@@ -70,6 +70,9 @@ const POINTS: [RegExp, string][] = [
 function explain(text: string): string {
   const all = POINTS.filter(([r]) => r.test(text)), pair = /\b(?:difference|differ|versus|vs\.?|compare\w*)\b/i.test(text) && POINTS.indexOf(all[0]!) >= 5, out = all.slice(0, pair ? 2 : 1).map(([, t]) => t);
   if (!out.length) out.push('A liveness check asks one thing: was a living person before the camera, and not a photo, a screen, a mask or an injected video? It does not say who the person is; that is the face match. And it does not say that the document is real. KYC is done only when all three hold.');
+  // "Does iProov pass level 2?" asks about one product. We hold no report of a lab, and say that before the general part.
+  const who = /\b(?:does|did|do|is|are|was|were|has|have|will|can)\s+((?:[A-Z]|i[A-Z])[\p{L}\p{N}.-]*(?:\s+[A-Z][\p{L}\p{N}.-]*){0,2})/u.exec(text.replace(/^[A-Z]/, (c) => c.toLowerCase()))?.[1];
+  if (who && !/^(?:ISO|IEC|APCER|BPCER|IAPMR|PAD|NIST|FIDO|KYC|GDPR|BIPA|iBeta|I|AI|EU|US|UK|Level|Presentation|Attack|Liveness|Face|Facial|Biometric\w*|Passive|Active|Spoof\w*|Deepfake\w*|Injection|The|This|That|My|Our|Your|A|An)\b/.test(who) && /\b(?:pass(?:ed|es)?|certif\w*|complian\w*|comply|conform\w*|meet|hold|get|got|achieve\w*|score[ds]?|tested|level|accredited|approved)\b/i.test(text)) out.unshift(`We cannot confirm this for ${who}: we hold no test report of any provider. The proof is the letter of an accredited lab, which names the product, its version, the level and the date. Ask ${who} for that letter, and compare the version with the one that you use.${/\blevel\b/i.test(text) ? ' ISO/IEC 30107-3 itself sets no levels: level 1 and level 2 are names from the test plans of labs such as iBeta.' : ''}`);
   return out.join(' ');
 }
 /** The record of a file: its name and its size are facts that stand in the text. They say nothing about life. */
