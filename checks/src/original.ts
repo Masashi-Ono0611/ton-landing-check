@@ -1,3 +1,4 @@
+import { attribution, parts, speaker, type Verdict } from './attribution.ts';
 import { InputError, clean, type Answer } from './errors.ts';
 import { grab, grabJson, grabWiki, list } from './get.ts';
 import { target } from './health.ts';
@@ -77,6 +78,11 @@ const told = (c: Change) => (c.kind === 'changed' ? `"${clean(c.here, 120)}" sta
 export async function original(q: { content: string }): Promise<Answer> {
   const raw = q.content.slice(0, 12_000); if (!raw.trim()) throw new InputError('Give "content": the text to verify, and the link of its source if you know it.');
   const as_of = new Date().toISOString(), link = /https?:\/\/[^\s"'<>)\]]+/i.exec(raw)?.[0].replace(/[.,;]+$/, '') ?? null, sum = /\b[0-9a-f]{64}\b/i.exec(raw)?.[0].toLowerCase() ?? null, rfc = /\bRFC[\s-]?(\d{1,5})\b/i.exec(raw)?.[1] ?? null;
+  // A citation is not a text to compare. Its DOI tells if the work exists and if the details are those of the work.
+  if (!split(raw).other && /\b10\.\d{4,9}\/\S/.test(raw) && raw.split(/\s+/).length < 80 && !/["“”]\S+\s+\S+\s+\S+\s+\S+/.test(raw)) {
+    const c = await attribution({ text: raw }).catch(() => null), as = ({ citation_found: 'genuine', wrong_doi: 'altered', details_differ: 'altered', no_such_doi: 'no_such_work' } as Record<string, string>)[String(c?.status)];
+    if (c && as) return { status: as, equal_share: null, compared_with: 'the DOI register', original: null, source: c.source ?? 'doi.org', as_of, answer: c.answer };
+  }
   const pair = split(raw), { text, about, other } = pair.other || !link ? pair : split(raw.replace(link, ' ')), n = words(text).length;
   const bare = !about && !other && text === flat(raw).trim();
   const base = { words: n, differences: [] as Change[], compared_with: null as string | null, as_of };
@@ -93,6 +99,11 @@ export async function original(q: { content: string }): Promise<Answer> {
   if (!pages.length || (rfc && !lay(text, pages[0]!.text))) { const more = await search(text, about); pages = more.pages; failed.push(...more.failed); }
   const fits = pages.flatMap((p) => { const m = lay(text, p.text, !!other); return m && (named || m.share >= 0.75) ? [{ ...m, page: p }] : []; }).sort((p, q) => q.share - p.share || p.changes.length - q.changes.length || weight(p.page) - weight(q.page)), top = fits[0];
   const gone = failed.length ? ` Not read: ${list([...new Set(failed)])}.` : '', at = (p: Page) => `${p.name}${p.url ? ` (${p.url})` : ''}`;
+  // The words can be right and the name under them wrong. Both must fit before we say "genuine".
+  const say = named ? null : parts({ text: raw }), v: Verdict | null = say?.about ? await speaker(say.quote, say.about).catch(() => null) : null, o = v?.own;
+  if (o && (o.kind === 'misattributed' || o.kind === 'disputed')) return { ...base, status: o.kind === 'misattributed' ? 'wrong_name' : 'name_in_doubt', compared_with: `Wikiquote: ${o.page}`, original: o.line, source: o.url, answer: `Not genuine as it is given: ${o.kind === 'misattributed' ? `the line is wrongly given to ${o.page}` : `no first source shows that ${o.page} said it`}. The page of ${o.page} on Wikiquote (${o.url}) lists it among the lines ${o.kind === 'misattributed' ? 'that are misattributed' : 'in doubt'}.${o.note ? ` Its remark: "${o.note}"` : ''} The words themselves are a well-known line, but the name under them is not proven.` };
+  if ((!top || (weight(top.page) > 0 && !top.changes.length)) && o?.kind === 'sourced' && o.share >= 0.98 && !o.turned) return { ...base, status: 'genuine', equal_share: 100, compared_with: `Wikiquote: ${o.page}`, original: o.line, source: o.url, answer: `Genuine: the line stands on the page of ${o.page} on Wikiquote (${o.url}), among the lines with a source.${o.note ? ` The page says: "${o.note}"` : ''}` };
+  if (top && !top.changes.length && (weight(top.page) > 0 || v?.other?.kind === 'sourced') && v?.named.length && (!o || o.kind === 'about') && !v.book) return { ...base, status: 'name_in_doubt', equal_share: 100, compared_with: top.page.name, original: clean(top.passage, 600), source: top.page.url, answer: `The wording is genuine, but the name is not confirmed: all ${n} words stand in ${top.page.name} (${top.page.url}), while the page of ${v.named[0]} on Wikiquote does not hold this line.` };
   if (!top) return { ...base, status: 'not_verified', ...(bare && !named ? { loose: true } : {}), source: pages.map((p) => p.url).filter(Boolean).slice(0, 3).join(' ') || 'none', answer: named ? `Not verified: this text does not stand on ${at(pages[0]!)}, also not with a few other words.${gone}` : `Not verified: we found no original of this text in Wikisource, Wikiquote, Wikipedia or the Federal Register, so we cannot say that it is genuine or altered. Compare it with the copy on the site of the one who published it; send its link with the text and we compare each word.${gone}` };
   const same = !top.changes.length, others = fits.slice(1).filter((f) => !f.changes.length).length;
   return { ...base, status: same ? 'genuine' : 'altered', equal_share: Math.round(top.share * 1000) / 10, ...(bare && !named && weight(top.page) === 2 ? { loose: true } : {}), differences: top.changes.slice(0, 12), compared_with: top.page.name, original: clean(top.passage, 600), source: top.page.url || 'the original that you gave',

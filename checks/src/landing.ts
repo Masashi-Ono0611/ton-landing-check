@@ -1,0 +1,67 @@
+import { InputError, clean, type Answer } from './errors.ts';
+import { list } from './get.ts';
+import { target } from './health.ts';
+import type { Open } from './price.ts';
+import { BRANDS, registered, scan, within } from './scan.ts';
+
+/*
+ * A link can be on no list and still open a trap. So this check opens the page where the link ends, runs nothing of it, and reads what it asks for:
+ * a password that goes to another site, the login page of a brand under a foreign name, the secret words of a wallet, a command to paste, a program to run.
+ */
+const MAX = 400_000;
+type Page = { hops: string[]; url: URL; status: number; type: string; html: string; file: string | null };
+
+/** Follows the link one step at a time. Each step must be a public web address. */
+async function follow(start: URL): Promise<Page> {
+  const hops: string[] = []; let at = start; const signal = AbortSignal.timeout(12_000);
+  for (;;) {
+    const res = await fetch(at.href, { redirect: 'manual', signal, headers: { accept: 'text/html,*/*;q=0.5', 'user-agent': 'false-green/0.1 (link check)' } });
+    const type = (res.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase(), file = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? null, text = /html|^$/.test(type);
+    let html = '', next = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+    if (next || !text) await res.body?.cancel();
+    else { const reader = res.body?.getReader(), dec = new TextDecoder(); while (reader) { const { done, value } = await reader.read(); if (done) break; html += dec.decode(value, { stream: true }); if (html.length > MAX) { await reader.cancel(); break; } } }
+    // A page can send the visitor on without a redirect of the server.
+    next ??= /<meta[^>]{0,200}http-equiv\s*=\s*["']?refresh[^>]{0,200}url\s*=\s*['"]?([^"'>\s]+)/i.exec(html)?.[1]?.replace(/&amp;/g, '&') ?? null;
+    const to = next ? new URL(next, at) : null; if (to && to.href === at.href && res.status >= 300 && res.status < 400) throw new Error('more than 6 steps'); if (!to || to.href === at.href) return { hops, url: at, status: res.status, type, html, file };
+    if (hops.length >= 6) throw new Error('more than 6 steps');
+    hops.push(at.hostname); at = target(to.href);
+  }
+}
+
+const RUN = /\.(?:exe|msi|scr|bat|cmd|ps1|vbs|jar|apk|dmg|pkg|iso|hta|lnk|js)$/i;
+/** What the page asks from its visitor. Nothing of the page is run. */
+export function asks(html: string, url: URL, file: string | null = null, type = 'text/html'): { trap: string[]; seen: string[] } {
+  const trap: string[] = [], seen: string[] = [], h = url.hostname, shown = html.replace(/<!--[\s\S]*?-->/g, ' '), form = shown.replace(/<(script|style|template|noscript)\b[\s\S]*?<\/\1>/gi, ' '), title = clean(/<title[^>]*>([^<]{0,300})/i.exec(shown)?.[1] ?? '', 200);
+  const words = shown.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), pass = /<input\b[^>]*type\s*=\s*["']?password/i.test(form);
+  if (file && RUN.test(file) || /x-msdownload|x-msdos|android\.package|x-ms-installer|x-apple-diskimage/.test(type)) trap.push(`it hands out a program${file ? ` (${clean(file, 60)})` : ''} in place of a page`);
+  if (pass) {
+    seen.push('a password field');
+    const away = [...form.matchAll(/<form\b[^>]*\baction\s*=\s*["']?(https?:\/\/[^"'\s>]+)/gi)].flatMap((m) => { try { return [new URL(m[1]!).hostname]; } catch { return []; } }).filter((x) => registered(x) !== registered(h));
+    if (away.length) seen.push(`a form that sends its data to ${clean(away[0]!, 60)}`);
+    if (url.protocol === 'http:') trap.push('it asks for a password without encryption (http)');
+    // A login page that carries the name of a brand belongs under the name of that brand.
+    const lead = title.toLowerCase(), brand = Object.entries(BRANDS).find(([b, real]) => b.length > 3 && new RegExp(`(?:^|[^a-z0-9])${b}(?:$|[^a-z0-9])`).test(lead) && !real.some((d) => within(h, d)) && !h.includes(b));
+    if (brand && /\b(?:log ?in|sign ?in|verify|account|password|secure)\b/i.test(`${title} ${words.slice(0, 4000)}`) && !/\b(?:with|via|using|for|to)\s+$/i.test(lead.slice(0, lead.indexOf(brand[0])))) trap.push(`it shows a login page with the name ${brand[0]}, but ${h} does not belong to ${brand[0]} (${brand[1][0]})`);
+  }
+  const field = /<(?:textarea|input\b(?![^>]*type\s*=\s*["']?(?:hidden|submit|button|checkbox|radio|search)))/i.test(form);
+  if (field && /\b(?:enter|type|paste|import|input|provide|confirm)\b[^.]{0,60}\b(?:seed phrase|recovery phrase|secret (?:recovery )?phrase|mnemonic|private key)\b/i.test(words) && !/\bnever\b[^.]{0,80}\b(?:seed|recovery|secret) phrase/i.test(words)) trap.push('it asks for the secret words or the private key of a wallet, which no honest site needs');
+  if (/\b(?:win(?:dows)?(?: key)?\s*\+\s*r|run dialog|open (?:powershell|terminal|command prompt))\b/i.test(words) && /\b(?:ctrl|cmd|⌘)\s*\+\s*v\b|\bpaste\b/i.test(words) && /clipboard|execCommand\(['"]copy/i.test(shown) && /\b(?:captcha|not a robot|human|verif)/i.test(words)) trap.push('it tells the visitor to paste a hidden command into the system, a trick called ClickFix');
+  return { trap, seen };
+}
+
+export async function landing(q: { url: string }, open: Open = new Map(), now = Date.now()): Promise<Answer> {
+  const raw = clean(q.url, 4000).replace(/\bhxxp/gi, 'http').replace(/\[\.\]|\(\.\)/g, '.'), link = /https?:\/\/[^\s"'<>]+/i.exec(raw)?.[0] ?? /(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?:\/[^\s"'<>]*)?/i.exec(raw)?.[0] ?? raw;
+  if (!link) throw new InputError('Give "url": the link to open.');
+  const url = link.replace(/[),.;:!?\]]+$/, ''), first = await scan({ url }, open, now), lists = first.listed_on as string[], signs = first.signs as string[], bad = lists.length > 0, gone = first.status === 'domain_not_found';
+  let page: Page | null = null, why = '';
+  // A page on a list is not opened.
+  if (!bad && !gone) try { page = await follow(target(url)); } catch (e) { why = e instanceof InputError ? 'its address is not a public one' : /steps/.test(String(e)) ? 'it leads on and on' : 'it did not answer'; }
+  const got = page ? asks(page.html, page.url, page.file, page.type) : { trap: [], seen: [] }, odd = first.verdict === 'suspicious', shown = !!page && page.status < 400, end = page?.url.hostname ?? null;
+  const flags = [...lists.map((l) => `on ${l}`), ...(odd ? ['the address looks wrong'] : []), ...(got.trap.length ? ['the page itself is a trap'] : [])], away = end && registered(end) !== registered(String(first.host));
+  const verdict = bad ? 'Malicious' : got.trap.length || odd ? 'Suspicious' : shown || (page && [401, 403, 429].includes(page.status) && Number(first.domain_age_days) > 365) ? 'Safe' : 'Unknown';
+  const saw = page ? (shown ? `We opened the page${page.hops.length ? `, after ${page.hops.length} step${page.hops.length > 1 ? 's' : ''}${away ? `, and it ends at ${clean(end!, 80)}` : ''}` : ''}, and ran nothing of it. ${got.trap.length ? `It is a warning in itself: ${list(got.trap)}.` : got.seen.length ? `It has ${list(got.seen)}, and nothing on it copies a known brand.` : 'As it was sent, before any script runs, it asks for no password, no secret words and no command.'}` : `The page answered with code ${page.status}, so we could not read it.`) : bad ? 'We did not open the page.' : gone ? 'The domain does not exist now, so nothing can be opened there.' : `We could not read the page: ${why}.`;
+  const lead = verdict === 'Malicious' ? `Malicious: ${first.host} is on ${list(lists)}. Do not open it` : verdict === 'Suspicious' ? `Suspicious: do not enter anything at ${clean(end ?? String(first.host), 80)}` : verdict === 'Safe' ? `Safe, as far as our checks go: ${first.host} is on no threat list that we read` : `Unknown: ${first.host} is on no threat list that we read, but that is not enough to call it safe`;
+  return { status: 'checked', url: first.url, verdict, safe: verdict === 'Safe' ? true : verdict === 'Unknown' ? null : false, detections: flags.length, flagged_by: flags, final_url: page ? `${page.url.origin}${clean(page.url.pathname, 120)}` : null, steps: page ? page.hops.length : null, page_status: page?.status ?? null, asks_for: got.seen, traps: got.trap, address_signs: signs, domain_age_days: first.domain_age_days,
+    source: `the page itself; ${first.source}`, as_of: new Date(now).toISOString(), summary: `${lead}. ${flags.length} of our checks raised a flag.`,
+    answer: `${lead}. ${flags.length} detection${flags.length === 1 ? '' : 's'}${flags.length ? ` (${list(flags)})` : ''}. ${saw}${signs.length ? ` The address: ${list(signs)}.` : ''}${first.domain_age_days === null ? '' : ` The domain is ${Number(first.domain_age_days) >= 730 ? `${Math.floor(Number(first.domain_age_days) / 365)} years` : `${first.domain_age_days} days`} old.`}${bad || !shown ? '' : ' A page can show us something else than it shows you, and a new trap is on no list in its first hours.'}` };
+}

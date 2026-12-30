@@ -1,0 +1,81 @@
+version: "1"
+kind: miner
+slug: false-green-attribution
+protocol: generic
+name: "False Green: Who Really Said It?"
+description: "Checks a quote and the name under it. The words can be right and the name wrong. It finds the line on the page of that person or book and tells if it has a source, is in doubt, or is misattributed. It also checks if the DOI of a citation leads to the work that is named."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /attribution
+    external_path: /attribution
+    method: GET
+    description: "Tells if a quote is authentic, in doubt or misattributed, with the page and its remark, or if a citation and its DOI belong together."
+    intents: [TEXT_AUTHENTICITY_CHECK_GENERAL]
+    params:
+      query:
+        required:
+          - name: text
+            type: string
+            intents: ["*"]
+            description: "The quote or the citation, word for word, with the name of the one who is said to have said or written it."
+        optional:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word. Put it here even when the other fields are filled."
+
+semantics:
+  supported_intents:
+    - TEXT_AUTHENTICITY_CHECK_GENERAL
+  signal_mapping:
+    label_field: verdict
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [text]
+  properties:
+    text:
+      type: string
+      description: "The quote or the citation, word for word, with the name of the one who is said to have said or written it."
+    question:
+      type: string
+      description: "The full question of the user, word for word. Put it here even when the other fields are filled."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    verdict: { type: string }
+    confidence: { type: number }
+    reasons: { type: array }
+    quote: { type: string }
+    named: { type: [string, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    limits: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  TEXT_AUTHENTICITY_CHECK_GENERAL:
+    endpoint: /attribution
+    input:
+      text: { from: text }
+      question: { from: question }
+    output:
+      verdict: { path: verdict }
+      reasons: { path: reasons }
+      confidence: { path: confidence }
+      named: { path: named }
+      status: { path: status }
+      source: { path: source }
+      limits: { path: limits }
+      answer: { path: answer }

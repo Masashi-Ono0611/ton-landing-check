@@ -193,3 +193,15 @@ export async function game(q: { game: string }, now = Date.now(), files: Files =
   const news = pick(day.flatMap((p) => portal(p.text, p.title.slice(22))).filter((x) => /sport/i.test(x.category)), need)[0]; if (need.length && news) return { ...none, status: 'reported', source: `${FROM}, current events`, sources: [news.url], as_of, answer: `We hold no table for this game. A report of ${news.day} says: ${news.text} (${news.paper}) ${news.url} . We did not take a score or a winner from this text.` };
   return { ...none, status: 'not_known', source: 'none', sources: [], as_of, answer: `We do not know this game. We read the season pages of all teams of the NBA, NFL, NHL and MLB and of ${CLUBS.length} football clubs in Europe, the games of men's national football teams, and pages of finals. ${t.length ? '' : 'This text names no team that we know. '}Give both teams and the day. We do not guess a score.` };
 }
+
+/** "Did Kiel win?" gets a yes or a no first. */
+export function yesOrNo(a: Answer, question: string): Answer {
+  if (a.status !== 'final' || typeof a.home_score !== 'number' || /\bor\b/i.test(question)) return a;
+  const draw = /\b(?:did|was)\b[^?]*\b(?:finish level|draw|drew|tied?|end level|a draw)\b/i.test(question), m = /\bdid\s+(.{2,60}?)\s+(win|beat|defeat|lose|lost)\b/i.exec(question), of = (n: unknown) => teamsIn(String(n ?? ''))[0]?.name ?? null;
+  const who = m ? teamsIn(m[1]!) : []; if (!draw && who.length !== 1) return a;
+  if (!draw && ![of(a.home_team), of(a.away_team)].includes(who[0]!.name)) return a;
+  // "By two goals", "in overtime" or "3-1" asks for more than the winner.
+  if (/\bby\s+(?:\w+|\d+)\s*(?:\+\s*)?(?:or more\s+)?(?:goals?|points?|runs?)|\b\d+\s*[-–:]\s*\d+\b(?!-)|\b(?:over\s?time|extra time|penalt\w+|shootout|both|cover|at least|more than|home|away|series|half)\b/i.test(question.replace(/\d{4}-\d\d-\d\d/g, ' ').replace(/\bby how (?:many|much)\b.*/i, ' '))) return a;
+  const won = a.winner !== null && of(a.winner) === who[0]?.name, yes = draw ? a.winner === null : /^los/i.test(m![2]!) ? a.winner !== null && !won : won;
+  return { ...a, answer: `${yes ? 'Yes' : 'No'}: ${a.answer}` };
+}

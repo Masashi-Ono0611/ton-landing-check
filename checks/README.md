@@ -34,8 +34,10 @@ It comes from our [TON miners](../miners/README.md). There, a red light ("aborte
 | `/rates` | `LOAN_INTEREST_RATE_QUOTE_GENERAL` | "The rate is 4.22%" | Which rate, of which day, and can you get it? |
 | `/cert` | `SSL_VERIFICATION_CERT` | "It has a padlock" | Is the chain trusted, does the name fit, and when does it end? |
 | `/scan` | `URL_SCAN_VERDICT` | "No threat found" | Which lists were read, how old is the domain, and where does the link lead? |
+| `/landing` | `URL_SAFE_GENERAL` | "It is on no list, so it is safe" | What does the page at the end of the link ask for: a password, secret words, a command to paste, a program to run? |
 | `/ip` | `THREAT_IP_REPUTATION_GENERAL` | "It is on a blocklist" | Which list, and does it name an attacker or only a Tor exit? |
 | `/indicator` | `THREAT_INTELLIGENCE_INDICATOR` | "It was reported" | Reported by whom, and as what: an attacker, a fake page, malware, or only a shared exit? |
+| `/attribution` | `TEXT_AUTHENTICITY_CHECK_GENERAL` | "Einstein said it" | Does the line stand on the page of that person with a source, or in the part for lines that the person never said? |
 | `/quote` | `FX_NOW_EUR` | "This is our rate" | How far is it from the middle rate, and what does that cost on 1,000 dollars? |
 | `/contract` | `SMART_CONTRACT_AUDIT_GENERAL` | "The source is verified" | Who can replace the code, and with how many keys? |
 | `/tx-risk` | `TRANSACTION_RISK_GENERAL` | "Low risk" | Does this transaction exist, and what does it allow? |
