@@ -14,6 +14,13 @@ describe('/event', () => {
     for (const n of [1, 2, 777, 3000, 3001, 3002, 4998, 4999]) { calls = 0; expect(await valueAt(COINS.BTC!, times[n - 1]!, call)).toMatchObject({ value: n }); expect(await valueAt(COINS.BTC!, times[n]! - 1, call)).toMatchObject({ value: n }); expect(calls).toBeLessThan(80); }
     expect(await valueAt(COINS.BTC!, T0 - 1, call)).toBeNull(); expect(await valueAt(COINS.BTC!, times[4999]! + 9, call)).toMatchObject({ value: 5000 });
   });
+  it('settles a move up or down as a yes or a no', async () => {
+    const serve = (price: (n: number) => bigint) => vi.stubGlobal('fetch', async (_u: string, i: { body: string }) => { const { id, params } = JSON.parse(i.body), d = params[0].data as string, n = d === '0xfeaf968c' ? 5000 : Number(BigInt(`0x${d.slice(10)}`) & 0xffffffffffffffffn); return Response.json({ jsonrpc: '2.0', id, result: `0x${hex(PHASE | BigInt(n))}${hex(price(n))}${hex(0n)}${hex(BigInt(times[n - 1] ?? 0))}${hex(0n)}` }); }), move = (q: string) => event({ event: `${q} - November 16, 2023, 1PM-2PM UTC` }, ask, now);
+    serve((n) => 10_000_000_000n - BigInt(n) * 1_000_000n);
+    expect(await move('Bitcoin Up or Down')).toMatchObject({ outcome: 'no', resolved_yes: false, winner: 'Down', status: 'resolved' }); expect(await move('Did Down win? Bitcoin Up or Down')).toMatchObject({ outcome: 'yes', resolved_yes: true, winner: 'Down' }); expect(await move('Did Down lose? Bitcoin Up or Down')).toMatchObject({ outcome: 'no', winner: 'Down' }); expect(await move('Did Up lose? Bitcoin Up or Down')).toMatchObject({ outcome: 'yes' });
+    serve((n) => 10_000_000_000n + BigInt(n) * 1_000_000n); expect(await move('Bitcoin Up or Down')).toMatchObject({ outcome: 'yes', resolved_yes: true, winner: 'Up' });
+    serve((n) => 10_000_000_000n + BigInt(n)); expect(await move('Bitcoin Up or Down')).toMatchObject({ outcome: 'unresolved', resolved_yes: null, winner: null });
+  });
   it('reads a question about a price', () => {
     expect(bet('Did BTC close above $90,000 on 2026-12-25?', now)).toEqual({ coin: 'BTC', up: true, equal: false, level: 90_000, at: Date.UTC(2026, 11, 25, 23, 59, 59) / 1000, touch: false, from: null, past: true, not: false });
     expect(bet('Was BTC above $100k today at 12:00 UTC?', now - 3 * 3_600_000)).toMatchObject({ at: Date.UTC(2026, 11, 29, 12) / 1000 }); expect(bet('Was BTC above $100k on 2026-12-25 at 3:00 PM UTC?', now)).toMatchObject({ at: Date.UTC(2026, 11, 25, 15) / 1000 }); expect(bet('BTC above $100k on 2026-12-25 at 12 am?', now)).toMatchObject({ at: Date.UTC(2026, 11, 25) / 1000 });
@@ -26,7 +33,7 @@ describe('/event', () => {
     expect(await event({ event: 'Did BTC exceed $100k during January 2024?' }, ask, now)).toMatchObject({ outcome: 'unresolved', resolved_yes: null }); expect(await event({ event: 'Did BTC hit $100k this month?' }, ask, now)).toMatchObject({ outcome: 'yes' }); expect(await event({ event: 'Did BTC hit $150k this month?' }, ask, now)).toMatchObject({ outcome: 'unresolved' });
     expect(await event({ event: 'Was BTC not above $100k?' }, ask, now)).toMatchObject({ outcome: 'no', resolved_yes: false });
   });
-  it('says not yet for a day to come', async () => { expect(await event({ event: 'Did BTC close above $1 on 2027-01-05?' }, ask, now)).toMatchObject({ outcome: 'not_yet', resolved_yes: null, status: 'not_yet' }); });
+  it('says not yet for a day to come', async () => { expect(await event({ event: 'Did BTC close above $1 on 2027-01-05?' }, ask, now)).toMatchObject({ outcome: 'unresolved', resolved_yes: null, status: 'not_yet' }); });
   it('turns a winner into YES or NO', () => {
     const s = ['Zohran Mamdani', 'Andrew Cuomo']; expect(claim('Did Mamdani beat Cuomo?', s, s[0]!)).toBe(true); expect(claim('Did Andrew Cuomo win?', s, s[0]!)).toBe(false); expect(claim('Did Cuomo lose?', s, s[0]!)).toBe(true); expect(claim('Who won, Cuomo or Mamdani?', s, s[0]!)).toBeNull(); expect(claim('Did Mamdani win by more than 5 points?', s, s[0]!)).toBeNull();
   });

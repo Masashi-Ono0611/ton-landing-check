@@ -5,7 +5,9 @@ import { shipment } from './shipment.ts';
 import { ledger, order } from './books.ts';
 import { cert } from './cert.ts';
 import { contract } from './contract.ts';
+import { indicator } from './indicator.ts';
 import { ip } from './ip.ts';
+import { quote } from './quote.ts';
 import { bot } from './bots.ts';
 import { credit } from './credit.ts';
 import { facility, type Lulea } from './facility.ts';
@@ -62,8 +64,8 @@ import { classify, entities, fulfilled, keywords, moderate, rate, sentiment, sim
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 /** Names of parameters that the log may hold. */
-const KNOWN = new Set(['company', 'media_url', 'claim', 'question', 'metrics', 'change', 'source', 'subject', 'ticket', 'categories', 'output', 'result', 'target_language', 'task', 'text1', 'text2', 'chain', 'code', 'content', 'fields', 'text', 'contract', 'host', 'invoice', 'ip', 'ledger', 'limit', 'order', 'po_number', 'received', 'tolerance', 'transaction', 'amount', 'asset', 'company', 'country', 'cve', 'cves', 'date', 'domain', 'downtime', 'failed_requests', 'maintenance', 'measured_uptime', 'total_requests', 'expect', 'from_currency', 'indicator', 'institution', 'interval_start', 'jurisdiction', 'list', 'location', 'message', 'name', 'node_or_zone', 'number', 'patch', 'period', 'query', 'rate', 'record_type', 'route_or_flight', 'service', 'symbol', 'target', 'to_currency', 'url', 'vat_number', 'vendor', 'version', 'window_hours', 'year']);
-const PATHS = ['/facility', '/reply', '/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/contract', '/tx-risk', '/order', '/ledger', '/temperature', '/grammar', '/extract', '/review', '/moderate', '/sentiment', '/classify', '/entities', '/keywords', '/translate', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/ports', '/original', '/hash', '/parcel', '/regression', '/factcheck', '/answer', '/summary', '/usage', '/telegraph', '/profile', '/wash', '/signup', '/stock', '/geo', '/vessel', '/sensor', '/game', '/event', '/headlines', '/news', '/bot', '/credit', '/fare', '/returns', '/carrier', '/delivery', '/shipment', '/satellite', '/speech', '/caption', '/embed', '/media'];
+const KNOWN = new Set(['company', 'media_url', 'claim', 'question', 'metrics', 'change', 'source', 'subject', 'ticket', 'categories', 'output', 'result', 'target_language', 'task', 'text1', 'text2', 'chain', 'code', 'content', 'fields', 'text', 'contract', 'host', 'invoice', 'ip', 'ledger', 'limit', 'order', 'po_number', 'received', 'tolerance', 'transaction', 'amount', 'asset', 'company', 'country', 'cve', 'cves', 'date', 'domain', 'downtime', 'failed_requests', 'maintenance', 'measured_uptime', 'total_requests', 'expect', 'from_currency', 'indicator', 'institution', 'interval_start', 'jurisdiction', 'list', 'location', 'message', 'name', 'node_or_zone', 'number', 'patch', 'period', 'query', 'quoted_rate', 'currency', 'rate', 'record_type', 'route_or_flight', 'service', 'symbol', 'target', 'to_currency', 'url', 'vat_number', 'vendor', 'version', 'window_hours', 'year']);
+const PATHS = ['/facility', '/reply', '/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/indicator', '/quote', '/contract', '/tx-risk', '/order', '/ledger', '/temperature', '/grammar', '/extract', '/review', '/moderate', '/sentiment', '/classify', '/entities', '/keywords', '/translate', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/ports', '/original', '/hash', '/parcel', '/regression', '/factcheck', '/answer', '/summary', '/usage', '/telegraph', '/profile', '/wash', '/signup', '/stock', '/geo', '/vessel', '/sensor', '/game', '/event', '/headlines', '/news', '/bot', '/credit', '/fare', '/returns', '/carrier', '/delivery', '/shipment', '/satellite', '/speech', '/caption', '/embed', '/media'];
 /** Checks that can ask the model about the facts of a question. */
 const TOLD = new Set(['/fare', '/returns', '/vessel', '/shipment', '/sensor', '/carrier', '/delivery', '/reply']);
 const CHECKERS = 4, HUNGRY = new Set(['/wash', '/profile', '/regression', '/satellite']);
@@ -204,6 +206,8 @@ export class Checker {
     else if (pathname === '/caption') a = await caption({ image: get('question') }, this.env.AI);
     else if (pathname === '/embed') a = await embed({ text: get('question') }, this.env.AI);
     else if (pathname === '/satellite') a = await satellite({ location: changedPlace(q.get('location') ?? ''), question: q.get('question') ?? '' }, await this.load<Cities>('cities.json'), Date.now(), this.open);
+    else if (pathname === '/indicator') a = await indicator({ indicator: get('indicator'), question: get('question') }, this.open);
+    else if (pathname === '/quote') a = await quote({ question: get('question'), currency: get('currency'), quoted_rate: get('quoted_rate') }, sources(this.open));
     else if (pathname === '/ip') a = await ip({ ip: get('ip'), question: get('question') }, this.open);
     else if (pathname === '/contract') a = await contract({ contract: get('contract') || get('question'), chain: get('chain') });
     else if (pathname === '/tx-risk') a = await txrisk({ transaction: get('transaction'), chain: get('chain') }, await this.load<Lists>('lists.json'));

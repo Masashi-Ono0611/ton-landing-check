@@ -1,0 +1,92 @@
+version: "1"
+kind: miner
+slug: false-green-quote
+protocol: generic
+name: "False Green: Is This Exchange Rate Fair?"
+description: "Compares the exchange rate that a bank, a card or a shop offers with the middle rate against the US dollar, and says what the distance costs. Without an offer, it gives the middle rate now, from a feed on the chain and from the ECB. Made for the euro; it reads other currencies too."
+# The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
+base_url: https://false-green.ton-direct-miners.workers.dev
+
+auth:
+  type: none
+
+rate_limit_per_sec: 1
+
+endpoints:
+  - path: /quote
+    external_path: /quote
+    method: GET
+    description: "The middle rate of one currency against the US dollar, with its time and a second source, and how far an offered rate is from it."
+    intents: [FX_NOW_EUR]
+    params:
+      query:
+        required:
+          - name: question
+            type: string
+            intents: ["*"]
+            description: "The full question of the user, word for word, with the offered rate if there is one."
+        optional:
+          - name: currency
+            type: string
+            intents: ["*"]
+            description: "The currency beside the US dollar, as a code, for example EUR."
+          - name: quoted_rate
+            type: string
+            intents: ["*"]
+            description: "The rate that was offered, as a number. Leave it out when the question names none."
+
+semantics:
+  supported_intents:
+    - FX_NOW_EUR
+  signal_mapping:
+    label_field: status
+    reason_field: answer
+
+input_schema:
+  type: object
+  required: [question]
+  properties:
+    question:
+      type: string
+      description: "The full question of the user, word for word, with the offered rate if there is one."
+    currency:
+      type: string
+      description: "The currency beside the US dollar, as a code, for example EUR."
+    quoted_rate:
+      type: string
+      description: "The rate that was offered, as a number. Leave it out when the question names none."
+
+output_schema:
+  type: object
+  required: [status, answer]
+  properties:
+    status: { type: string }
+    currency: { type: [string, "null"] }
+    rate: { type: [number, "null"] }
+    usd_per_unit: { type: [number, "null"] }
+    rate_at: { type: [string, "null"] }
+    ecb_rate: { type: [number, "null"] }
+    ecb_date: { type: [string, "null"] }
+    quoted_rate: { type: [number, "null"] }
+    difference_percent: { type: [number, "null"] }
+    cost_per_1000: { type: [number, "null"] }
+    source: { type: string }
+    as_of: { type: string }
+    answer: { type: string }
+
+intent_mapping:
+  FX_NOW_EUR:
+    endpoint: /quote
+    input:
+      question: { from: question }
+      currency: { from: currency }
+      quoted_rate: { from: quoted_rate }
+    output:
+      rate: { path: rate }
+      currency: { path: currency }
+      rate_at: { path: rate_at }
+      ecb_rate: { path: ecb_rate }
+      difference_percent: { path: difference_percent }
+      status: { path: status }
+      source: { path: source }
+      answer: { path: answer }

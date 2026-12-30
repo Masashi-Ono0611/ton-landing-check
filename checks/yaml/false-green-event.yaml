@@ -3,7 +3,7 @@ kind: miner
 slug: false-green-event
 protocol: generic
 name: "False Green: Event Settled"
-description: "Settles a question about an event that is over: YES, NO or not settled. A price comes from the round of a Chainlink feed at that minute, a game from the pages of both teams, an election from the table of its page. Without a record it gives no YES and no NO."
+description: "Settles a question about an event that is over: YES, NO or not settled. A price comes from the round of a Chainlink feed at that minute, a game from the pages of both teams, an election from the table of its page, a decision of the Fed or the ECB from their own statistics, an upgrade of Ethereum from its history. Without a record it gives no YES and no NO."
 # The deployed Worker URL. After registration, a change needs updateMiner with a new hash.
 base_url: https://false-green.ton-direct-miners.workers.dev
 

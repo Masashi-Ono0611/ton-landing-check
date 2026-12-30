@@ -66,6 +66,7 @@ output_schema:
     operator: { type: [string, "null"] }
     source: { type: string }
     as_of: { type: string }
+    limits: { type: string }
     answer: { type: string }
 
 intent_mapping:
@@ -80,4 +81,5 @@ intent_mapping:
       risk_score: { path: risk_score }
       status: { path: status }
       source: { path: source }
+      limits: { path: limits }
       answer: { path: answer }
