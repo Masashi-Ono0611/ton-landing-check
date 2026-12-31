@@ -18,6 +18,8 @@ const RULES: [string, number, RegExp][] = [
   ['many accounts or attempts from one source', 0.45, new RegExp([
     // "six accounts from one device", "5 sign-ups in 10 minutes"; "one in London" is no source
     `\\b${MANY} (?:other |new )?(?:accounts?|sign-?ups?|registrations?|profiles|log-?ins?|cards?|attempts?)\\b[^.;\\n]{0,40}\\b(?:(?:same|this|one|single) (?:\\w+[ -]){0,2}(?:ip|address|device|phone|browser|fingerprint|machine|computer|person|user|source|network|household|card|e-?mail|number|location)|per (?:ip|device|minute|hour|day)|in (?:the )?(?:last |past )?(?:\\d+ )?(?:minutes?|hours?|min|h)|within)\\b`,
+    // "the 25th signup from that IP"
+    '\\b(?:[3-9]|[1-9]\\d+)(?:st|nd|rd|th) (?:new )?(?:accounts?|sign-?ups?|registrations?|log-?ins?|attempts?|cards?)\\b[^.;\\n]{0,30}\\b(?:from|on|with|by) (?:the same|this|that|one) (?:\\w+ )?(?:ip|address|device|phone|browser|card)\\b',
     `\\b(?:shared (?:with|by)|match(?:es|ing)?|linked to|seen (?:on|in|with))\\s+(?:\\w+ )?${MANY} (?:other )?(?:accounts?|sign-?ups?|registrations?|profiles|users|devices)\\b`,
     '\\bvelocity (?:alert|spike|anomal\\w+)\\b',
     `\\b(?:device|fingerprint|ip)\\b[^.;\\n]{0,30}\\b(?:shared|seen|used|linked)\\b[^.;\\n]{0,25}\\b${MANY}(?![\\w.])`,
@@ -65,7 +67,7 @@ const grade = (n: number) => (n >= 0.8 ? 'critical' as const : n >= 0.55 ? 'high
 type Reputation = (q: { ip: string }) => Promise<Answer>;
 export async function signup(q: { subject: string }, throwaway: (domain: string) => Promise<boolean>, rep: Reputation = reputation, ask: Look = look): Promise<Answer> {
   // "Is mailinator.com a throwaway mail service?" asks for that sign, and does not report it: only the list can answer.
-  const given = clean(q.subject, 4000), asks = /^\s*(?:is|are|does)\s+(?:the\s+)?(?:domain\s+)?((?:[a-z0-9-]+\.)+[a-z]{2,})\s+[^.?]{0,40}\b(?:disposable|temporary|throwaway|burner|temp)\b[^.?]*\?\s*$/i.exec(given), text = asks ? `mail domain ${asks[1]}` : given, as_of = new Date().toISOString(); if (!text) throw new InputError('Give "subject": what is known about the account: the address, the mail, the device and what it did.');
+  const given = clean(q.subject, 4000), asks = /^\s*(?:is|are|does)\s+(?:the\s+)?(?:domain\s+)?((?:[a-z0-9-]+\.)+[a-z]{2,})\s+[^.?]{0,40}\b(?:disposable|temporary|throwaway|burner|temp)\b[^.?]*\?\s*$/i.exec(given), text = asks ? `mail domain ${asks[1]}` : given.replace(/\b(?:an?|the)\s+(?!www\.)((?:[a-z0-9-]+\.)+[a-z]{2,})\s+(?:e-?mail\s+)?(?:address|account|mailbox|inbox)\b/gi, 'mail domain $1'), as_of = new Date().toISOString(); if (!text) throw new InputError('Give "subject": what is known about the account: the address, the mail, the device and what it did.');
   const owed = disputes(text); let found = [...signs(text), ...(owed ? [owed] : [])]; const facts: string[] = [], open: string[] = [], calm = CALM.filter(([, re]) => { const m = re.exec(text); return m && !denied(text, m.index, m.index + m[0].length); }).map(([w]) => w);
   const ips = [...new Set((text.match(/(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?!\d|\.\d)|(?<![\w:])(?=[0-9a-f:]*::|(?:[0-9a-f]{1,4}:){7})[0-9a-f:]{3,39}(?![\w:])/gi) ?? []).filter((x) => num(x)))].slice(0, 2);
   // "mail a@b.com" and "mail domain b.com"

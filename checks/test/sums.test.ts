@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrived, changeFee, monthly, tipped, twoBooks, hourLock, paidFor, savings, coolingOff, floorOf, outages, overhead, publicOrNot, statement, twoSellers, variance, voyage, workdays } from '../src/sums.ts';
+import { allowed, arrived, cardUse, oneCard, circular, morePct, noSuchDay, partPaid, twoVersions, uptimeOf, changeFee, monthly, tipped, twoBooks, hourLock, paidFor, savings, coolingOff, floorOf, outages, overhead, publicOrNot, statement, twoSellers, variance, voyage, workdays } from '../src/sums.ts';
 import { after, settle } from '../src/asks.ts';
 import { plan } from '../src/claims.ts';
 
@@ -71,7 +71,7 @@ describe('sums that the question holds in full', () => {
     const a = (x: object) => ({ status: 'ok', source: '', as_of: '', answer: 'Finding.', ...x }) as never, say = (p: string, q: string, x: object) => String((after(p, q, a(x)) as { answer: string }).answer);
     expect(say('/sensor', 'is it below 10 C?', { value: 8.4, unit: '°C', live: true })).toMatch(/^Yes/); expect(say('/sensor', 'is it below 40 F?', { value: 8.4, unit: '°C', live: true })).toMatch(/^No/);
     expect(say('/power', 'is it negative?', { price_per_mwh: 15, currency: 'EUR' })).toMatch(/^No/); expect(say('/cve', 'Is CVE-2021-44228 worse than 9?', { cvss_score: 10 })).toMatch(/^Yes/); expect(say('/macro', 'is it above 200 million?', { value: 237527782 })).toMatch(/^Yes/);
-    expect(say('/credit', 'does it count as good? 668', { answer: '668 lies in the range "fair".' })).toMatch(/not "good"/); expect(say('/headlines', 'bitcoin news from the last 24 hours', { headlines: ['a'], dates: ['2020-01-01'] })).toMatch(/^We found none/);
+    expect(say('/credit', 'does it count as good? 668', { answer: '668 on the FICO Score lies in the range "fair".' })).toMatch(/not "good"/); expect(say('/headlines', 'bitcoin news from the last 24 hours', { headlines: ['a'], dates: ['2020-01-01'] })).toMatch(/^We found none/);
   });
   it('gives nothing when a word changes what a number means', () => {
     expect(arrived('We ordered 100 mugs at $10. All but 5 mugs arrived. The invoice is $1000. What should we pay?')).toBeNull();
@@ -84,5 +84,33 @@ describe('sums that the question holds in full', () => {
     expect(monthly('We bought 15 licences at 24 USD per month for 6 months. Invoice 2,160 USD. Correct?')).toMatchObject({ verified: true, expected_total: 2160 }); expect(monthly('We bought 15 licences at 24 USD per month for 2 years. Invoice 2,160 USD. Correct?')).toBeNull();
     expect(tipped('Bill: 2 pizzas 14.50 each, 1 salad 8.00, 10% tip. Total 40.70. Correct?')?.verified).toBe(true); expect(tipped('Bill: 2 pizzas 14.50, 10% tip. Total 40.70. Correct?')).toBeNull();
     expect(twoBooks('Bank says 8,410.20. Books say 8,532.70. Outstanding cheque 122.50. Do they agree?')?.reconciled).toBe(false); expect(twoBooks('Bank says 8,532.70. Books say 8,410.20. Outstanding cheque 122.50. Do they agree?')?.reconciled).toBe(true);
+  });
+  it('says how much downtime a target allows', () => {
+    expect(allowed('Our SLA is 99.9% per month. How many minutes of downtime does that allow in a 31-day month?')?.allowed_minutes).toBe(44.64); expect(allowed('How much downtime a year does 99.99% uptime allow?')?.allowed_minutes).toBe(52.56);
+    expect(allowed('How much downtime does 99.9% allow a month after the 20 minutes that we already used?')).toBeNull();
+    expect(uptimeOf('is github down rn? also we lost 90 minutes in a 30 day month, what uptime % is that and is it under 99.9?')).toMatchObject({ uptime_pct: 99.7917, meets_limit: true });
+  });
+  it('sets one balance against all limits', () => {
+    const q = "I owe 2,700 across two cards with limits of 4,000 and 5,000. What's my utilisation and is it under 30%?";
+    expect(cardUse(q)).toMatchObject({ utilization_pct: 30, meets_limit: false }); expect(cardUse(q.replace('two', 'three'))).toBeNull(); expect(cardUse(q.replace('30%?', '30% after I pay 500?'))).toBeNull();
+  });
+  it('counts money that goes out and back, and leaves a ring alone', () => {
+    expect(circular('In one token Alice sends 1000 to Bob, Bob sends 1000 back to Alice, and Carol sends 500 to Dan. What share of the 2500 volume is circular, and is it over 75%?')).toMatchObject({ circular_pct: 80, meets_limit: true });
+    expect(circular('Alice sends 100 to Bob, Bob sends 100 to Carol, Carol sends 100 to Alice. What share is circular?')).toBeNull();
+  });
+  it('adds part payments, and never across two currencies', () => {
+    expect(partPaid('We billed 1,250 USDT. The customer paid 400 and then 849.50. Is the invoice settled, and if not how much is missing?')).toMatchObject({ settled: false, missing: 0.5 });
+    expect(partPaid('Our invoice is 1,000 EUR and the customer paid 1,000 USDT. Is it fully settled?')?.status).toBe('different_currency'); expect(partPaid('We billed 1,250 USD. The customer paid 1,250. Is it settled if a 2% fee applies?')).toBeNull();
+    expect(morePct('I was quoted 1,200 for the roof but billed 1,450. How much percent more is that?')?.difference_percent).toBe(20.83);
+  });
+  it('lists the changes between two texts, and knows the calendar', () => {
+    expect(twoVersions('Our contract says "Payment is due within 30 days of the invoice date." The client sent back "Payment is due within 90 days of receipt of the invoice." What exactly changed?')?.answer).toMatch(/"30" became "90"/);
+    expect(noSuchDay('on 30 February 2027')).toMatch(/28 days/); expect(noSuchDay('on 29 February 2028')).toBeNull(); expect(noSuchDay('on 31 March 2027')).toBeNull();
+  });
+  it('gives nothing for parts of a coin, two currencies or two tokens', () => {
+    expect(partPaid('We billed 0.014 BTC. The customer paid 0.010 BTC. Is it settled?')).toBeNull(); expect(partPaid('We billed $1000. The customer paid $500 and then £500. Is it settled?')).toBeNull();
+    expect(partPaid('We billed 300 and they paid 100, 100 and 100. Settled?')?.settled).toBe(true);
+    expect(circular('Alice sends 100 USDC to Bob. Bob sends 100 ETH to Alice. What share is circular?')).toBeNull(); expect(circular('Alice sends 0.001 BTC to Bob. Bob sends 0.001 BTC to Alice. What share is circular?')).toBeNull();
+    expect(oneCard('I use 1,200 of a 5,000 limit. Is that under 30%?')).toMatchObject({ utilization_pct: 24, meets_limit: true });
   });
 });

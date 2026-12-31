@@ -17,7 +17,9 @@ const settledIn = (p: { words: string }[]) => p.some((x) => !/\bauth/i.test(x.wo
 export function basket(text: string): Answer | null {
   if (text.length > 6000) return null;
   const N10 = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
-  let t = text.replace(new RegExp(`\\b(${N10.join('|')})(?=\\s+(?:[A-Za-z-]+\\s+){1,4}?(?:at|for|@)\\s*${CUR})`, 'gi'), (w) => String(N10.indexOf(w.toLowerCase()) + 1)).replace(/[–—−]/g, '-').replace(/[×✕]/g, 'x').replace(/\s+/g, ' ');
+  // "Invoice 88 lists 7 chairs": 88 is the name of the paper, and no quantity.
+  const plain = text.replace(/\b(invoice|order|bill|quote|PO)\s+(?:no\.?\s*|number\s+|#\s*)?[A-Z]*-?\d+\s+(?=(?:lists?|has|shows?|says|is for|covers|contains)\b)/gi, '$1 ');
+  let t = plain.replace(new RegExp(`\\b(${N10.join('|')})(?=\\s+(?:[A-Za-z-]+\\s+){1,4}?(?:at|for|@)\\s*${CUR})`, 'gi'), (w) => String(N10.indexOf(w.toLowerCase()) + 1)).replace(/[–—−]/g, '-').replace(/[×✕]/g, 'x').replace(/\s+/g, ' ');
   // "1x Laptop bag ($300)" and "1x$120" are lines too.
   t = t.replace(new RegExp(`(\\d+)\\s*x\\s*([A-Za-z][^()+,;]{0,50}?)\\s*\\((${CUR}\\s?(?:${N}))\\)`, 'g'), '$1 x $2 at $3').replace(new RegExp(`(\\d+)\\s*x\\s*(${CUR}\\s?(?:${N}))`, 'g'), '$1 x item at $2').replace(/\s\+\s/g, '; ').replace(/[[\]]/g, ';').replace(/\bship\b/gi, 'shipping');
   t = t.replace(new RegExp(`((?:shipping|delivery|freight)\\s*:?\\s*${CASH})\\s*=\\s*`, 'gi'), '$1; total ').replace(/\s=\s*(?=[$€£])/g, ' = ');
