@@ -23,7 +23,9 @@ export function arrived(question: string): Answer | null {
 
 /** "Due on 5 January and still in transit. Is it late yet?" The day decides, and no forecast. */
 export function lateYet(question: string, now = Date.now()): Answer | null {
-  const text = clean(question, 1500); if (!/\b(?:is|are) (?:it|they|this|my \w+|the \w+) (?:already |now )?(?:late|overdue|delayed)(?: yet| already| now)?\s*\?/i.test(text) || /\b(?:was|were|been|got) (?:delivered|received)|\barrived\b/i.test(text)) return null;
+  const text = clean(question, 1500); if (!/\b(?:is|are) (?:it|they|this|my \w+|the \w+) (?:already |now )?(?:late|overdue|delayed)(?: yet| already| now)?\s*\?|\bhow (?:late|overdue|delayed|many days (?:late|overdue)) (?:is|are) (?:it|they|this|my \w+|the \w+)\b/i.test(text)) return null;
+  // "Has not arrived" is still on the way. "Arrived" without a "not" is not.
+  if (/\b(?:delivered|received|arrived|came)\b/i.test(text.replace(/\b(?:not|never|hasn't|haven't|wasn't|isn't|didn't)\s+(?:yet\s+|been\s+|yet been\s+)?(?:delivered|received|arrived)\b/gi, ' '))) return null;
   const all = [...text.matchAll(new RegExp(String.raw`(?<!\d)${DATE}(?!\d)`, 'gi'))], before = (m: RegExpMatchArray) => text.slice(Math.max(0, m.index! - 40), m.index).split(/[.;?!]\s/).at(-1)!;
   const today = all.find((m) => /\b(?:today|now|it) is\s+(?:the\s+)?$/i.test(before(m))), due = all.filter((m) => m !== today); if (due.length !== 1 || !/\b(?:due|promised|expected|estimated|scheduled|guaranteed)\b[^.;?!]{0,30}$/i.test(before(due[0]!))) return null;
   const a = dayOf(due[0]!), t = today ? dayOf(today) : Math.floor(now / DAY) * DAY; if (a === null || t === null) return null;

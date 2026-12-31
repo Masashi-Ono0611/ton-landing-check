@@ -72,3 +72,11 @@ export function parcel(q: { tracking_number: string; carrier: string }): Answer 
   if (!ok.length) return { ...base, status: 'number_wrong', number_valid: false, answer: `No status: the check digit of this ${list(mine.map((f) => f.kind), 'or')} is wrong, so the number has a typing error or was made up. No parcel can have it.${mine.some((f) => f.origin) ? ` The eight digits ${n.slice(2, 10)} need the check digit ${s10need(n)}, and this number has ${n[10]}. With ${s10need(n)} it would be well formed, but a corrected number still proves no shipment: only a scan of the carrier does.${letters(n)}` : ''} Compare each digit with the receipt. ${NO}` };
   return { ...base, status: 'number_valid', number_valid: true, answer: `The number is well formed: it is a ${list(ok.map((f) => f.kind), 'or')}${ok[0]!.origin ? `, given out by the post of ${ok[0]!.origin}` : ''}, and its check digit is right${ok[0]!.origin ? `: the eight digits ${n.slice(2, 10)} need ${s10need(n)}, and ${n[10]} stands there` : ''}.${ok[0]!.origin ? letters(n) : ''} That does not prove that a parcel exists${ok[0]!.origin ? ', was handed in or was delivered' : ''}.${story} ${NO}${where(ok[0])}`, told_status: ev?.last ?? null };
 }
+
+/** "Which carrier uses numbers that start with 1Z?" asks for the form and has no number. */
+export function prefixAsked(question: string): Answer | null {
+  const s = clean(question, 600); if (!/\b(?:start\w*|begin\w*|prefix\w*)\b/i.test(s) || /\b(?:end(?:s|ing)?|suffix)\b/i.test(s) || !/\b(?:carrier|courier|compan\w+|who|which|what)\b/i.test(s)) return null;
+  const said = /\b(1Z|TBA|JJD)\b/.exec(s)?.[1], known: Record<string, string> = { '1Z': 'UPS. Its number is "1Z" and 16 more signs, 18 in all: 6 for the account of the sender, 2 for the service, 7 for the parcel, and with the last one a check digit', TBA: 'Amazon Logistics. Its number is "TBA" and mostly 12 digits, and it has no public check digit', JJD: 'DHL, for a licence plate number of the parcel' };
+  if (!said) return null; const who = known[said]!;
+  return { status: 'form_only', carrier: who.split(/[.,]/)[0]!, number_valid: null, source: 'the published forms of tracking numbers', as_of: new Date().toISOString(), answer: `Numbers that start with ${said} are from ${who}. The form alone does not show that a parcel exists: give the whole number, and we check it.` };
+}
