@@ -77,7 +77,7 @@ export function shares(text: string): string[] {
   return [...hit];
 }
 /** Tickers in brackets, after a dollar sign or an exchange, or in a list with others. Each one that we do not know has its own price. */
-function strangers(text: string): string[] {
+export function strangers(text: string): string[] {
   const T = '[A-Z]{1,5}(?:[.-][A-Z])?', join = '[Aa][Nn][Dd]|[Oo][Rr]|[Vv][Ss]\\.?|[Vv][Ee][Rr][Ss][Uu][Ss]', find = (re: string, flags = 'g') => [...text.matchAll(new RegExp(re, flags))].map((m) => m[1]!.toUpperCase());
   const marked = [...find(`\\(\\s*(?:(?:NASDAQ|NYSE)\\s*:\\s*)?(${T})\\s*\\)`).filter((t) => !/^(?:USD|ETF|ET|EST|EDT|UTC)$/.test(t)), ...find(`\\$(${T})\\b`, 'gi'), ...find(`\\b(?:NASDAQ|NYSE)\\s*:\\s*(${T})\\b`)];
   const bare = [...find(`(?:\\b(?:${join})\\b|[,&/])\\s*(${T})(?![\\w'’])`), ...find(`(?<![\\w'’$])(${T})(?=\\s*(?:\\b(?:${join})\\b|[,&/]))`)].filter((t) => !/^(?:US|USD|USA|NYSE|NASDAQ|ETF|ET|EST|EDT|UTC|INC|CORP|PLC|A|I|AND|OR|VS|S|P)$/.test(t) && !Object.values(SHARES).some((x) => x.names.includes(t.toLowerCase())));

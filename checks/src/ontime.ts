@@ -80,8 +80,8 @@ export function onTime(text: string, terms: Terms | null, cities: Cities | null,
   const kinds: Kind[] = t.kind ? [t.kind] : ['calendar', 'business'], last = (k: Kind) => ({ plain: add(start, t.max, k, sat), rested: add(start, t.max, k, sat, true) });
   if (r.end === undefined) {
     if (/\b(?:late|on time|met|inside|within)\b/i.test(text)) return null;
-    const k = t.kind ?? 'business', to = last(k), first = add(start, t.min ?? t.max, k, sat);
-    return { status: 'expected', on_time: null, answer: `Expected ${first === to.plain ? `on ${show(first)}` : `from ${show(first)} to ${show(to.plain)}`}. The count starts on the day after ${show(start)} and takes ${span} ${k === 'calendar' ? 'calendar days' : `${days}`}, by ${t.from}.${k === 'business' && to.rested !== to.plain ? ` 25 December and 1 January are normally no delivery days; without them the last day is ${show(to.rested)}.` : ''}` };
+    const k = t.kind ?? 'business', to = last(k), first = add(start, t.min ?? t.max, k, sat), gap = r.due === undefined ? null : Math.round((r.due - to.rested) / DAY), due = gap === null ? '' : gap >= 0 ? `Yes by the published time, ${gap ? `with ${n(gap, 'calendar day')} to spare` : 'but with no day to spare'} before ${show(r.due!)}. ` : `No, that is not safe: the last day is ${n(-gap, 'calendar day')} after ${show(r.due!)}. `;
+    return { status: 'expected', on_time: null, answer: `${due}Expected ${first === to.plain ? `on ${show(first)}` : `from ${show(first)} to ${show(to.plain)}`}. The count starts on the day after ${show(start)} and takes ${span} ${k === 'calendar' ? 'calendar days' : `${days}`}, by ${t.from}.${k === 'business' && to.rested !== to.plain ? ` 25 December and 1 January are normally no delivery days; without them the last day is ${show(to.rested)}.` : ''}` };
   }
   const end = r.end; if (end < start) return null;
   const took = `From ${show(start)} to ${show(end)} it took ${n(Math.round((end - start) / DAY), 'calendar day')}, or ${n(count(start, end, sat), name)}`;
