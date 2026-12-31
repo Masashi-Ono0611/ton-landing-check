@@ -56,7 +56,7 @@ export function enough<T extends object>(asked: string, a: T): T {
 
 /** "Is it right that the total supply of UNI is 21 million?": a plain yes or no before the figure. */
 export function stated<T extends object>(asked: string, field: string, what: string, a: T): T {
-  const have = (a as Record<string, unknown>)[field], m = /^\s*(?:is|was|are|does|do|did|can|so)\b/i.test(asked) ? [...asked.matchAll(/\b(?:is|was|of|at|equals?|exactly|only|be|has|have)\s+(?:only\s+|exactly\s+|about\s+|around\s+)?(\d[\d,]*(?:\.\d+)?)(?:\s*(thousand|million|billion|trillion))?(?![\w%]|[.,]\d)(?!\s*(?:%|per ?cent|dollars?|usd|days?|hours?|holders?|years?))/gi)] : [];
+  const have = (a as Record<string, unknown>)[field], m = /^\s*(?:is|was|are|does|do|did|can|so)\b|\b(?:right|correct|true|(?:is|does|was|are)n['’]t (?:it|they))\s*\?\s*$/i.test(asked) ? [...asked.matchAll(/\b(?:is|was|of|at|equals?|exactly|only|be|has|have)\s+(?:still\s+)?(?:only\s+|exactly\s+|about\s+|around\s+)?(\d[\d,]*(?:\.\d+)?)(?:\s*(thousand|million|billion|trillion))?(?![\w%]|[.,]\d)(?!\s*(?:%|per ?cent|dollars?|usd|days?|hours?|holders?|years?))/gi)] : [];
   if (m.length !== 1 || typeof have !== 'number' || !Number.isFinite(have) || /,\d{1,2}(?!\d)/.test(m[0]![1]!)) return a;
   const v = Number(m[0]![1]!.replace(/,/g, '')) * (SIZE[m[0]![2]?.toLowerCase() ?? ''] ?? 1), exact = /\b(?:exactly|precisely)\b/i.test(asked), ok = exact ? v === have : Math.abs(v - have) <= Math.abs(have) * 0.005;
   return { ...a, stated: v, stated_is_right: ok, answer: `${ok ? 'Yes' : 'No'}: the ${what} is ${ok ? (v === have ? '' : 'about ') : 'not '}${v.toLocaleString('en-US')}${ok ? '' : ` but ${have.toLocaleString('en-US')}`}. ${(a as Record<string, unknown>).answer}` };

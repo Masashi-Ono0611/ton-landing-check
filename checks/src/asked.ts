@@ -37,7 +37,7 @@ export function companyIn(text: string): { name: string; where: string } {
   const t = clean(text, 400).replace(/[?.!\s]+$/, ''), none = { name: text, where: '' };
   const is = /^(?:is|are)\s+(.+?)\s+(?:(?:(?:an?|the|still|currently|really|actually)\s+)+(?:real|legal|active|legitimate)|active|registered|legitimate|legit|incorporated|dissolved|in good standing)\b(?:.*?\b(?:in|of)\s+(?:the state of\s+)?(\p{Lu}[\p{L} .]*))?/iu.exec(t);
   if (is) return { name: is[1]!, where: is[2] && /^\p{Lu}/u.test(is[2]) ? is[2] : '' };
-  const lei = /\b(?:LEI|legal entity identifier|registration number|register number|company number)\s+(?:of|for)\s+(\p{Lu}.+?)(?:,|\s+(?:and|in|as)\s|$)/u.exec(t); if (lei) return { name: lei[1]!, where: '' };
+  const lei = /\b(?:LEI|legal entity identifier|registration number|register number|company number)\s+(?:of|for)\s+(\p{Lu}.+?)(?:,|;|\s+(?:in|as)\s|\s+and\s+(?=\p{Ll})|$)/u.exec(t); if (lei) return { name: lei[1]!, where: '' };
   const m = /^what (?:does|do)\s+(.+?)\s+(?:do|make|sell)$/i.exec(t) ?? /^(?:who|what) (?:is|are) the (?:ceo|chief executive|headquarters|industry|founders?|size|website) of\s+(.+)$/i.exec(t) ?? /^how many (?:people|employees|staff) (?:does|do|work (?:at|for))\s+(.+?)(?:\s+(?:have|employ))?$/i.exec(t) ?? /^(?:where|when) (?:is|was|are)\s+(.+?)\s+(?:based|headquartered|located|founded|started)$/i.exec(t) ?? /^(?:tell me about|company profile (?:of|for)|profile (?:of|for))\s+(?:the company\s+)?(.+)$/i.exec(t);
   return m ? { name: m[1]!, where: '' } : none;
 }
