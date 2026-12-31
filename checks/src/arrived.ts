@@ -9,7 +9,9 @@ export function dayOf(m: (string | undefined)[]): number | null {
 }
 /** "Promised for 20 December, delivered on 23 December: how many days late?" The parcel is there, so this is arithmetic and no forecast. */
 export function arrived(question: string): Answer | null {
-  const text = clean(question, 1500), all = [...text.matchAll(new RegExp(String.raw`(?<!\d)${DATE}(?!\d)`, 'gi'))]; if (all.length !== 2 || /(?:\b(?:not|never)|n't)\b[^.?!]{0,30}\b(?:deliver|arriv|receiv|c[ao]me|here|got|get)/i.test(text)) return null;
+  // "Today is 31 December 2026." is the day of the question, and none of the two.
+  const whole = clean(question, 1500), day = new RegExp(String.raw`\btoday is\s+(?:the\s+)?${DATE}(?!\d)[.,;]?`, 'i').exec(whole), today = day ? dayOf(day) : null, text = today === null ? whole : whole.replace(day![0], ' ');
+  const all = [...text.matchAll(new RegExp(String.raw`(?<!\d)${DATE}(?!\d)`, 'gi'))]; if (all.length !== 2 || /(?:\b(?:not|never)|n't)\b[^.?!]{0,30}\b(?:deliver|arriv|receiv|c[ao]me|here|got|get)/i.test(text)) return null;
   // A hub on the way is not the door.
   if (/\b(?:sorting|hub|facility|cent(?:er|re)|depot|port|airport|customs|warehouse|terminal|station|out for delivery|in transit|attempt\w*)\b/i.test(text)) return null;
   if (!/\blate\b|\bon time\b|\bdelay(?:ed)?\b|\bearly\b|\bhow many days\b/i.test(text)) return null;
@@ -17,6 +19,7 @@ export function arrived(question: string): Answer | null {
   const kind = all.map((m, i) => { const s = text.slice(i ? all[i - 1]!.index + all[i - 1]![0].length : 0, m.index), due = /\b(?:promised|due|expected|estimated|scheduled|guaranteed|planned|supposed)\b/i.test(s), here = /\b(?:was|were|got|been|actually|finally|only|it|and|but)\s+(?:only\s+|actually\s+|finally\s+)?(?:delivered|arrived|came|received)\b/i.test(s); return due && !here ? 'due' : here && !due ? 'here' : null; });
   const i = kind.indexOf('due'), j = kind.indexOf('here'); if (i < 0 || j < 0) return null;
   const a = dayOf(all[i]!), b = dayOf(all[j]!); if (a === null || b === null) return null;
+  if (today !== null && b > today + DAY) { const on = (t: number) => new Date(t).toISOString().slice(0, 10), over = Math.round((today - a) / DAY); return { status: 'dates_do_not_fit', risk_level: null, delay_probability: null, days_late: null, promised: on(a), delivered: null, source: 'the dates in the question', as_of: new Date().toISOString(), answer: `The dates do not fit: the delivery is on ${on(b)}, but by your question today is ${on(today)}. A parcel cannot have come on a later day, so one of the two is wrong.${over > 0 ? ` By today the parcel is ${over} ${over === 1 ? 'day' : 'days'} past the promised day, ${on(a)}.` : ''}` }; }
   // Two hours with their zones, or two hours without any, are finer than two days.
   const at = stamps(inUtc(text), Date.now()), due = at[i], here = at[j];
   if (at.length === 2 && due!.timed && here!.timed && due!.zoned === here!.zoned) {

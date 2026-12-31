@@ -107,6 +107,8 @@ export const targetIn = (q: string): string => { const all = [...q.matchAll(/\b(
 /** The network has only two fields for this, a service and a period, so the numbers of a question stand inside one of them. */
 export function numbersIn(service: string, period: string, now = Date.now()): Answer | null {
   // "We were down 18 minutes. Would we still pass with 25 minutes?" holds a real case and a supposed one.
+  // "2,5 hours" has a decimal comma.
+  [service, period] = [service, period].map((x) => x.replace(/(?<![\d.,])(\d{1,3}),(\d{1,2})(?=[\s-]*(?:minutes?|mins?|hours?|hrs?|h)\b)/gi, '$1.$2')) as [string, string];
   const all = service === period ? service : `${service}. ${period}`, SHORT = String.raw`\d+(?:\.\d+)?[\s-]*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b`, sup = new RegExp(String.raw`[,;]?\s*(?:and\s+|but\s+)?\b(?:would|could)\s+(?:we|it|they|the \w+)\s+[^.?!\d]{0,60}?(${SHORT})[^.?!\d]*[.?!]?`, 'i').exec(all);
   if (sup) {
     const rest = `${all.slice(0, sup.index)}. ${all.slice(sup.index + sup[0].length)}`, own = [...rest.matchAll(new RegExp(SHORT, 'gi'))], real = own.length === 1 ? numbersIn(rest, '', now) : null, more = /\b(?:another|additional|extra|further|more|on top)\b/i.test(sup[0]), long = (x: string) => parseFloat(x) * MINUTE[/[a-z]/i.exec(x)![0].toLowerCase()]!, then = own.length !== 1 ? '' : more ? `${Number((long(own[0]![0]) + long(sup[1]!)).toFixed(6))} minutes` : sup[1]!, other = real && typeof real.compliant === 'boolean' ? numbersIn(rest.replace(own[0]![0], then), '', now) : null;
