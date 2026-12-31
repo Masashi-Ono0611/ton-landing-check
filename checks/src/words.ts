@@ -197,8 +197,8 @@ ${target ? `Translate the whole text into ${JSON.stringify(target)}.` : 'The req
 
 /** "Prompt: ... Output: ..." in one text. */
 export function labelled(text: string): { task: string; output: string } | null {
-  const m = /^([\s\S]{8,}?)(?:^|[\s.;,"'”’])((?:(?:the )?(?:model(?:'s)? |ai |llm )?(?:output|response|answer|completion)|(?:response|answer|output)\s+(?:A|1))\s*:\s*[\s\S]{2,})$/i.exec(text); if (!m) return null;
-  const alone = /\b(?:A|1)\s*:/i.test(m[2]!.slice(0, 14)); return { task: m[1]!.trim(), output: alone ? m[2]! : m[2]!.replace(/^[^:]*:\s*/, '').replace(/^["“']([\s\S]*)["”']$/, '$1') };
+  const m = /^([\s\S]{8,}?)(?:^|[\s.;,"'”’])((?:(?:the )?(?:model(?:'s)? |ai |llm )?(?:output|response|answer|completion)(?: (?:given|submitted|received|provided|returned))?|(?:response|answer|output)\s+(?:A|1))\s*:\s*[\s\S]{2,})$/i.exec(text); if (!m) return null;
+  const alone = /\b(?:A|1)\s*:/i.test(m[2]!.slice(0, 14)); return { task: m[1]!.trim(), output: alone ? m[2]! : m[2]!.replace(/^[^:]*:\s*/, '').replace(/^(["“'][\s\S]*["”'])\s+(?:please\s+)?(?:grade|rate|score|judge|evaluate|assess)\s+(?:it|this|that|the answer|the output)[^.?!"”']{0,40}[.?!]?\s*$/i, '$1').replace(/^["“']([\s\S]*)["”']$/, '$1') };
 }
 /** Two answers with a name each: "Response A: ... Response B: ...". */
 export function candidates(text: string): { name: string; text: string }[] | null {

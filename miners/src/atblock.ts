@@ -10,7 +10,7 @@ import { parseTonAddress, withTon } from './ton';
 const day = (seconds: number) => new Date(seconds * 1000).toISOString();
 
 /** Public nodes that keep old states. Other public nodes answer only for recent blocks. */
-const archives = (chain: string) => [EVM[chain].archive, ...({ ethereum: ['https://gateway.tenderly.co/public/mainnet'], polygon: ['https://polygon.gateway.tenderly.co'], arbitrum: ['https://arbitrum-one.public.blastapi.io'] }[chain] ?? [])];
+export const archives = (chain: string) => [EVM[chain].archive, ...({ ethereum: ['https://gateway.tenderly.co/public/mainnet'], polygon: ['https://polygon.gateway.tenderly.co'], arbitrum: ['https://arbitrum-one.public.blastapi.io'] }[chain] ?? [])];
 
 async function readAt(chain: string, url: string, address: Hex, blockNumber: bigint) {
   const client = evm(chain, url);

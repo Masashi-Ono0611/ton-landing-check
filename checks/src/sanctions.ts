@@ -130,7 +130,9 @@ export function find(text: string, lists: Lists): Hit[] {
     if (!old || rank[level] > rank[old.level] || (level === old.level && (Number(!weak) > Number(!old.weak) || (!weak === !old.weak && score > old.score)))) top.set(n.e, { entry: n.e, name: n.text, level, score, usual: !weak && usual(n, o.used), ...(weak ? { weak } : {}) });
   }
   const rank = { same: 3, close: 2, partial: 1 };
-  return [...top.values()].sort((a, b) => rank[b.level] - rank[a.level] || Number(!!a.weak) - Number(!!b.weak) || b.score - a.score);
+  // "Bank Melli Iran" is the entry of that name before its branch, "Bank Melli Iran ZAO".
+  const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), own = (h: Hit) => Number(flat(h.name) === flat(text));
+  return [...top.values()].sort((a, b) => rank[b.level] - rank[a.level] || Number(!!a.weak) - Number(!!b.weak) || own(b) - own(a) || b.score - a.score);
 }
 
 const LISTY = /^(?:ofac|sdn|non|ssi|us|usa|un|unsc|uk|eu|ofsi|hmt|seco|dfat|treasury|sanctions?|sanctioned|lists?|listed|watchlists?|consolidated|specially|designated|nationals?|blocked|persons?|united|states|nations|kingdom|european|union|security|council|global|international|official|all|any|every|the|of|and|or|screening|programmes?|programs?|entity|entities)$/;

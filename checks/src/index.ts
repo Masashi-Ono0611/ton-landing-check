@@ -541,7 +541,15 @@ export class Checker {
     else if (pathname === '/synthesis') a = await synthesis({ question: q.get('question') ?? '' }, asker(this.env.AI));
     else if (pathname === '/write') a = await write({ prompt: q.get('prompt') || get('question') }, asker(this.env.AI));
     else if (pathname === '/rewrite') a = await rewrite({ prompt: q.get('prompt') || get('question'), target: get('target') }, asker(this.env.AI));
-    else if (pathname === '/down') a = numbersIn(get('question'), '') ?? await down({ question: get('question') }, this.open, undefined, undefined, undefined, (site) => elsewhere(site, undefined, undefined, this.env.GLOBALPING_TOKEN));
+    else if (pathname === '/down') {
+      a = numbersIn(get('question'), '') ?? await down({ question: get('question') }, this.open, undefined, undefined, undefined, (site) => elsewhere(site, undefined, undefined, this.env.GLOBALPING_TOKEN));
+      // "Is the site down, or is only that page missing?": the front page tells.
+      const page = [...new Set((get('question').match(/\bhttps?:\/\/[^\s"'<>)]+/gi) ?? []).map((u) => u.replace(/[.,;:!?]+$/, '')))], u = page.length === 1 ? URL.parse(page[0]!) : null;
+      if (u && u.pathname.length > 1 && /\b(?:404|410)\b/.test(String(a.answer)) && !/\bfront page\b/i.test(String(a.answer))) {
+        const root = await health({ url: u.origin, expect: '' }).catch((e) => { if (e instanceof InputError || e instanceof UpstreamError) return null; throw e; }), code = Number(root?.http_status);
+        if (code >= 200 && code < 400) a = { ...a, site_up: true, page_missing: true, front_page_status: code, answer: `The site is up, but this page is missing: the front page of ${u.host} answers with HTTP ${code}. Other pages were not asked. ${a.answer}` };
+      }
+    }
     else if (pathname === '/picture') { a = await picture({ image_url: get('image_url'), question: get('question') }, this.env.AI); const w = get('question') || get('image_url'); if (a.status === 'no_image' && !linkIn(`${get('image_url')} ${w}`)) a = await plain(pathname, w, a, this.ask); }
     else if (pathname === '/code') a = await code({ question: q.get('question') ?? '' }, asker(this.env.AI));
     else if (pathname === '/task') a = await task({ task: q.get('task') ?? '' }, asker(this.env.AI));

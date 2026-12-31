@@ -36,6 +36,11 @@ export function claims<T extends object>(asked: string, a: T): T {
   told('gas price', new RegExp(`\\bgas price${is}${N}\\s*gwei\\b`, 'i'), gas, ' gwei');
   told('nonce', new RegExp(`\\bnonce${is}${N}\\b`, 'i'), r.nonce, '', true);
   told('block', new RegExp(`\\b(?:in|was) block\\s+(?:number\\s+)?${N}\\b`, 'i'), r.block_number, '', true);
+  const year = /\b(?:happen\w*|sent|made|mined|confirmed|date\w*|occur\w*|take place|took place|was it|is it)\b[^.?!]{0,30}?\bin\s+(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+)?((?:19|20)\d\d)\b/i.exec(asked), real = typeof r.time === 'string' ? r.time : '';
+  if (year && real) {
+    const month = year[1] ? ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(year[1].toLowerCase()) + 1 : 0, when = month ? `${year[2]}-${String(month).padStart(2, '0')}` : year[2]!;
+    said.push(real.startsWith(when) ? `yes, it was in ${when} (${real.slice(0, 10)})` : `no, it was not in ${when}: the block is of ${real.slice(0, 10)}`);
+  }
   if (!said.length) return a;
   const text = said.join('; ');
   return { ...a, answer: `${text[0]!.toUpperCase()}${text.slice(1)}. ${r.answer}` };
