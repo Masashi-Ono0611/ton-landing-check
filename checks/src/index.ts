@@ -49,7 +49,7 @@ import { packages } from './packages.ts';
 import { fixes, github, patch } from './patch.ts';
 import { ports } from './ports.ts';
 import { hash } from './hash.ts';
-import { joined, lead, pair, sides } from './pairs.ts';
+import { joined, lead, pair, sides, coinsOf } from './pairs.ts';
 import { parcel, prefixAsked } from './parcel.ts';
 import { original } from './original.ts';
 import { sla } from './sla.ts';
@@ -306,6 +306,8 @@ export async function filled(pathname: string, q: URLSearchParams, ask: Ask): Pr
   const sure = pathname === '/cve' || pathname === '/triage' ? /\bCVE-\d{4}-\d{4,}/i : pathname === '/ip' || pathname === '/geo' ? /\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:[0-9a-f]{1,4}:){3,7}[0-9a-f:]*/i : pathname === '/hash' ? /\b(?:[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})\b/i : pathname === '/wash' ? /\b0x[0-9a-f]{40}\b/i : pathname === '/satellite' ? /\blat(?:itude)?\.?\s*:?\s*-?\d{1,2}\.\d+\D{1,14}lon(?:g(?:itude)?)?\.?\s*:?\s*-?\d{1,3}\.\d+/i : null, hit = sure?.exec(question);
   if (hit) { const next = new URLSearchParams(q); next.set(names[0]!, pathname === '/triage' || pathname === '/wash' ? question : pathname === '/satellite' ? hit[0].match(/-?\d+\.\d+/g)!.join(', ') : hit[0]); return next; }
   const coin = pathname === '/price' ? coinIn(question) : null; if (coin) { const next = new URLSearchParams(q); next.set('symbol', coin); return next; }
+  // "the coin ZZZQX": a name that is on no list goes on, so that the answer can say that we have no price for it.
+  const odd = pathname === '/price' && !(q.get('symbol') ?? '').trim() && !coinsOf(question).length ? /\b(?:coin|token|cryptocurrency|crypto|price of|price for)\s+(?:(?:the|a|one|called|named|coin|token)\s+){0,3}([A-Z][A-Z0-9]{2,11})\b/.exec(question)?.[1] : null; if (odd && !/^(?:USD|EUR|GBP|JPY|CHF|CNY|NFT|ETF|UTC|GOLD|OIL)$/.test(odd)) { const next = new URLSearchParams(q); next.set('symbol', odd); return next; }
   // Two currencies with an amount, and an LEI, have one right reading too. A model took "one million yen" for 1, and the name of a company that was only a guess.
   const pair = pathname === '/fx' ? pairOf(question) : null; if (pair) { const next = new URLSearchParams(q); for (const [k, v] of Object.entries(pair)) next.set(k, v); return next; }
   const lei = pathname === '/registry' ? [...new Set(question.match(/\b[A-Z0-9]{18}\d{2}\b/g) ?? [])] : []; if (lei.length === 1) { const next = new URLSearchParams(q); next.set('company', lei[0]!); return next; }

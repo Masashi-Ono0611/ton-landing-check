@@ -47,7 +47,7 @@ const ROLE: [Role, RegExp][] = [
 ];
 /** The role that stands nearest to a number: right after it with "of", or before it. */
 function role(before: string, after: string, more: boolean): Role {
-  const near = /^\s*(?:(?:of|for|in|at|by|as|on|is|was)\s+)?(?:(?:the|all|its)\s+)*(\w+)/.exec(after)?.[1] ?? '';
+  const near = /^\s*(?:(?:went|goes|going|go|reach(?:ed|es)|(?:was|were|is|are)\s+(?:used|consumed|drawn)|used|consumed|drawn|delivered|fed)\s+)?(?:(?:of|to|for|in|at|by|as|on|is|was)\s+)?(?:(?:the|all|its)\s+)*(\w+)/.exec(after)?.[1] ?? '';
   for (const [r, re] of ROLE) if (near && new RegExp(re.source).test(near)) return r;
   let best: Role = 'other', at = -1;
   for (const [r, re] of ROLE) for (const m of before.matchAll(re)) if (m.index! > at) { at = m.index!; best = r; }
