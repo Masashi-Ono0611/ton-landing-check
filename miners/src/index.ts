@@ -61,6 +61,7 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
   },
   '/signed': async (q) => { const a = await signed({ document: q.get('document') ?? '', signature: q.get('signature') ?? '', signer: q.get('signer') ?? '', domain: (q.get('domain') ?? '').trim(), timestamp: (q.get('timestamp') ?? '').trim(), checksum: q.get('checksum') ?? '' }); return { ...a, authentic: a.genuine ?? null, ...inWords(a.status, a.genuine, 'Likely forged'), ...(String(a.status).startsWith('genuine_') ? { verdict: 'Likely authentic' } : {}), evidence: a.answer }; },
   '/balance': async (q) => {
+    const pair = await twoHolders(q); if (pair) return pair;
     const token = q.get('token') ?? '', s = q.get('question') ?? '', coinless = s.replace(/(?<!\b(?:on|and|or|the)\s)\b(?:ETH|POL|BNB|AVAX)\b(?!\s+(?:chain|mainnet|network))/g, ' ').replace(/\bETH(?=\s+and\b)|(?<=\b(?:USDC|USDT|DAI|WETH)\s+(?:and|or)\s+)ETH\b/g, ' '), places = chainsIn(coinless), address = q.get('address') ?? '', evm = /^0x[0-9a-f]{40}$/i.test(address.trim()), other = evm && places.length < 2 && places[0] !== 'ton' ? [...new Set((s.match(/\b(?:USDC|USDT|DAI|WETH|ETH)\b/g) ?? []))] : [];
     // "How much USDC, and how much DAI?" asks for two balances.
     const asked = resolveChain(q.get('chain'), address), home = q.get('chain')?.trim() ? asked : places[0] ?? asked;
@@ -68,6 +69,7 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
     return evm ? each(new URLSearchParams({ ...Object.fromEntries(q), question: coinless }), (chain) => balance({ address, chain, token }), 'balance') : balance({ address, chain: q.get('chain'), token });
   },
   '/at-block': async (q) => {
+    const pair = await twoBlocks(q); if (pair) return pair;
     const a = await atBlock({ address: q.get('address') ?? '', block: q.get('block') ?? '', chain: q.get('chain'), metric: q.get('metric') ?? '' });
     return /\bcirculating supply\b/i.test(q.get('question') ?? '') && /supply/i.test(q.get('metric') ?? '') ? { ...a, answer: `${a.answer} This is the total supply on this chain and not the circulating supply: a contract does not say which coins circulate.` } : a;
   },
@@ -106,6 +108,27 @@ const json = (body: unknown, status = 200) => Response.json(front(body), { statu
  * It stores nothing. Requests are spread over a few objects because each object is single-threaded.
  */
 const READERS = 16;
+
+/** The larger one first, in words, and then both full answers. Null when one has no number, or the coins differ. */
+function larger(x: Answer | null, y: Answer | null, names: [string, string]): Answer | null {
+  if (!x || !y || typeof x.balance !== 'number' || typeof y.balance !== 'number' || x.token_symbol !== y.token_symbol || x.chain !== y.chain) return null;
+  const up = x.balance >= y.balance, d = Math.abs(x.balance - y.balance), show = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: n >= 1 ? 4 : 8 }), [a, b] = up ? [x, y] : [y, x], [m, n] = up ? names : [names[1], names[0]];
+  return { ...a, compared: [{ name: names[0], balance: x.balance }, { name: names[1], balance: y.balance }], answer: `${d === 0 ? `Equal: both show ${show(x.balance)} ${x.token_symbol}` : `${m[0]!.toUpperCase()}${m.slice(1)} is the larger one: ${show(a.balance as number)} ${a.token_symbol} against ${show(b.balance as number)} for ${n}, a difference of ${show(d)}`}. ${x.answer} ${y.answer}` };
+}
+const quiet = (p: Promise<Answer>) => p.catch((e) => { if (e instanceof InputError || e instanceof UpstreamError) return null; throw e; });
+const COMPARES = /\b(?:which|more|less|larger|smaller|higher|lower|richer|compar\w*|versus|vs)\b/i;
+/** "Which holds more ETH, 0xA or 0xB?" */
+async function twoHolders(q: URLSearchParams): Promise<Answer | null> {
+  const s = q.get('question') ?? '', all = [...new Set((s.match(/\b0x[0-9a-fA-F]{40}\b/g) ?? []))], coins = [...new Set(s.match(/\b(?:USDC|USDT|DAI|WETH|ETH)\b/g) ?? [])]; if (all.length !== 2 || !COMPARES.test(s) || coins.length > 1 || chainsIn(s.replace(/\bETH\b/g, ' ')).length > 1) return null;
+  const chain = q.get('chain') || chainsIn(s.replace(/\bETH\b/g, ' '))[0] || null, token = coins[0] && coins[0] !== 'ETH' ? coins[0] : q.get('token') && !/^ETH$/i.test(q.get('token')!) && !coins.length ? q.get('token')! : '', [x, y] = await Promise.all(all.map((address) => quiet(balance({ address, chain, token })))); return larger(x!, y!, [all[0]!, all[1]!]);
+}
+/** "More at block 15,000,000 or at block 16,000,000?" */
+async function twoBlocks(q: URLSearchParams): Promise<Answer | null> {
+  const s = q.get('question') ?? '', all = [...new Set([...s.matchAll(/\bblocks?\s+(?:number\s+|no\.?\s*)?#?(\d{1,3}(?:,\d{3})+|\d{4,12})(?:\s+(?:and|or|versus|vs)\s+(?:at\s+)?#?(\d{1,3}(?:,\d{3})+|\d{4,12}))?/gi)].flatMap((m) => [m[1], m[2]]).filter((x): x is string => !!x).map((x) => x.replace(/,/g, '')))];
+  if (all.length !== 2 || !COMPARES.test(s) || new Set(s.match(/\b0x[0-9a-fA-F]{40}\b/g) ?? []).size > 1 || /\b(?:supply|nonce|transaction count|transactions)\b/i.test(`${s} ${q.get('metric') ?? ''}`) || /\b(?:USDC|USDT|DAI|WETH)\b/.test(s)) return null;
+  const address = q.get('address') || /\b0x[0-9a-fA-F]{40}\b/.exec(s)?.[0]; if (!address) return null;
+  const [x, y] = await Promise.all(all.map((block) => quiet(atBlock({ address, block, chain: q.get('chain'), metric: q.get('metric') ?? '' })))); return larger(x!, y!, [`the balance at block ${all[0]}`, `the balance at block ${all[1]}`]);
+}
 
 /** For these, the question itself often brings the numbers: quotes, rates, an order and its payment. */
 const ONE_CHAIN = new Set(['/supply', '/balance', '/gas', '/yield', '/liquidity', '/at-block']);

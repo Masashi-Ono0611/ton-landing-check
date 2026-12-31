@@ -237,6 +237,7 @@ async function addresses(list: Hex[], chains: string[]): Promise<Answer> {
     const rows = await Promise.all(list.map(async (a) => ({ a, at: (await Promise.all((named.length ? named : ['ethereum']).map((c) => spot(c, a)))).filter((s) => s.contract) })));
     return out('compared', null, list.join(', '), named, `${rows.map((r) => `${r.a} is ${r.at.map(words).join(' and ') || `no contract on ${named.join(' or ') || 'ethereum'}`}`).join('. ')}. These are different contracts. Two tokens with the same or a similar name are not the same coin: one can be the issuer's own and the other a bridged copy that only its bridge redeems. Compare each address with the list that the issuer publishes.`);
   }
+  if (named.length === 1) { const s = await spot(named[0]!, list[0]!); return out(s.contract ? 'contract_found' : 'no_contract', s.contract, list[0]!, named, s.contract ? `Yes: ${list[0]} is ${words(s)}. Its code can differ from the one at the same address on another chain, so name a second chain to compare.` : `No: ${list[0]} has no contract on ${named[0]}. It can be a normal wallet there, or the contract is on another chain only. Coins sent to it on this chain can be lost.`); }
   if (named.length < 2) throw new InputError('Name two chains to compare an address on them.');
   const at = await Promise.all(named.map((c) => spot(c, list[0]!)));
   const live = at.filter((s) => s.contract);
