@@ -50,3 +50,7 @@ it('says what is lost on the sum of the question', async () => {
   expect((await ask('Mid market is 10 SEK per USD. I sell 500 SEK at 1 USD = 12.5 SEK.')).answer).toMatch(/^For 500 SEK you get 40 USD, and the middle rate gives 50 USD: 10 USD less\. /);
   expect((await ask('Exchange 100,50 SEK to USD', { quoted_rate: '10.2' })).answer).not.toContain('For 10,050');
 });
+it('gives the loss on "for 2,000 USD", and the price that was paid', async () => {
+  expect((await ask('My bank offers 1 USD = 9 SEK for 2,000 USD while mid market is 10. How much do I lose?')).answer).toMatch(/^For 2,000 USD you get 18,000 SEK, and the middle rate gives 20,000 SEK: 2,000 SEK less\./);
+  expect((await ask('A card charged me 11 USD for 100 SEK. The mid-market rate was 10 SEK per USD.')).answer).toMatch(/^You pay 11 USD for 100 SEK, and the middle rate asks 10 USD: 1 USD more\./);
+});

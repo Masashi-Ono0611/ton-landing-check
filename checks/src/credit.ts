@@ -16,7 +16,7 @@ const tidy = (t: string) => t.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').replace(/(\
 /** Scores: a number after "score", "FICO" or "VantageScore", and not a version, a year or money. */
 export function scores(text: string): number[] {
   const t = tidy(text).replace(/\b(?:vantage ?score|fico(?:\s+score)?)\s*(?:v(?:ersion)?\s*)?(?:\d{1,2}(?:\.\d)?|10\s*T)\b(?!\d)/gi, 'score').replace(/\b\d+\s*(?:-|–|to)\s*\d+\b/g, ' ');
-  return [...new Set([...t.matchAll(/\b(?:score|fico|vantage(?:score)?|rating|beacon)\b(?:\s+(?:of|is|was|at|as|with|a|an|shows?|says?|dropped|rose|fell|went|to|from|now|came|back|reported|listed|valid))*\s*[:=]?\s*(\d{1,4})(?![\d.]*\d|%|\s*%)/gi), ...t.matchAll(/\bscore\b[^.;\d]{0,50}\b(?:shows?|showing|returned|came back(?: at)?|reads?)\s+(\d{3})(?![\d.]*\d|\s*%)/gi), ...t.matchAll(/(?<![\d.$€£])(\d{3,4})\s+(?:credit\s+|fico\s+|vantage\s?)?score\b/gi)].map((m) => Number(m[1])))].slice(0, 5);
+  return [...new Set([...t.matchAll(/\bscore\b(?:\s+(?:can|could|ever|really|possibly))*\s+(?:be|reach(?:ed)?|hit|go (?:up to|above|over|as high as)|as high as)\s+(\d{3,4})(?![\d.]*\d|\s*(?:%|points?))/gi), ...t.matchAll(/\b(?:score|fico|vantage(?:score)?|rating|beacon)\b(?:\s+(?:of|is|was|at|as|with|a|an|shows?|says?|dropped|rose|fell|went|to|from|now|came|back|reported|listed|valid))*\s*[:=]?\s*(\d{1,4})(?![\d.]*\d|%|\s*%)/gi), ...t.matchAll(/\bscore\b[^.;\d]{0,50}\b(?:shows?|showing|returned|came back(?: at)?|reads?)\s+(\d{3})(?![\d.]*\d|\s*%)/gi), ...t.matchAll(/(?<![\d.$€£])(\d{3,4})\s+(?:credit\s+|fico\s+|vantage\s?)?score\b/gi)].map((m) => Number(m[1])))].slice(0, 5);
 }
 const M = '\\$?\\s*(\\d+(?:\\.\\d+)?)';
 /** The money in a question: monthly debt, gross income, housing cost, and the balance and the limit of cards. */

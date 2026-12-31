@@ -108,3 +108,14 @@ The language model had answered "used up" since the night, also after 00:00 UTC.
 - For one support ticket only a part of the conversation reached us, and the answer "no agent has answered yet" was wrong.
 
 We sent these four again with the full text in the field that the intent has. The message from the "CEO" then got 0.82, the seller with gift cards 0.69, the customer of six years 0.05, and the ticket was solved. The first answers are still in the log.
+
+## 31 December, the second day of the new miners
+
+After 00:00 UTC we asked 50 of our miners 95 questions, and 93 were answered. The network refused two before any charge, because our client sent the parameters in a form that these intents do not take. We sent both again in the right form, and they worked.
+
+Before we paid, we asked our own server the same questions for free, and found six bad answers. For example, a phone code 4071 was read as "four thousand seventy-one", and "Can a FICO Score 8 be 870?" got the limits of a loan. We fixed them first, so this log shows the answers after the fix.
+
+The paid answers showed two more faults, and we fixed them on the same day:
+
+- "Policy: only 80 and 443" with an open port 8443 got a list of ports, and no answer if the host complies.
+- For a laptop bought at Best Buy on 20 December, the answer gave the normal 15 days first. The shop has a holiday rule until 15 January.
