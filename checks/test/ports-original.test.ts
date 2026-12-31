@@ -66,3 +66,7 @@ describe('a question about a policy', () => {
   it('gets a short answer', async () => { const a = await ports({ question: 'Policy for files40.example.org allows only 23, 25, 53, 110. Scan shows open 23, 110. Compliant?' }, none as never); expect(a.answer).toMatch(/^Compliant: /); expect(a.answer).toContain('Telnet on port 23 is a high risk that the policy itself allows'); expect(a.answer).not.toContain('Remediation'); });
   it('gets the repair when it asks for it', async () => { const a = await ports({ question: 'Policy allows only port 22.\n22/tcp open ssh\nWhat remediation is recommended?' }, none as never); expect(a.answer).toContain('Remediation'); });
 });
+it('reads the short form of a policy', async () => {
+  expect(await ports({ question: 'Policy: only 443 and 53/udp. Scan: 443/tcp open, 53/udp open. Does it comply?' })).toMatchObject({ compliant: true });
+  const a = await ports({ question: 'Policy: only 80 and 443. Scan: 80/tcp open, 443/tcp open, 8443/tcp open. Does the host comply?' }); expect(a).toMatchObject({ compliant: false, open_ports: [80, 443, 8443] }); expect(a.answer).toMatch(/^Not compliant: .*8443/);
+});

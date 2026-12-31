@@ -53,3 +53,15 @@ it('keeps two sellers and two names apart', () => {
   const a = fare({ fare: 'Compare JetBlue Main and Deutsche Bahn Sparpreis' }, now); expect(a.status).toBe('several_fares'); expect(a.answer).toContain("JetBlue Main: "); expect(a.answer).toContain("Deutsche Bahn Sparpreis: "); expect(a.answer).not.toContain('sells 5'); const b = fare({ fare: 'Condor Zero and airBaltic FLEX' }, now); expect(b.rules).toHaveLength(2); expect(b.answer).not.toContain('Condor Economy Flex'); expect(fare({ fare: 'SmartEX and Deutsche Bahn Sparpreis' }, now).answer).not.toContain('Name the fare');
   expect(fare({ fare: 'Compare Deutsche Bahn Super Sparpreis and Sparpreis' }, now)).toMatchObject({ status: 'several_fares' }); expect(fare({ fare: 'Delta Main Classic' }, now)).toMatchObject({ status: 'found' }); expect(fare({ fare: 'Compare Main on JetBlue with Basic on Southwest' }, now).answer).toMatch(/JetBlue Main: .*Southwest Airlines Basic: /);
 });
+
+it('counts with the holiday rule when the day of the purchase is inside it', () => {
+  const t = Date.parse('2026-12-31T10:00:00Z'), a = returns({ retailer: 'Best Buy. How long do I have to return a laptop that I bought on 20 December 2026?' }, t);
+  expect(a).toMatchObject({ status: 'inside_window', returnable: true, last_day: '2027-01-15' }); expect(a.answer).toMatch(/^You can return it until 2027-01-15/);
+  // The normal window can be the longer one, and a purchase before the holidays keeps the normal rule.
+  expect(returns({ retailer: 'GameStop game bought on 20 November 2026' }, t)).toMatchObject({ last_day: '2027-01-09' });
+  expect(returns({ retailer: 'Marks & Spencer coat bought on 30 December 2026, can I return it?' }, t)).toMatchObject({ last_day: '2027-01-27' });
+  expect(returns({ retailer: 'Dell.com laptop bought on 20 December 2026, delivered on 30 December 2026' }, t)).toMatchObject({ last_day: '2027-01-29' });
+  expect(returns({ retailer: 'Marks & Spencer sale coat bought on 10 November 2026' }, t).last_day).toBeUndefined();
+  expect(returns({ retailer: 'Best Buy laptop bought on 1 October 2026' }, t).last_day).toBeUndefined();
+  expect(returns({ retailer: 'Best Buy laptop bought on 20 December 2026' }, Date.parse('2027-01-20T00:00:00Z'))).toMatchObject({ returnable: false, status: 'outside_window' });
+});

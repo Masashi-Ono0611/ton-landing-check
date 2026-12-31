@@ -58,7 +58,7 @@ export function readScan(text: string): Port[] {
 
 /** The ports that a policy in the text allows. Null: no policy stands there. */
 export function allowedIn(text: string): { list: string[]; fits(p: Port): boolean; rest: string } | null {
-  const m = /(?<!\b(?:not|never|don't|doesn't|no)\s+)\b(?:allow(?:s|ed|ing)?|permit(?:s|ted|ting)?)\b(?:\s+(?:only|ports?|tcp|inbound|open|are|is|just))*\s*:?\s*((?:\d{1,5}(?:\s*\/\s*(?:tcp|udp))?(?:\s*\([^)]*\))?\s*(?:,\s*(?:and\s+)?|and\s+|&\s*)?)+)/i.exec(text) ?? /\bonly\s+(?:ports?\s+)?((?:\d{1,5}(?:\s*(?:,|and|&)\s*)*)+)\s*(?:is|are|may be|should be|must be)?\s*(?:allowed|permitted|open)/i.exec(text);
+  const m = /(?<!\b(?:not|never|don't|doesn't|no)\s+)\b(?:allow(?:s|ed|ing)?|permit(?:s|ted|ting)?)\b(?:\s+(?:only|ports?|tcp|inbound|open|are|is|just))*\s*:?\s*((?:\d{1,5}(?:\s*\/\s*(?:tcp|udp))?(?:\s*\([^)]*\))?\s*(?:,\s*(?:and\s+)?|and\s+|&\s*)?)+)/i.exec(text) ?? /\bonly\s+(?:ports?\s+)?((?:\d{1,5}(?:\s*(?:,|and|&)\s*)*)+)\s*(?:is|are|may be|should be|must be)?\s*(?:allowed|permitted|open)/i.exec(text) ?? /\b(?:policy|rule)\b(?:\s+(?:is|says))?\s*:?\s*only\s+(?:ports?\s+)?((?:\d{1,5}(?:\s*\/\s*(?:tcp|udp))?(?:\s*(?:,|and\b|&)\s*)*)+)(?=[.;,]|\s|$)/i.exec(text);
   if (!m) return null;
   const all = [...m[1]!.replace(/\([^)]*\)/g, ' ').matchAll(/(\d{1,5})(?:\s*\/\s*(tcp|udp))?/gi)].map((x) => ({ port: +x[1]!, proto: x[2]?.toLowerCase() ?? null }));
   return { list: [...new Set(all.map((x) => `${x.port}${x.proto ? `/${x.proto}` : ''}`))], fits: (p) => all.some((x) => x.port === p.port && (!x.proto || x.proto === p.proto)), rest: `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}` };
