@@ -103,7 +103,7 @@ describe('terms and times in the question itself', () => {
   it('finds the newest value for a day that has none yet, and since when it holds', async () => {
     const read = async () => ({ IUDBEDR: { pct: 4, date: '2026-12-29', since: '2026-11-05' } });
     const a = await rates({ rate: 'Our UK treasury dashboard needs the Bank of England Bank Rate in force on 31 December 2026' }, read, now);
-    expect(a.rate_pct).toBe(4); expect(a.answer).toContain('since 2026-11-05');
+    expect(a.rate_pct).toBe(4); expect(a.answer).toContain('took effect on 2026-11-05');
     expect((await rates({ rate: 'Bank of England Bank Rate on 1 March 2024' }, read, now)).status).toBe('not_covered');
   });
 });

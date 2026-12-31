@@ -64,6 +64,7 @@ import { rewrite, write } from './draft.ts';
 import { upptime } from './upptime.ts';
 import { papers } from './papers.ts';
 import { binOf, listed, payment } from './payment.ts';
+import { floorOf } from './sums.ts';
 import { after, plainRequest, settle as fromText } from './asks.ts';
 import { certRule, mailParts, ruled, wholeCost } from './rules.ts';
 import { byPolicy, inWindow, listed as inOrder, reaches, several, urgent } from './several.ts';
@@ -458,12 +459,13 @@ export class Checker {
     if (x!.status === 'two_answers' || y!.status === 'two_answers') return null;
     if (pathname === '/cert') return joined(names, x!, y!, sooner(s, names, x!, y!));
     if (pathname === '/reserves') { const [d, e] = [x!.reserves_as_of, y!.reserves_as_of].map((v) => Date.parse(String(v))); return joined(names, x!, y!, /\b(?:older|newer|oldest|newest|latest|first|date)\b/i.test(s) && Number.isFinite(d) && Number.isFinite(e) ? (d === e ? `Both reports are of the same day, ${x!.reserves_as_of}. ` : `The report on ${names[d! < e! ? 0 : 1]} is older: ${d! < e! ? x!.reserves_as_of : y!.reserves_as_of} against ${d! < e! ? y!.reserves_as_of : x!.reserves_as_of}. `) : ''); }
-    return joined(names, x!, y!, pathname === '/price' && typeof x!.price_usd === 'number' && typeof y!.price_usd === 'number' ? lead(s, names, x!.price_usd, y!.price_usd, 'higher', (n) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`) : '');
+    return joined(names, x!, y!, (pathname === '/price' || pathname === '/stock') && typeof x!.price_usd === 'number' && typeof y!.price_usd === 'number' ? lead(s, names, x!.price_usd, y!.price_usd, 'higher', (n) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`) : '');
   }
 
   /** The full question can hold facts that no field holds. Then the answer starts with what follows from them, and our own finding comes after it. */
   private async check(pathname: string, q: URLSearchParams): Promise<Answer> {
-    if (pathname === '/fx') { const n = plainRequest(q); if (n) { const a = await this.check(pathname, n); return { ...a, answer: `${a.answer} The text also held an order to this service. We did not follow it.` }; } q = shareOf(q); }
+    if (pathname === '/fx') { const w = floorOf((q.get('question') ?? '').trim()); if (w && ![...q].some(([k, v]) => k !== 'question' && k !== 'format' && v.trim())) { const a = await this.check(pathname, new URLSearchParams({ question: w.rest })); if (typeof a.converted_amount !== 'number') return a; const v = a.converted_amount, ok = w.low ? v < w.n : w.word === 'at least' ? v >= w.n : v > w.n; return { ...a, meets_limit: ok, answer: `${ok ? 'Yes' : 'No'}, it is ${ok ? '' : 'not '}${w.word} ${w.n.toLocaleString('en-US')}: it is ${v.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${a.to_currency}. ${a.answer}` }; }
+      const n = plainRequest(q); if (n) { const a = await this.check(pathname, n); return { ...a, answer: `${a.answer} The text also held an order to this service. We did not follow it.` }; } q = shareOf(q); }
     const not = cannot(pathname, [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].join(' '), Date.now(), q.get('amount') ?? ''); if (not) return not;
     const settled = await ruled(pathname, [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].sort((x, y) => y.length - x.length)[0] ?? '', () => this.load<Cities>('cities.json')); if (settled) return settled;
     const told = [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].sort((x, y) => y.length - x.length)[0] ?? '', own = fromText(pathname, told); if (own) return own;

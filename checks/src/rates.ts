@@ -4,7 +4,7 @@ import { cached, type Open } from './price.ts';
 
 export type Point = { pct: number; date: string; low?: number; /** The first day with this value, when the history that we read shows the change. */ since?: string };
 export type Table = Record<string, Point>;
-type Rate = { source: 'nyfed' | 'ecbkey' | 'estr' | 'boe' | 'boc' | 'ust' | 'h15'; key: string; name: string; by: string; note: string; fresh?: number };
+type Rate = { source: 'nyfed' | 'ecbkey' | 'estr' | 'boe' | 'boc' | 'ust' | 'h15' | 'riks'; key: string; name: string; by: string; note: string; fresh?: number };
 const LOAN = 'It is a benchmark, not a loan offer: your contract says what you pay on top of it.';
 const MARGIN = 'It is a policy rate, not a loan offer: your contract says what you pay.';
 const RATES: [RegExp, Rate][] = [
@@ -27,6 +27,7 @@ const RATES: [RegExp, Rate][] = [
 /** These come before the list of what we leave out, because their names hold words from it. */
 const DEBT = 'This is what the US government pays on average on all such debt that is still open. It is not the yield of a new one, and not a loan offer.';
 const debt = (key: string, what: string): Rate => ({ source: 'ust', key, name: `the average interest rate on ${what}`, by: 'the US Treasury', note: DEBT, fresh: 45 });
+const RIKS: Rate = { source: 'riks', key: 'SECBREPOEFF', name: 'the policy rate of the Riksbank', by: 'the Riksbank (Sweden)', note: MARGIN, fresh: 10 };
 const FIRST: [RegExp, Rate][] = [
   [/(canad\w*).*\bprime\b|\bprime\b.*canad/i, { source: 'boc', key: 'V80691311', name: 'the usual prime rate of Canadian banks', by: 'the Bank of Canada', note: 'Each bank sets its own prime rate, and a loan adds its own margin to it.', fresh: 14 }],
   [/canad\w*.*\b(policy|overnight|key|benchmark|target)\b.*\brates?\b|\b(policy|overnight|key|benchmark|target)\b.*\brates?\b.*canad|canad\w*.*\btarget for the overnight|bank of canada('s)? (current )?(interest )?rate\b/i, { source: 'boc', key: 'V39079', name: 'the policy interest rate of the Bank of Canada', by: 'the Bank of Canada', note: MARGIN, fresh: 10 }],
@@ -81,12 +82,17 @@ const TERMS: Record<Rate['source'], string> = {
   nyfed: 'The New York Fed reference rates are subject to the Terms of Use posted at newyorkfed.org. The New York Fed is not responsible for this copy and does not endorse this service.',
   boe: 'Contains Bank of England data licensed under the Open Government Licence v3.0.',
   boc: 'Source: Bank of Canada.', ust: 'Source: US Treasury Fiscal Data.', h15: 'Source: Board of Governors of the Federal Reserve System, H.15 Selected Interest Rates.',
-  ecbkey: 'Source: ECB statistics.', estr: 'Source: ECB statistics.',
+  riks: 'Source: Sveriges Riksbank.', ecbkey: 'Source: ECB statistics.', estr: 'Source: ECB statistics.',
 };
 const csv = (text: string) => { const [h, ...rows] = text.trim().split(/\r?\n/).map((l) => l.split(',').map((x) => x.trim())); return rows.map((r) => Object.fromEntries(h.map((k, i) => [k, r[i] ?? '']))); };
 const number = (s: unknown) => { const n = (typeof s === 'string' && s.trim()) || typeof s === 'number' ? Number(s) : NaN; return Number.isFinite(n) ? n : null; };
 const text = async (url: string, seconds: number) => { const r = await grab(url, {}, seconds); if (!r) throw new UpstreamError(`${new URL(url).host}: HTTP 404`); return r.text(); };
 
+/** The newest value of a daily list, and the first day on which it stood there. No first day when the list does not show the change. */
+export function lately(rows: [string, number | null][]): Point | null {
+  const l = rows.filter((x): x is [string, number] => x[1] !== null && /^\d{4}-\d\d-\d\d$/.test(x[0])).sort((a, b) => (a[0] < b[0] ? -1 : 1)), end = l.at(-1); if (!end) return null;
+  let i = l.length - 1; while (i > 0 && l[i - 1]![1] === end[1]) i--; return { pct: end[1], date: end[0], ...(i > 0 ? { since: l[i]![0] } : {}) };
+}
 /** The H.15 page: five days in columns, and sections that repeat the names of the terms. */
 export function h15(page: string): Table {
   const out: Table = {}, cells = (row: string) => [...row.matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/g)].map((m) => m[1]!.replace(/<a\b[\s\S]*?<\/a>/g, '').replace(/<[^>]+>|&nbsp;/g, ' ').replace(/\s+/g, ' ').trim());
@@ -104,24 +110,26 @@ export function h15(page: string): Table {
 const READ: Record<Rate['source'], (now: number) => Promise<Table>> = {
   async nyfed() {
     type Ref = { effectiveDate: string; type: string; percentRate?: number; targetRateFrom?: number; targetRateTo?: number; average30day?: number; average90day?: number; average180day?: number };
-    const r = await grabJson<{ refRates: Ref[] }>('https://markets.newyorkfed.org/api/rates/all/latest.json');
+    const [r, h] = await Promise.all([grabJson<{ refRates: Ref[] }>('https://markets.newyorkfed.org/api/rates/all/latest.json'), grabJson<{ refRates: Ref[] }>('https://markets.newyorkfed.org/api/rates/unsecured/effr/last/250.json').catch(() => null)]), held = lately((h?.refRates ?? []).map((x) => [x.effectiveDate, x.targetRateTo ?? null]));
     const out: Table = {};
     for (const x of r?.refRates ?? []) {
       const put = (k: string, n?: number, low?: number) => { if (typeof n === 'number') out[k] = { pct: n, date: x.effectiveDate, ...(low === undefined ? {} : { low }) }; };
       if (x.type === 'SOFRAI') { put('SOFR30', x.average30day); put('SOFR90', x.average90day); put('SOFR180', x.average180day); } else put(x.type, x.percentRate);
       if (x.type === 'EFFR') put('TARGET', x.targetRateTo, x.targetRateFrom);
     }
+    if (out.TARGET && held?.since && held.pct === out.TARGET.pct && held.date === out.TARGET.date) out.TARGET.since = held.since;
     return out;
   },
-  async ecbkey() { return Object.fromEntries(csv(await text('https://data-api.ecb.europa.eu/service/data/FM/D.U2.EUR.4F.KR.MRR_FR+DFR+MLFR.LEV?lastNObservations=1&format=csvdata&detail=dataonly', 50)).flatMap((r) => { const n = number(r.OBS_VALUE); return n === null ? [] : [[r.PROVIDER_FM_ID, { pct: n, date: r.TIME_PERIOD }]]; })); },
+  async ecbkey() { const rows = csv(await text('https://data-api.ecb.europa.eu/service/data/FM/D.U2.EUR.4F.KR.MRR_FR+DFR+MLFR.LEV?lastNObservations=500&format=csvdata&detail=dataonly', 50)), out: Table = {}; for (const k of ['MRR_FR', 'DFR', 'MLFR']) { const p = lately(rows.filter((x) => x.PROVIDER_FM_ID === k).map((x) => [x.TIME_PERIOD!, number(x.OBS_VALUE)])); if (p) out[k] = p; } return out; },
+  async riks() { const r = await grabJson<{ date: string; value: number }[]>(`https://api.riksbank.se/swea/v1/Observations/SECBREPOEFF/${new Date(Date.now() - 500 * 864e5).toISOString().slice(0, 10)}`, {}, 12, 1, 400, true), p = lately((r ?? []).map((x) => [x.date, number(x.value)])); const out: Table = {}; if (p) out.SECBREPOEFF = p; return out; },
   async estr() {
     const r = csv(await text('https://data-api.ecb.europa.eu/service/data/EST/B.EU000A2X2A25.WT?lastNObservations=1&format=csvdata&detail=dataonly', 50))[0]; const n = number(r?.OBS_VALUE); const out: Table = {}; if (n !== null) out.WT = { pct: n, date: r.TIME_PERIOD }; return out;
   },
   async boc() {
     const out: Table = {};
     for (const k of ['V39079', 'V80691311']) {
-      const r = await grabJson<{ observations?: Record<string, any>[] }>(`https://www.bankofcanada.ca/valet/observations/${k}/json?recent=1`), x = r?.observations?.[0], n = number(x?.[k]?.v);
-      if (n !== null) out[k] = { pct: n, date: String(x!.d) };
+      const r = await grabJson<{ observations?: Record<string, any>[] }>(`https://www.bankofcanada.ca/valet/observations/${k}/json?recent=400`), p = lately((r?.observations ?? []).map((x) => [String(x.d), number(x[k]?.v)]));
+      if (p) out[k] = p;
     }
     return out;
   },
@@ -156,6 +164,12 @@ function dated(t: string): { y: number | null; m: number | null; d: number | nul
   return { y: y ? +y : null, m, d: a ? +a[2] : b ? +b[1] : null };
 }
 
+/** The pages of central banks whose terms or servers do not let us read the number. */
+const PAGES: [RegExp, string, string][] = [
+  [/\b(?:boj|japan\w*|tona)\b/i, 'the Bank of Japan', 'https://www.boj.or.jp/en/mopo/'], [/\b(?:rba|australia\w*)\b/i, 'the Reserve Bank of Australia', 'https://www.rba.gov.au/statistics/cash-rate/'],
+  [/\b(?:swiss|switzerland|snb|saron)\b/i, 'the Swiss National Bank', 'https://www.snb.ch/en/'], [/\bnorw\w+/i, 'Norges Bank', 'https://www.norges-bank.no/en/'],
+  [/\b(?:rbi|india)\b/i, 'the Reserve Bank of India', 'https://www.rbi.org.in/'], [/\b(?:brazil\w*|selic)\b/i, 'the Central Bank of Brazil', 'https://www.bcb.gov.br/en'],
+];
 export async function rates(q: { rate: string; question?: string }, read: ReadRates = reader(), now = Date.now()): Promise<Answer> {
   // "Our UK treasury dashboard" is a team and no kind of debt.
   const t = clean(q.rate, 300).replace(/\btreasury (?=(?:dashboard|team|desk|department|report|system|policy|model|function|page)s?\b)/gi, '');
@@ -174,9 +188,9 @@ export async function rates(q: { rate: string; question?: string }, read: ReadRa
   const as_of = new Date(now).toISOString();
   const none = { rate_pct: null, rate_low_pct: null, date: null, source: null, as_of };
   const kinds = plain(t) && /\b(average|avg)\b/i.test(t) && /\btreasury\b/i.test(t) && !/canad/i.test(t) ? DEBTS.filter(([r]) => r.test(t)).map(([, x]) => x) : [];
-  const first = kinds[0] ?? (plain(t) && !/treasury|\b(notes?|bills?|bonds?|average|us|u\.s\.?|united states)(?!\w)/i.test(t) ? FIRST.find(([r]) => r.test(t))?.[1] : undefined) ?? release(t);
+  const first = kinds[0] ?? (/\briksbank\b|\bswed\w+\b.*\b(?:policy|repo|key)\b/i.test(t) && !/\b(?:swestr|mortgage\w*|bonds?)\b/i.test(t) ? RIKS : undefined) ?? (plain(t) && !/treasury|\b(notes?|bills?|bonds?|average|us|u\.s\.?|united states)(?!\w)/i.test(t) ? FIRST.find(([r]) => r.test(t))?.[1] : undefined) ?? release(t);
   const apart = first ? undefined : APART.find(([r]) => r.test(t));
-  if (apart) return { status: apart[1], rate: t.slice(0, 80), ...none, answer: apart[2] };
+  if (apart) { const page = /do not read this rate of/.test(apart[2]) ? PAGES.find(([r]) => r.test(t)) : null; return { status: apart[1], rate: t.slice(0, 80), ...none, ...(page ? { official_page: page[2] } : {}), answer: page ? `We do not read the rates of ${page[1]}, so we give no number and no guess. Its own page has the rate of today: ${page[2]} .` : apart[2] }; }
   if (/\b(will|forecast|predict\w*|expect\w*|next (week|month|quarter|year|meeting))\b/i.test(t) || /^\s*what will (?!(?:you|we|i)\b)/i.test(q.question ?? '')) return { status: 'not_covered', rate: t.slice(0, 80), ...none, answer: 'We read published rates only. Nobody has published a rate for a day that has not come, and we make no forecast.' };
   const hit = first ?? RATES.find(([r]) => r.test(t))?.[1] ?? null;
   if (!hit) return { status: 'not_covered', rate: t.slice(0, 80), ...none, answer: `"${t.slice(0, 80)}" is not a published rate that we read. We read SOFR and its averages, federal funds, OBFR, TGCR, BGCR, the ECB rates, €STR, the Bank Rate, SONIA, the US prime rate, US Treasury yields, the policy and prime rates of Canada and the average rates on US Treasury debt. We cannot give a personal loan offer: only a lender can.` };
@@ -190,7 +204,7 @@ export async function rates(q: { rate: string; question?: string }, read: ReadRa
   // An old date needs the history, and we read only the newest value.
   // 03/02 is a day in March for some and in February for others.
   const unclear = /\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b/.test(t) || (/\baverage\b/i.test(t) && !hit.name.includes('average'));
-  if (other || past || unclear) return { status: 'not_covered', rate: hit.name, ...none, answer: `We read only the newest value of a rate (${p.pct}% for ${p.date}). You seem to ask about another time, or about an average that we do not read, so we do not give the newest number for it.` };
+  if (other || past || unclear) return { status: 'not_covered', rate: hit.name, ...none, last_rate_pct: p.pct, answer: `We read only the newest value of a rate (${p.pct}% for ${p.date}). You seem to ask about another time, or about an average that we do not read, so we do not give the newest number for it.` };
   if (Number.isNaN(Date.parse(p.date))) throw new UpstreamError(`${hit.source}: no date`);
   const lower = p.low !== undefined && /\b(lower|bottom|floor|minimum)\b/i.test(t);
   const days = Math.floor((now - Date.parse(p.date)) / 864e5);
@@ -203,7 +217,7 @@ export async function rates(q: { rate: string; question?: string }, read: ReadRa
     return { status: 'published', rate: 'the average interest rates on US Treasury debt', ...none, rates: each, date: p.date, age_days: days, source: hit.by, terms: TERMS.ust, answer: `For ${p.date}, the US Treasury publishes these averages: ${each.map((x) => `${x.rate.replace('the average interest rate on ', '')} ${x.rate_pct}%`).join(', ')}. ${DEBT}` };
   }
   return {
-    status: late ? 'stale' : 'published', rate: hit.name, rate_pct: late ? null : lower ? p.low! : p.pct, rate_low_pct: range && !late ? p.low! : null, last_rate_pct: p.pct, date: p.date, age_days: days, source: hit.by, terms: TERMS[hit.source], as_of,
-    answer: `${hit.name[0].toUpperCase()}${hit.name.slice(1)} is ${range ? `${p.low}% to ${p.pct}%` : `${p.pct}%`}, published by ${hit.by} for ${p.date}, the newest day that its data had when we read it${hit.note === MARGIN ? '. That is the day of the value and not the day on which the rate was set' : ''}.${p.since && hit.note === MARGIN ? ` The value has been the same in these data since ${p.since}.` : ''}${range ? ` The single number in this answer is the ${lower ? 'bottom' : 'top'} of the range.` : ''}${late ? ` That is ${days} days old, later than normal, so we give no current rate.` : ''} ${hit.note}`,
+    status: late ? 'stale' : 'published', rate: hit.name, rate_pct: late ? null : lower ? p.low! : p.pct, rate_low_pct: range && !late ? p.low! : null, last_rate_pct: p.pct, date: p.date, in_force_since: p.since ?? null, age_days: days, source: hit.by, terms: TERMS[hit.source], as_of,
+    answer: `${hit.name[0].toUpperCase()}${hit.name.slice(1)} is ${range ? `${p.low}% to ${p.pct}%` : `${p.pct}%`}, published by ${hit.by} for ${p.date}, the newest day that its data had when we read it${hit.note === MARGIN && !p.since ? '. That is the day of the value and not the day on which the rate was set' : ''}.${p.since && hit.note === MARGIN ? ` It took effect on ${p.since}: that is the first day with this value in the data.` : ''}${range ? ` The single number in this answer is the ${lower ? 'bottom' : 'top'} of the range.` : ''}${late ? ` That is ${days} days old, later than normal, so we give no current rate.` : ''} ${hit.note}`,
   };
 }
