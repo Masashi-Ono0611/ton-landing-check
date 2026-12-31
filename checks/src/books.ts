@@ -34,7 +34,7 @@ export function read(text: string): Paper {
     // In "24 x coffee beans, 1 kg at 14.11" the kilogram is the size of a pack, and 24 is the quantity.
     .replace(/(\d\s*x\s+[A-Za-z][^,;|@\n\d]{1,60}),\s*(\d+(?:\.\d+)?\s?(?:kg|g|lbs?|oz|ml|cl|l|lit(?:er|re)s?|m|cm|mm|inch|pack)\b)(?=\s*(?:@|at\b|for\b))/gi, '$1 $2').replace(new RegExp(`(?<![\\d.,(-]|-\\s)(${CUR}?\\s?(?<![\\d.,(-])(?:${D}))\\s?\\+\\s?(\\d{1,2}(?:\\.\\d+)?)\\s?%\\s?(GST|VAT|tax)\\b(?:\\s?\\(?=?\\s?(${CUR}?\\s?(?:${D}))\\)?)?\\s?=\\s?(${CUR}?\\s?(?:${D}))`, 'gi'), (_, n, r, w, x, a) => `; subtotal ${n}; ${w} ${r}%${x ? `; ${w} ${x}` : ''}; total ${a}`);
   const p: Paper = { id: /\b((?:PO|INV|GRN|SO|CN|BILL|LEDGER|GL)[-#\s]?[A-Z]*-?\d[\w-]*)\b/i.exec(t)?.[1] ?? null, vendor: clean(/\b(?:vendor|supplier|seller|from)\s*[:=]?\s+([A-Z][\w&.' -]{1,50}?)(?=[,;\n|]|\s(?:for|with|total|PO|invoice)\b|$)/.exec(t)?.[1] ?? '', 60) || null, currency: null, lines: [], subtotal: null, tax: null, rate: null, shipping: null, discount: null, total: null };
-  const c = new RegExp(CUR).exec(t)?.[0]; p.currency = c ? SIGNS[c] ?? c : null;
+  const c = new RegExp(CUR).exec(t)?.[0]; p.currency = c ? SIGNS[c] ?? c : /\d\s*euros?\b/i.test(t) ? 'EUR' : /\d\s*(?:pounds sterling|british pounds)\b/i.test(t) ? 'GBP' : /\d\s*(?:japanese )?yen\b/i.test(t) ? 'JPY' : /\d\s*(?:us |u\.s\. )?dollars\b/i.test(t) ? 'USD' : null;
   const loose: Line[] = [];
   // A thousands comma stays inside its number. Every other comma can end a cell.
   // Long runs of blanks or digits are no paper, and they make the patterns below slow.
@@ -101,6 +101,8 @@ const long = (s: string) => { if (s.length > 12_000) throw new InputError('This 
 /** Cuts one text that holds several papers: each clause goes to the paper that was named last. */
 export function papersIn(text: string): { order: string; invoice: string; received: string; ledger: string } {
   const out = { order: '', invoice: '', received: '', ledger: '' }; let at: keyof typeof out | null = null, before = '';
+  // "The invoice is 300 and only part of it was delivered": the second half is about the goods.
+  text = text.replace(/,?\s+(?:and|but)\s+(?=(?:only\s+)?(?:(?:a\s+)?part|some|half|most|\d[\d,.]*)\b[^.;,]{0,40}\b(?:arrived|came|delivered|received|turned up)\b)/gi, '\nreceived: ');
   const cut = text.split(/(?<=[;\n])|(?<=\.)\s+(?=[A-Z])|,?\s+(?=(?:but|while|whereas|against|versus|vs\.?|and (?:the|our|a)|the) (?:the |our |a )?(?:invoice|supplier invoice|vendor invoice|ledger|general ledger|gl|erp|po|purchase order|goods receipt|receipt|receiving|warehouse|delivery note|grn)\b)/i);
   for (const c of cut) {
     const hits = ([['ledger', /\b(ledger|gl|erp|accounts payable|ap entry|booked|posted)\b/i], ['received', /\b(goods receipt|receipt|receiving|grn|delivery note|received|delivered|warehouse)\b/i], ['invoice', /\b(invoiced?|inv[-#]?\d[\w-]*|billed)\b/i], ['order', /\b(purchase order|po[-#\s]?\d[\w-]*|po|ordered)\b/i]] as const).flatMap(([k, r]) => { const i = c.search(r); return i < 0 ? [] : [{ k, i }]; }).sort((a, b) => a.i - b.i);
@@ -109,6 +111,36 @@ export function papersIn(text: string): { order: string; invoice: string; receiv
     if (at) before = '';
   }
   return out;
+}
+
+const CAME = /\b(?:arrived?|came(?: in)?|turned up|received|delivered|delivery (?:note|slip|docket)|goods receipt|packing (?:slip|list)|grn)\b/i;
+/** "The invoice, received on Monday," is a paper that came, and no goods. */
+const BILL = /\b(?:invoice|bill|quote|payment|order)s?,?\s+(?:(?:that |which )?(?:we |i )?(?:was |were |just )?)(?:received|delivered|arrived|came)\b|\b(?:received|got)\s+(?:an?|the|this|their|your)\s+(?:invoice|bill|quote|payment|order)\b/gi;
+/** "Only part of the 20 was delivered" holds a number and no count. */
+const VAGUE = /\b(?:only (?:a )?part|part of|partly|partial(?:ly)?|some of|half|most of|almost|nearly|incomplete|fewer|not all|will (?:be|arrive|come|follow)|to (?:be delivered|come|follow)|tomorrow|expected|outstanding|on (?:the|its) way|scheduled)\b/i;
+const WEIGHT: Record<string, [string, number]> = { tonne: ['kg', 1000], 'metric ton': ['kg', 1000], mt: ['kg', 1000], kg: ['kg', 1], kilo: ['kg', 1], kilogram: ['kg', 1], g: ['kg', 0.001], gram: ['kg', 0.001], litre: ['l', 1], liter: ['l', 1], l: ['l', 1], ml: ['l', 0.001], dozen: ['one', 12] };
+const weight = (s: string) => { const w = s.trim().toLowerCase().replace(/^(metric tons?).*/, 'metric ton').split(/\s+(?!ton\b)/)[0]!; return WEIGHT[w] ?? WEIGHT[w.replace(/s$/, '')] ?? null; };
+/** What came, in the units of the order: "the note shows 10 chairs and 4 tables", "1,800 kg arrived", "60 arrived on Monday and 40 on Tuesday". Null when a part of it is not clear. */
+export function cameIn(text: string, lines: Line[]): Line[] | null {
+  if (!lines.length || lines.some((l) => l.qty === null)) return null;
+  const t = text.replace(/\b(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:,?\s+\d{4})?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\d{4}-\d\d-\d\d)\b/gi, ' ').replace(BILL, 'invoice '), sum = new Map<Line, number>();
+  for (const sentence of t.split(/(?<=[.;?!])\s+|\n/)) {
+    let on = false;
+    for (const c of sentence.split(/,?\s+(?:and|but|while|whereas|then)\s+|,\s+(?!\d{3})/i)) {
+      if (CAME.test(c)) on = true; else if (/\b(?:order(?:ed)?|invoiced?|bill(?:ed|s)?|paid|pay)\b/i.test(c)) on = false;
+      if (!on || !/\d/.test(c)) continue;
+      if (VAGUE.test(c) || /\b(?:total|altogether|in all|not|never|missing|short|damaged|broken|rejected|returned|late|left|each|days?|weeks?|hours?|if)\b|n['’]t\b|[$€£%@]|\bat \d/i.test(c)) return null;
+      for (const m of c.matchAll(/(?<![\w.,#-])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?![\w,]*\d)\s*((?:metric\s+)?[a-z]+)?(?:\s+(?:of\s+)?([a-z]+))?/gi)) {
+        const n = val(m[1]!), noun = /^(?:arrived?|came|were|was|have|has|had|on|in|at|more|of|then|turned|received|delivered|units?|pcs|pieces?|items?)$/i.test(m[2] ?? '') ? '' : m[2] ?? '', w = noun ? weight(noun) : null;
+        const same = lines.filter((l) => noun && key(noun) && key(l.item).split(' ').includes(key(noun))), one = lines.length === 1 ? lines[0]! : null, from = one ? weight(one.item) : null, hit = same.length === 1 ? same[0]! : one && (!noun || (w && from && w[0] === from[0])) ? one : null;
+        // "10 kg flour" is no "10 kg rice".
+        const goods = one && w ? key(one.item) : '', named = w && m[3] && !/^(?:arrived?|came|were|was|have|has|had|on|in|at|more|then|turned|received|delivered|by|from|to|this|last|yesterday|today)$/i.test(m[3]) ? key(m[3]) : '';
+        if (!hit || (goods && named && !goods.split(' ').includes(named))) return null;
+        sum.set(hit, (sum.get(hit) ?? 0) + (hit === one && w && from ? (n * w[1]) / from[1] : n));
+      }
+    }
+  }
+  return sum.size ? [...sum].map(([l, n]) => ({ item: l.item, qty: Math.round(n * 1e6) / 1e6, price: null, total: null })) : null;
 }
 
 /** "PO check. Claimed: X, USD 5. On file: X, USD 5." has two sides, and their amounts must never be added. */
@@ -190,10 +222,12 @@ export async function order(q: { po_number: string; vendor: string; order: strin
   [q.order, q.invoice, q.received].forEach(long);
   const texts = [q.order, q.invoice, q.received].map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean), two = new Set(texts).size === 1 ? claimedIn(texts[0]!) : null; if (two) q = { ...q, order: two.file, invoice: two.claimed, received: '', limit: q.limit.length > 60 ? '' : q.limit };
   const base = { po_number: clean(q.po_number, 60) || null, vendor: clean(q.vendor, 80) || null, source: 'arithmetic on the figures that you sent', as_of: new Date(now).toISOString() };
+  const whole = [q.order, q.invoice, q.received].filter((x, i, l) => l.indexOf(x) === i).join('\n'), prose = !q.invoice.trim() && !q.received.trim();
   if (!q.invoice.trim() && !q.received.trim()) { const p = papersIn(q.order); if (/\d/.test(p.order) && /\d/.test(p.invoice + p.received)) q = { ...q, order: p.order, invoice: p.invoice, received: p.received }; }
   // "3 widgets have not arrived" is a count of what is missing, and never of what came.
   const lost = /[^.;,\n]*\b(?:not|never)\s+(?:yet\s+)?(?:been\s+)?(?:arrived?|delivered|received|come in|turned up)\b[^.;,\n]*/i.exec(q.received)?.[0].trim() ?? ''; if (lost) q = { ...q, received: q.received.replace(lost, ' ') };
-  const po = read(q.order), inv = read(q.invoice), got = read(q.received), cap = new RegExp(M).exec(q.limit)?.[1] ?? new RegExp(`\\b(?:budget|limit|cap|ceiling)\\s{0,3}(?:(?:is|was|set|of|at|to|:|=)\\s{0,3}){0,3}${M}`, 'i').exec(q.order)?.[1] ?? null;
+  const po = read(q.order), inv = read(q.invoice), got = read(q.received), arrived_ = lost ? null : cameIn(CAME.test(q.received) || !q.received.trim() ? whole : `Received ${q.received}`, (inv.lines.length ? inv : po).lines); if (arrived_ && (prose || !got.lines.length || got.lines.some((l) => weight(l.item)))) got.lines = arrived_; else if (whole.replace(BILL, 'invoice ').split(/(?<=[.;?!])\s+|\n/).some((s) => CAME.test(s) && VAGUE.test(s))) got.lines = [];
+  const cap = new RegExp(M).exec(q.limit)?.[1] ?? new RegExp(`\\b(?:budget|limit|cap|ceiling)\\s{0,3}(?:(?:is|was|set|of|at|to|:|=)\\s{0,3}){0,3}${M}`, 'i').exec(q.order)?.[1] ?? null;
   const from = [q.order, q.invoice].find((t) => snapshot(t));
   if (from) {
     // The same text often comes in every field. Another text is another paper, and it must not be passed over.
@@ -227,12 +261,15 @@ export async function order(q: { po_number: string; vendor: string; order: strin
   // An invoice with one total has no quantities, so what came is set against the order.
   const set = inv.lines.length ? inv : po.lines.length ? po : null;
   if (got.lines.length && set) for (const m of match(set, { ...got, currency: null }, set === inv ? 'invoice' : 'order', 'receipt')) { what.push(m.text); if (!gap) gap = m.money; }
+  // A word about what arrived that we could not read must never end in "Verified".
+  const vague = !arrived_ && whole.replace(BILL, 'invoice ').split(/(?<=[.;?!])\s+|\n/).some((s) => CAME.test(s) && VAGUE.test(s)), unread = !lost && (vague || !(got.lines.length && set)) && !!set && /\d/.test(whole) && whole.replace(BILL, 'invoice ').split(/(?<=[.;?!])\s+|\n/).some((s) => CAME.test(s) && /\d/.test(s));
+  const pay = got.lines.length && set && !lost && got.lines.length === set.lines.length && set.lines.every((l) => l.price !== null && l.qty !== null && got.lines.some((g) => g.qty !== null && key(g.item) === key(l.item))) && !set.tax && !set.rate && !set.discount && !set.shipping ? set.lines.reduce((n, l) => n + Math.min(l.qty!, got.lines.find((g) => key(g.item) === key(l.item))!.qty!) * l.price!, 0) : null;
   if (lost) what.push(`the receipt says: "${clean(lost, 160)}"`);
   const amount = worth(main); if (cap && amount !== null && amount > cash(cap)) what.push(`the amount ${show(amount, cur)} is over the limit of ${show(cash(cap), cur)}`), gap ||= amount - cash(cap);
   if (got.lines.length === 1 && got.lines[0]!.qty === 0 && !what.some((w) => w.includes('receipt'))) what.push('the receipt shows that nothing arrived');
-  const checks = s.checks + (seen(po) && seen(inv) ? 1 : 0) + (got.lines.length && set ? 1 : 0) + (cap && amount !== null ? 1 : 0), blank = !seen(po) && !!(q.order.trim() || q.po_number.trim()), good = !what.length && checks > 0 && !blank;
-  return { ...base, po_number: base.po_number ?? main.id, vendor: base.vendor ?? main.vendor, status: what.length ? 'discrepancy' : good ? 'verified' : 'not_verified', verified: good, amount: amount === null ? null : amount / U, computed_total: s.due === null ? null : s.due / U, currency: cur, discrepancy: gap ? Math.abs(gap) / U : 0, discrepancies: what,
-    answer: `${what.length ? `Not verified. ${what.length} difference${what.length === 1 ? '' : 's'}: ${what.join('; ')}. Hold the payment until this is cleared.` : good ? `Verified: the figures agree. ${amount === null ? 'Only quantities were given, no amounts' : s.due !== null ? `${main.lines.length === 1 ? 'The line comes' : `The ${main.lines.length} lines add up`} to ${show(s.due!, cur)}` : `The amount is ${show(amount!, cur)}`}${seen(po) && seen(inv) ? '. The invoice is the same as the order' : ''}${got.lines.length ? set ? '. The receipt fits' : '. The receipt has quantities, but neither the order nor the invoice gives one, so we could not compare them' : ''}${cap && amount !== null ? `. It is inside the limit of ${show(cash(cap), cur)}` : ''}.` : blank && checks > 0 ? `Not verified: the invoice (${amount === null ? 'quantities only' : show(amount, cur)}) ${s.checks ? 'adds up' : 'was read'}${cap && amount !== null ? ` and is inside the limit of ${show(cash(cap), cur)}` : ''}, but the order has no figures here, so the two cannot be compared.` : `Not verified: only one figure (${amount === null ? 'a quantity' : show(amount, cur)}) was given, and there is nothing to compare it with.`} This checks only the figures that were sent. It does not prove that the order is real or approved.` };
+  const checks = s.checks + (seen(po) && seen(inv) ? 1 : 0) + (got.lines.length && set ? 1 : 0) + (cap && amount !== null ? 1 : 0), blank = !seen(po) && !!(q.order.trim() || q.po_number.trim()), good = !what.length && checks > 0 && !blank && !unread, due_ = pay !== null && set && what.length && !ok(pay, sums(set).due ?? pay) ? ` At the prices of the ${set === inv ? 'invoice' : 'order'}, what came is worth ${show(pay, cur)}${amount !== null && !ok(worth(inv) ?? amount, pay) ? `, ${show(Math.abs((worth(inv) ?? amount) - pay), cur)} ${(worth(inv) ?? amount) > pay ? 'less' : 'more'} than the ${worth(inv) !== null ? 'invoice' : 'order'}` : ''}.` : '';
+  return { ...base, po_number: base.po_number ?? main.id, vendor: base.vendor ?? main.vendor, status: what.length ? 'discrepancy' : unread && checks > 0 ? 'receipt_unclear' : good ? 'verified' : 'not_verified', verified: good, amount: amount === null ? null : amount / U, computed_total: s.due === null ? null : s.due / U, currency: cur, discrepancy: gap ? Math.abs(gap) / U : 0, discrepancies: what,
+    answer: `${what.length ? `Not verified. ${what.length} difference${what.length === 1 ? '' : 's'}: ${what.join('; ')}. Hold the payment until this is cleared.${due_}` : unread && checks > 0 ? `Not verified: the text also says what arrived, and we could not read that part. ${amount === null ? 'The other figures' : `The other figures, ${show(amount, cur)},`} agree. Send what came as a list, for example "received: 10 chairs; 4 tables".` : good ? `Verified: the figures agree. ${amount === null ? 'Only quantities were given, no amounts' : s.due !== null ? `${main.lines.length === 1 ? 'The line comes' : `The ${main.lines.length} lines add up`} to ${show(s.due!, cur)}` : `The amount is ${show(amount!, cur)}`}${seen(po) && seen(inv) ? '. The invoice is the same as the order' : ''}${got.lines.length ? set ? '. The receipt fits' : '. The receipt has quantities, but neither the order nor the invoice gives one, so we could not compare them' : ''}${cap && amount !== null ? `. It is inside the limit of ${show(cash(cap), cur)}` : ''}.` : blank && checks > 0 ? `Not verified: the invoice (${amount === null ? 'quantities only' : show(amount, cur)}) ${s.checks ? 'adds up' : 'was read'}${cap && amount !== null ? ` and is inside the limit of ${show(cash(cap), cur)}` : ''}, but the order has no figures here, so the two cannot be compared.` : `Not verified: only one figure (${amount === null ? 'a quantity' : show(amount, cur)}) was given, and there is nothing to compare it with.`} This checks only the figures that were sent. It does not prove that the order is real or approved.` };
 }
 
 type Entry = { id: string; amount: number };
