@@ -105,7 +105,7 @@ export async function price(q: { symbol: string }, read: ReadFeed = readFeed(), 
   if (!q.symbol) throw new InputError('Give "symbol": a coin, for example BTC, ETH or SOL.');
   if (q.symbol.length > 300) throw new InputError('"symbol" is too long.');
   const symbol = coin(q.symbol), as_of = new Date(now).toISOString();
-  if (!symbol) return { symbol: null, status: 'not_covered', price_usd: null, last_price_usd: null, price_at: null, age_seconds: null, source: 'none', as_of, answer: `No price: what you named is not one of the coins that this service reads. A wrapped or staked coin, or a token with a similar name, has its own price, so none is guessed. It covers ${Object.keys(COINS).join(', ')}.` };
+  if (!symbol) return { symbol: null, status: 'not_covered', price_usd: null, last_price_usd: null, price_at: null, age_seconds: null, source: 'none', as_of, answer: `No price: ${/^[A-Z0-9]{2,12}$/.test(q.symbol) ? `"${q.symbol}"` : 'what you named'} is not one of the coins that this service reads. A wrapped or staked coin, or a token with a similar name, has its own price, so none is guessed. It covers ${Object.keys(COINS).join(', ')}.` };
   const f = COINS[symbol]!, r = await read(f), old = late(f, r, now), age = Math.max(0, Math.round(now / 1000 - r.at)), timed = r.at > 0 && r.at <= now / 1000 + 60;
   const beat = f.beat < 120 ? `${f.beat} seconds` : f.beat < 7200 ? `${Math.round(f.beat / 60)} minutes` : `${f.beat / 3600} hours`, name = symbol === 'TON' ? 'Toncoin (TON, now called GRAM)' : symbol;
   const when = timed ? `${ago(age)} ago, at ${minute(r.at)}` : 'with a time that cannot be right';

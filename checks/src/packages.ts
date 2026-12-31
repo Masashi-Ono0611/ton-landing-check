@@ -9,10 +9,13 @@ const VERSION = /^[v=]*(\d+(?:\.\d+)*(?:[-+.]?[0-9a-z][0-9a-z.+-]*)?)$/i;
 
 const NAME = /^@?[a-z0-9_][\w.\-/:]*$/i;
 
+/** "version 1.26.5 of urllib3" puts the number first. The readers below want the name first. */
+const nameFirst = (s: string) => s.replace(/\b(?:version|release|v\.?)\s*(\d[\w.+-]*)\s+of\s+(?:the\s+)?((?:(?:npm|pypi|python|cargo|rust|ruby|go|maven|nuget|php|composer)\s+)?(?:package\s+|library\s+|crate\s+|gem\s+|module\s+)?)(@?[a-z0-9][\w@/.:-]*)/i, '$2$3 $1');
+
 export type Target = { home: string | null; name: string; version: string | null };
 /** Reads "npm:lodash@4.17.20", "lodash 4.17.20 (npm)", "django==3.2" and a question about one package. */
 export function target(text: string): Target | null {
-  const t = clean(text, 400).replace(/^["'`]+|["'`?.!]+$/g, '');
+  const t = nameFirst(clean(text, 400)).replace(/^["'`]+|["'`?.!]+$/g, '');
   if (/0x[0-9a-f]{40}\b/i.test(t) || /[{};]|=>|\)\s*[:{]/.test(t)) return null;
   if ((t.match(/\bpkg:/gi)?.length ?? 0) > 1) return null;
   const purl = /\bpkg:([a-z]+)\/([^@\s?]+)(?:@([^\s?#]+))?/i.exec(t);
@@ -124,7 +127,7 @@ async function php(name: string): Promise<Versions | null> {
 const ECO = String.raw`npm|npmjs|node(?:\.js)?|pypi|pip|python|cargo|crates(?:\.io)?|rust|rubygems|gems?|ruby|nuget|maven|packagist|composer|golang`, VER = String.raw`v?(\d+\.\d+(?:\.\d+)?(?:[-+.][\w.]+)?)`, PKG = String.raw`(@?[a-z0-9][\w.-]*(?:[/:][a-z][\w.-]*)?)`;
 /** The package, its version and its registry inside a plain sentence: "Our register lists npm minimist 1.2.8", "requests 2.32.4 exists on PyPI". Null when the sentence names no such triple. */
 export function spot(text: string): string | null {
-  const t = clean(text, 600), home = (w: string) => WORDS.find(([r]) => r.test(w.replace(/^gems$/i, 'gem')))?.[1];
+  const t = nameFirst(clean(text, 600)), home = (w: string) => WORDS.find(([r]) => r.test(w.replace(/^gems$/i, 'gem')))?.[1];
   const a = new RegExp(String.raw`\b(${ECO})\b(?:\s+(?:package|module|library|crate|gem))?[\s:]+${PKG}(?:\s+(?:package|module|library))?\s*(?:@|==|\s+(?:version|release|at)\s+|\s+)${VER}(?![\w.])`, 'i').exec(t);
   if (a && home(a[1]!)) return `${home(a[1]!)}:${a[2]}@${a[3]!.replace(/\.+$/, '')}`;
   const b = new RegExp(String.raw`(?<![\w@/.-])${PKG}\s*(?:@|==|\s+(?:version|release)\s+|\s+)${VER}(?![\w.])[^.?!]{0,60}?\b(?:on|from|in|at|of)\s+(?:the\s+)?(${ECO})\b`, 'i').exec(t);

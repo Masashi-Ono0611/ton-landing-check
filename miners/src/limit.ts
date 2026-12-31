@@ -61,6 +61,13 @@ export function stated<T extends object>(asked: string, field: string, what: str
   const v = Number(m[0]![1]!.replace(/,/g, '')) * (SIZE[m[0]![2]?.toLowerCase() ?? ''] ?? 1), exact = /\b(?:exactly|precisely)\b/i.test(asked), ok = exact ? v === have : Math.abs(v - have) <= Math.abs(have) * 0.005;
   return { ...a, stated: v, stated_is_right: ok, answer: `${ok ? 'Yes' : 'No'}: the ${what} is ${ok ? (v === have ? '' : 'about ') : 'not '}${v.toLocaleString('en-US')}${ok ? '' : ` but ${have.toLocaleString('en-US')}`}. ${(a as Record<string, unknown>).answer}` };
 }
+/** "Is ISBN 123 a valid book number?": the count of the digits alone decides that. */
+const LENGTHS: Record<string, [number[], string]> = { ISBN: [[10, 13], '10 or 13 digits'], EAN: [[8, 13], '8 or 13 digits'], UPC: [[12, 6, 7, 8], '12 digits, or 6 to 8 in its short form'], GTIN: [[8, 12, 13, 14], '8, 12, 13 or 14 digits'], ISSN: [[8], '8 digits'], IMEI: [[15, 14, 16], '15 digits'] };
+export function wrongLength(asked: string): Record<string, unknown> | null {
+  const all = [...asked.matchAll(/\b(ISBN|EAN|UPC|GTIN|ISSN|IMEI)(?:[- ](?:1[0-4]|8|A|E)\b)?(?:\s+(?:number|code))?\s*(?:is\s+|of\s+)?[:#]?\s*(\d[\dX-]*(?:[ ](?=\d|X\b)[\dX-]+)*)(?![\w-])/g)]; if (all.length !== 1) return null;
+  const kind = all[0]![1]!, code = all[0]![2]!.replace(/[^A-Z0-9]/g, ''), [ok, words] = LENGTHS[kind]!; if (ok.includes(code.length) || ok.includes(all[0]![2]!.split(' ')[0]!.replace(/-/g, '').length) || /^(?:8|1[0-4])$/.test(code)) return null; // "ISBN 13" is the name of a form
+  return { verdict: 'Invalid number', authentic: false, status: 'invalid_number', code, items: [], source: `the fixed length of an ${kind}`, as_of: new Date().toISOString(), answer: `No: ${code} is not an ${kind}. An ${kind} has ${words}, and this has ${code.length}. Part of the number may be missing: copy it again from the product.`.replace(/\ban (UPC|GTIN)\b/g, 'a $1').replace(/\bAn (UPC|GTIN)\b/g, 'A $1') };
+}
 /** "0x... holds no ETH at all, right?" */
 export function emptySaid<T extends object>(asked: string, a: T): T {
   const r = a as Record<string, unknown>, n = typeof r.balance === 'number' ? r.balance : NaN; if (!/\b(?:holds?|has|have|contains?|with)\s+no\b|\b(?:is|was)\b[^.?]{0,80}\bempty\b/i.test(asked) || /\bnot\b|n['’]t\s+(?:empty|hold|have)/i.test(asked) || !Number.isFinite(n)) return a;
