@@ -16,6 +16,16 @@ export function deathAsked(text: string): { name: string; day: string | null } |
   // 32 September, or 31 September, which a date parser moves to October.
   return day && Number.isFinite(Date.parse(day)) && new Date(day).getUTCDate() === n ? { name: clean(m[1]!, 100), day } : null;
 }
+/** "Barack Hussein Obama II (born August 4, 1961)": a living person, or the first of the two days. */
+export function bornOn(intro: string): string | null {
+  const m = new RegExp(String.raw`^[^\n]{0,300}?\([^)\n]{0,300}?\bborn\s+(?:[^)\n\d]{0,60}?)(${DAY})`).exec(intro); return m ? iso(m[1]!) : life(intro)?.born ?? null;
+}
+export async function born(text: string): Promise<{ yes: boolean; day: string; url: string; answer: string } | null> {
+  const m = /^\W*(?:Was|Is it true that)\s+(.+?)\s+(?:was\s+)?born\s+(on\s+[^?]+)\??\s*$/i.exec(text.trim()), q = m ? deathAsked(`Did ${m[1]} die ${m[2]}?`) : null; if (!q?.day) return null;
+  const p = (await grabWiki<{ query?: { pages?: { title: string; missing?: boolean; extract?: string }[] } }>(`https://en.wikipedia.org/w/api.php?format=json&formatversion=2&${new URLSearchParams({ action: 'query', titles: q.name, redirects: '1', prop: 'extracts', exintro: '1', explaintext: '1' })}`, 6))?.query?.pages?.[0], day = p?.extract ? bornOn(p.extract) : null; if (!p || !day) return null;
+  const own = plain(p.title).split(' '); if (!plain(q.name).split(' ').some((w) => w.length > 2 && own.includes(w))) return null;
+  const yes = day === q.day; return { yes, day, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/ /g, '_'))}`, answer: `${p.title} was born on ${day}${yes ? '' : `, and not on ${q.day}`}. The first sentence of the Wikipedia page gives this day; it is one source.` };
+}
 export async function died(text: string): Promise<{ yes: boolean; day: string; url: string; answer: string } | null> {
   const q = deathAsked(text); if (!q) return null;
   const p = (await grabWiki<{ query?: { pages?: { title: string; missing?: boolean; extract?: string }[] } }>(`https://en.wikipedia.org/w/api.php?format=json&formatversion=2&${new URLSearchParams({ action: 'query', titles: q.name, redirects: '1', prop: 'extracts', exintro: '1', explaintext: '1' })}`, 6))?.query?.pages?.[0], l = p?.extract ? life(p.extract) : null; if (!p || !l) return null;

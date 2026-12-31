@@ -3,9 +3,9 @@ import { grab, until } from './get.ts';
 import { target } from './health.ts';
 import { cached, type Open } from './price.ts';
 
-export type Leaf = { from: number; to: number; names: string[]; issuer: string; subject: string; self: boolean };
+export type Leaf = { from: number; to: number; names: string[]; issuer: string; subject: string; self: boolean; serial?: string; crl?: string | null; by?: string };
 /** `trusted`: a full handshake that checks the chain and the name. `leaf`: the certificate as the server sends it. */
-export type Wire = { trusted(host: string): Promise<boolean>; leaf(host: string): Promise<Leaf | null> };
+export type Wire = { trusted(host: string): Promise<boolean>; leaf(host: string): Promise<Leaf | null>; recalled?(url: string, serial: string, now: number, by?: string): Promise<{ revoked: boolean; since: number | null } | null> };
 
 type Node = { tag: number; body: Uint8Array; all: Uint8Array };
 /** The parts of one ASN.1 value. A length that does not fit stops it. */
@@ -28,10 +28,35 @@ const named = (b: Uint8Array) => { const get = (oid: string) => { for (const set
 export function readLeaf(der: Uint8Array): Leaf {
   const tbs = parts(parts(parts(der)[0]!.body)[0]!.body), at = tbs[0]!.tag === 0xa0 ? 1 : 0;
   const issuer = named(tbs[at + 2]!.body), subject = named(tbs[at + 4]!.body), [from, to] = parts(tbs[at + 3]!.body).map(when);
-  const names: string[] = [], ext = tbs.find((n) => n.tag === 0xa3);
-  for (const e of ext ? parts(parts(ext.body)[0]!.body) : []) { const f = parts(e.body); if (hex(f[0]!.body) === '551d11') for (const n of parts(parts(f.at(-1)!.body)[0]!.body)) if (n.tag === 0x82) names.push(text(n.body).toLowerCase()); }
+  let crl: string | null = null; const names: string[] = [], ext = tbs.find((n) => n.tag === 0xa3);
+  for (const e of ext ? parts(parts(ext.body)[0]!.body) : []) { const f = parts(e.body); if (hex(f[0]!.body) === '551d1f') { const u = /https?:\/\/[\x21-\x7e]{4,300}?\.crl\b/i.exec(new TextDecoder('latin1').decode(f.at(-1)!.body)); crl = u ? u[0] : null; } if (hex(f[0]!.body) === '551d11') for (const n of parts(parts(f.at(-1)!.body)[0]!.body)) if (n.tag === 0x82) names.push(text(n.body).toLowerCase()); }
   if (!Number.isFinite(from) || !Number.isFinite(to)) throw new UpstreamError('broken certificate');
-  return { from: from!, to: to!, names, issuer: [...new Set([issuer.o, issuer.cn])].filter(Boolean).join(', '), subject: subject.cn, self: hex(tbs[at + 2]!.all) === hex(tbs[at + 4]!.all) };
+  return { from: from!, to: to!, names, issuer: [...new Set([issuer.o, issuer.cn])].filter(Boolean).join(', '), subject: subject.cn, self: hex(tbs[at + 2]!.all) === hex(tbs[at + 4]!.all), serial: hex(tbs[at]!.body), crl, by: hex(tbs[at + 2]!.all) };
+}
+/** Looks for a serial number in a revocation list (RFC 5280). Null when the list is broken or out of date, so its silence means nothing. */
+export function revokedIn(list: Uint8Array, serial: string, now: number, by?: string): { revoked: boolean; since: number | null } | null {
+  try {
+    const tbs = parts(parts(parts(list)[0]!.body)[0]!.body), times = tbs.filter((n) => n.tag === 0x17 || n.tag === 0x18).map(when), rows = tbs.filter((n) => n.tag === 0x30).at(2);
+    if (times.length < 2 || !(times[0]! <= now + 3_600_000) || !(times[1]! >= now)) return null;
+    // The list of another authority says nothing about this certificate.
+    if (by && !tbs.slice(0, 3).some((n) => n.tag === 0x30 && hex(n.all) === by)) return null;
+    if (!rows) return { revoked: false, since: null };
+    // The rows are walked by their lengths, and nothing is copied: a list can hold a hundred thousand of them.
+    const b = rows.body, want = serial.match(/../g)!.map((x) => parseInt(x, 16));
+    const size = (i: number): [number, number] => { let n = b[i]!; if (!(n & 0x80)) return [n, i + 1]; const k = n & 0x7f; n = 0; for (let j = 1; j <= k; j++) n = n * 256 + b[i + j]!; return [n, i + 1 + k]; };
+    for (let i = 0; i < b.length;) {
+      if (b[i] !== 0x30) return null; const [n, at] = size(i + 1); if (!(at + n <= b.length) || b[at] !== 2) return null;
+      const [m, s] = size(at + 1); if (m === want.length && want.every((x, j) => b[s + j] === x)) { const t = parts(b.subarray(s + m, at + n))[0]; return { revoked: true, since: t ? when(t) : null }; }
+      i = at + n;
+    }
+    return { revoked: false, since: null };
+  } catch { return null; }
+}
+/** Reads the revocation list that the certificate itself names. */
+async function recalled(url: string, serial: string, now: number, by?: string): Promise<{ revoked: boolean; since: number | null } | null> {
+  const res = await fetch(target(url).href, { redirect: 'manual', signal: AbortSignal.timeout(6000), headers: { 'user-agent': 'false-green/0.1 (certificate check)' } }); if (res.status !== 200 || !res.body || Number(res.headers.get('content-length') ?? 0) > 6_000_000) { await res.body?.cancel(); return null; }
+  const got: Uint8Array[] = []; let size = 0; for (const r = res.body.getReader();;) { const { done, value } = await r.read(); if (done) break; size += value.length; if (size > 6_000_000) { await r.cancel(); return null; } got.push(value); }
+  const all = new Uint8Array(size); let at = 0; for (const x of got) { all.set(x, at); at += x.length; } return revokedIn(all, serial, now, by);
 }
 export const covers = (names: string[], host: string) => names.some((n) => n === host || (n.startsWith('*.') && host.slice(host.indexOf('.')) === n.slice(1)));
 
@@ -68,6 +93,7 @@ export function firstCert(b: Uint8Array): Uint8Array | 'more' | null {
 type Plug = { opened: Promise<unknown>; readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array>; close(): Promise<void> };
 const plug = async (host: string, secureTransport: 'on' | 'off'): Promise<Plug> => { const name = 'cloudflare:sockets'; const m = (await import(/* @vite-ignore */ name)) as { connect(a: object, o: object): Plug }; return m.connect({ hostname: host, port: 443 }, { secureTransport, allowHalfOpen: false }); };
 const live: Wire = {
+  recalled,
   async trusted(host) {
     const s = await plug(host, 'on');
     try { await until(Date.now() + 8000, host, s.opened); return true; } finally { s.close().catch(() => {}); }
@@ -115,16 +141,18 @@ export async function cert(q: { host: string; also?: string }, wire: Wire = live
     code = res?.status ?? 0; await res?.body?.cancel();
     how = 'an HTTPS request'; valid = code === 526 ? false : code && !(code >= 520 && code <= 530) ? true : null;
   }
+  // A handshake does not ask if the authority took the certificate back.
+  const back = !bad && own?.serial && own.crl && wire.recalled ? await wire.recalled(own.crl, own.serial, now, own.by).catch(() => null) : null; if (back?.revoked) valid = false;
   const log = own ? null : await cached(open, `ct ${host}`, 3600, () => logged(host)).catch(() => null);
   const c = own ?? log, days = c ? Math.floor((c.to - now) / 86_400_000) : null;
-  const why = !own || valid !== false ? '' : own.to < now ? `it expired on ${date(own.to)}` : own.from > now ? `it is not valid before ${date(own.from)}` : !covers(names, host) ? `it is for other names (${own.names.slice(0, 3).join(', ') || own.subject}), not for ${host}` : own.self ? 'it is self-signed, so no known authority stands behind it' : 'its chain does not lead to a trusted authority, or the server leaves out a part of the chain';
+  const why = !own || valid !== false ? '' : back?.revoked ? `its authority has revoked it${back.since ? `, on ${date(back.since)}` : ''}, by the revocation list that the certificate names` : own.to < now ? `it expired on ${date(own.to)}` : own.from > now ? `it is not valid before ${date(own.from)}` : !covers(names, host) ? `it is for other names (${own.names.slice(0, 3).join(', ') || own.subject}), not for ${host}` : own.self ? 'it is self-signed, so no known authority stands behind it' : 'its chain does not lead to a trusted authority, or the server leaves out a part of the chain';
   const status = valid === null ? 'no_connection' : valid ? 'valid' : 'not_valid';
   const more = q.also ? (own?.names.length ? ` ${covers(own.names, q.also.toLowerCase()) ? `It also covers ${q.also}` : `It does not cover ${q.also}: that name is not among the ${own.names.length} names in it`}.` : ` We did not see the names in it, so we cannot say if it covers ${q.also}.`) : '';
-  const dates = c ? ` ${own ? 'The certificate' : 'The newest certificate in the public logs for this name'} is from ${c.issuer || 'an unnamed authority'}, valid from ${date(c.from)} to ${date(c.to)}${days !== null && days >= 0 ? ` (${days} days left)` : ''}.${own ? '' : ' The server can be sending another one: we did not see its bytes.'}` : ' The dates could not be read.';
+  const dates = c ? ` ${own ? 'The certificate' : 'The newest certificate in the public logs for this name'} is from ${c.issuer || 'an unnamed authority'}, valid from ${date(c.from)} to ${date(c.to)}${days !== null && days >= 0 ? ` (${days} days left)` : ''}.${own ? '' : ' The server can be sending another one: we did not see its bytes.'}` : ' The dates could not be read.', recall = !valid ? '' : back ? ' It is not on the revocation list of its authority, which we read now (we compared the name of the authority and not the signature of the list).' : ' We could not read if its authority has revoked it.';
   return {
-    status, host, certificate_valid: valid === true, checked: valid !== null, issuer: c?.issuer ?? null, valid_from: c ? new Date(c.from).toISOString() : null, valid_to: c ? new Date(c.to).toISOString() : null, days_remaining: days, dates_from: own ? 'the server' : log ? 'certificate transparency logs' : null, reason: valid === null ? 'no TLS connection' : why || 'trusted chain, matching name, inside its dates',
+    status, host, certificate_valid: valid === true, revoked: back ? back.revoked : null, checked: valid !== null, issuer: c?.issuer ?? null, valid_from: c ? new Date(c.from).toISOString() : null, valid_to: c ? new Date(c.to).toISOString() : null, days_remaining: days, dates_from: own ? 'the server' : log ? 'certificate transparency logs' : null, reason: valid === null ? 'no TLS connection' : why || 'trusted chain, matching name, inside its dates',
     source: `${how} from the Cloudflare network${log ? ', and Cert Spotter' : ''}`, as_of: new Date(now).toISOString(),
     covers_other_name: q.also && own?.names.length ? covers(own.names, q.also.toLowerCase()) : null,
-    answer: valid && q.also && own?.names.length && !covers(own.names, q.also.toLowerCase()) ? `No, the certificate that ${host} serves does not cover ${q.also}: that name is not among the ${own.names.length} names in it. For ${host} itself it is valid: ${how} passed.${dates}` : valid === null ? `No valid certificate was seen for ${host}: no TLS connection to port 443 could be made. The name may not exist, or the server is down or blocks this check.` : valid ? `Yes, the TLS certificate of ${host} is valid: ${how} passed, so the chain is trusted, the name fits and the dates are right.${more}${dates} A valid certificate proves the name of the server. It does not prove that the site is honest: fake shops have valid ones too.` : `No, the TLS certificate of ${host} is not valid${why ? `: ${why}` : ': the handshake was refused'}.${dates}`,
+    answer: valid && q.also && own?.names.length && !covers(own.names, q.also.toLowerCase()) ? `No, the certificate that ${host} serves does not cover ${q.also}: that name is not among the ${own.names.length} names in it. For ${host} itself it is valid: ${how} passed.${dates}` : valid === null ? `No valid certificate was seen for ${host}: no TLS connection to port 443 could be made. The name may not exist, or the server is down or blocks this check.` : valid ? `Yes, the TLS certificate of ${host} is valid: ${how} passed, so the chain is trusted, the name fits and the dates are right.${more}${recall}${dates} A valid certificate proves the name of the server. It does not prove that the site is honest: fake shops have valid ones too.` : `No, the TLS certificate of ${host} is not valid${why ? `: ${why}` : ': the handshake was refused'}.${dates}`,
   };
 }

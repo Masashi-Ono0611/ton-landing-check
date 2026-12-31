@@ -3,6 +3,7 @@ import { EVM, findTonAddress } from './chains';
 import { InputError, UpstreamError } from './errors';
 import { ABI, evm, isRevert, type Hex } from './evm';
 import { plainLabel } from './num';
+import { TOKENS } from './tokens';
 import type { Answer } from './services';
 import { lookup, older } from './verify';
 import { readJson } from './web';
@@ -248,7 +249,15 @@ async function addresses(list: Hex[], chains: string[]): Promise<Answer> {
   return out(sameCode && sameToken ? 'same_contract' : plain ? 'other_code' : sameToken ? 'same_token_other_code' : 'different', sameCode && sameToken ? true : sameToken ? null : false, list[0]!, named, `${sameCode && sameToken ? 'The same code runs' : plain ? 'The code is not the same, which can also come from settings that are built into it, for contracts' : sameToken ? 'The token names agree, but the code is not the same,' : 'Different contracts are'} at ${list[0]}: ${live.map(words).join('; ')}. A name in a contract is written by its maker, and the same address does not make the coins on two chains one and the same.`);
 }
 
-export async function crossing(q: { reference: string; chains: string }): Promise<Answer> {
+/** "Is USDC the same contract on Ethereum and Polygon?" names a token and no address. */
+export function sameToken(text: string): Answer | null {
+  const chains = chainsIn(text), names = [...new Set(Object.values(TOKENS).flatMap((t) => Object.keys(t)))], hit = names.filter((n) => new RegExp(`(?<![\\w.])${n}(?![\\w.]\\w|\\w)`, 'i').test(text) && n !== 'ETH' && n !== 'NOT'), token = hit.length === 1 ? hit[0]! : null;
+  if (!token || chains.length !== 2 || !/\b(?:same|identical|differ\w*|equal)\b/i.test(text)) return null;
+  const at = chains.map((c) => TOKENS[c]?.[token] ?? null); if (at.some((x) => !x)) return null;
+  const same = at[0]!.toLowerCase() === at[1]!.toLowerCase(); return { status: same ? 'same_address' : 'other_address', same_contract: same ? null : false, token, addresses: Object.fromEntries(chains.map((c, i) => [c, at[i]])), source: 'our list of token contracts, taken from the issuers', as_of: new Date().toISOString(), answer: `${same ? `The address is the same on both chains, but each chain holds its own contract` : `${/\b(?:differ\w*)\b/i.test(text) && !/\b(?:same|identical|equal)\b/i.test(text) ? 'Yes' : 'No'}, they are two contracts`}: ${token} is ${at[0]} on ${chains[0]} and ${at[1]} on ${chains[1]}. A balance on one chain does not exist on the other, so move it with a bridge or an exchange, and never send to an address that you know only from the other chain.` };
+}
+export async function crossing(q: { reference: string; chains: string; question?: string }): Promise<Answer> {
+  if (!q.reference.trim() && q.question) { const a = sameToken(q.question); if (a) return a; }
   const text = `${q.reference} ${q.chains}`.trim();
   if (!q.reference.trim()) throw new InputError('Give "reference": a transaction hash, or an address to compare on two chains.');
   if (text.length > 4000) throw new InputError('"reference" is too long.');
