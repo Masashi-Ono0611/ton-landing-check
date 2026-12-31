@@ -80,7 +80,7 @@ export function selfReport(v: unknown): { state: 'unhealthy' | 'degraded'; why: 
 }
 
 /** Judges one answer. `api` means the caller's address looks like an API, so a web page is the wrong kind of answer. */
-export function judge(s: Pick<Shot, 'status' | 'type' | 'body' | 'cut'> & { headers: Headers }, api: boolean, wish: string): Look {
+export function judge(s: Pick<Shot, 'status' | 'type' | 'body' | 'cut'> & { headers: Headers }, api: boolean, wish: string, root = false): Look {
   const text = s.body.trim(), asked = /^(?:top )?JSON field ([\w-]+)(?: = (.+))?$/.exec(wish), topmost = /^top /.test(wish), key = asked?.[1], must = asked?.[2]; if (key) wish = 'JSON';
   // "Valid JSON" or "HTTP 200" names a kind of answer. It is no text that stands in the body.
   const form = /^(?:an? |the |some )?(?:(?:plain|valid|well-?formed|raw|parseable|proper)\s+)*(json|html|xml)(?:\s+(?:body|response|reply|answer|object|array|data|output|document|page))*$/i.exec(wish.trim())?.[1]?.toLowerCase() ?? null, code = /^(?:http\s*|status\s*(?:code\s*)?)?(\d{3})(?:\s*(?:ok|status|response))?$/i.exec(wish.trim())?.[1] ?? null, expect = form || code || /^(?:an? )?(?:ok|success\w*|healthy|up)(?: (?:status|response|code))?$/i.test(wish.trim()) ? '' : wish;
@@ -101,6 +101,8 @@ export function judge(s: Pick<Shot, 'status' | 'type' | 'body' | 'cut'> & { head
   if (s.status === 403 && /html/i.test(String(s.type ?? ''))) return say('undetermined', 'the server answers, so it is up, but it refused this request (HTTP 403). Many large sites refuse programs, so this does not show that people cannot open it');
   if (s.status === 401 || s.status === 403 || s.status === 407) return say('undetermined', `the server is up but wants credentials (HTTP ${s.status}), so what lies behind them was not seen`);
   if (s.status === 405) return say('undetermined', 'the server is up but does not allow a plain read here (HTTP 405)');
+  // The host of an API often has no page at its root.
+  if (s.status === 404 && api && root) return say('undetermined', 'the server is up and answers, but it has no page at this bare address (HTTP 404), which is usual for the host of an API. Give the full address of one call to check that call');
   if (s.status >= 400) return say('unhealthy', `this address does not work (HTTP ${s.status}${({ 400: ', bad request', 402: ', payment required: hosts often send this when they paused the site', 404: ', not found', 410: ', gone', 451: ', blocked for legal reasons' } as Record<number, string>)[s.status] ?? ''})`);
   if (s.status < 200 || s.status >= 300) return say('undetermined', `the server gave an unusual code (HTTP ${s.status})`);
 
@@ -148,7 +150,7 @@ export async function health(q: { url: string; expect: string }): Promise<Answer
       shots.push((e as Error)?.name === 'TimeoutError' || /timed? ?out|aborted/i.test(m) ? `no answer within ${TIMEOUT / 1000} seconds` : /redirects/.test(m) ? m : 'the connection failed');
     }
   }
-  const looks = shots.map((s): Look => (typeof s === 'string' ? { state: 'unhealthy', why: s, json: null, keys: [] } : judge(s, api, q.expect)));
+  const looks = shots.map((s): Look => (typeof s === 'string' ? { state: 'unhealthy', why: s, json: null, keys: [] } : judge(s, api, q.expect, target(q.url).pathname === '/' && !target(q.url).search)));
   const got = shots.filter((s): s is Shot => typeof s !== 'string');
   const last = got.at(-1);
   const same = looks[0]!.state === looks[1]!.state;

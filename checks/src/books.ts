@@ -28,7 +28,7 @@ const PRICED = new RegExp(`(?:(${CUR}\\s?(?:${D}))\\s+for\\s+)?(\\d[\\d,]*(?:\\.
 /** Reads one paper: "10 x Widget @ 25.00 = 250.00; subtotal 250; tax 8%; total 270", or a table with | between the cells. */
 export function read(text: string): Paper {
   // "100 + 18% GST (18) = 118" is a net amount, its tax and a total.
-  const t = west(text).replace(/[–—−]/g, '-').replace(/[×✕]/g, 'x').replace(/\b(?:(?:have|has|had|were|was|only)\s+)?(?:arrived|came in|turned up)\b/gi, 'received')
+  const t = west(text).replace(/(\d\s+[A-Za-z][^,;|@\n\d.]{1,60}),\s*(?:(?:model|type|article|art\.|sku|ref\.?|part|size|colou?r|in)\s+[\w-]{1,24}),?\s+(?=(?:at|@|for)\s)/gi, '$1 ').replace(/[–—−]/g, '-').replace(/[×✕]/g, 'x').replace(/\b(?:(?:have|has|had|were|was|only)\s+)?(?:arrived|came in|turned up)\b/gi, 'received')
     // "$6,480.00 for 80 units @ $75.00 + 8% VAT" and "80 units @ $75.00 + 8% VAT = $6,480.00": the tax belongs to the line and not to the price of one.
     .replace(PRICED, (_, first, line, rate, kind, last) => `${line}; ${kind} ${rate}%${first ?? last ? `; total ${first ?? last}` : ''}`)
     // In "24 x coffee beans, 1 kg at 14.11" the kilogram is the size of a pack, and 24 is the quantity.
@@ -222,6 +222,8 @@ export async function order(q: { po_number: string; vendor: string; order: strin
   [q.order, q.invoice, q.received].forEach(long);
   const texts = [q.order, q.invoice, q.received].map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean), two = new Set(texts).size === 1 ? claimedIn(texts[0]!) : null; if (two) q = { ...q, order: two.file, invoice: two.claimed, received: '', limit: q.limit.length > 60 ? '' : q.limit };
   const base = { po_number: clean(q.po_number, 60) || null, vendor: clean(q.vendor, 80) || null, source: 'arithmetic on the figures that you sent', as_of: new Date(now).toISOString() };
+  // "3 pallets of 48 boxes at 2.50 per box" are 144 boxes.
+  const packs = (s: string) => s.replace(/(?<![\d.,])(\d{1,5})\s+[a-z]+\s+of\s+(\d{1,5})\s+([a-z]+)(\s+(?:at|@|for)\s+(?:[$€£]|USD|EUR|GBP)?\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:[$€£]|USD|EUR|GBP|dollars|euros))?\s*(?:per|a|\/)\s*)([a-z]+)\b/gi, (m, a: string, n: string, inner: string, mid: string, unit: string) => (key(inner) && key(inner) === key(unit) || inner.toLowerCase() === `${unit.toLowerCase()}es` ? `${Number(a) * Number(n)} ${inner}${mid}${unit}` : m)); q = { ...q, order: packs(q.order), invoice: packs(q.invoice) };
   const whole = [q.order, q.invoice, q.received].filter((x, i, l) => l.indexOf(x) === i).join('\n'), prose = !q.invoice.trim() && !q.received.trim();
   if (!q.invoice.trim() && !q.received.trim()) { const p = papersIn(q.order); if (/\d/.test(p.order) && /\d/.test(p.invoice + p.received)) q = { ...q, order: p.order, invoice: p.invoice, received: p.received }; }
   // "3 widgets have not arrived" is a count of what is missing, and never of what came.
