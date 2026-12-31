@@ -28,3 +28,11 @@ export function farm(s: string, a: Record<string, unknown>): Record<string, unkn
     answer: `${left > 0 ? `Yes, about ${usd(left)} a day is left after power` : `No, about ${usd(left)} a day is lost`} at $${price} per kWh. ${one ? 'The machine earns' : `The ${m.count} machines together earn`} about ${usd(earn)} a day (${plain(all)} TH/s at $${(income / 1000).toFixed(4)} per TH/s) and ${one ? 'uses' : 'use'} ${plain(kwh)} kWh, which costs ${usd(cost)}. Income and power are equal at about $${even.toFixed(4)} per kWh. We took ${plain(m.watts)} W and ${plain(m.th)} TH/s for one machine from your question, which is ${m.joules.toFixed(1)} J/TH. Pool fees, cooling and the price of the machines are not counted. This is the income of now${typeof a.btc_usd === 'number' ? `, at $${a.btc_usd.toLocaleString('en-US')} per BTC` : ''}, and it changes with the price and the difficulty.`,
   };
 }
+
+/** "How many dollars a day does 1 PH/s earn, and is it above 40?" Only for one PH/s, and only when 40 is the one limit. */
+export function overLine<T extends object>(s: string, a: T): T {
+  const x = a as Record<string, unknown>, m = [...s.matchAll(/\b(above|over|more than|at least|below|under|less than)\s+\$?\s?(\d+(?:\.\d+)?)(?:\s*(?:US\s+)?(?:USD|dollars?))?(?:\s+(?:a|per)\s+day)?\s*[?.!]*\s*$/gi)];
+  const n = x.hashprice_usd_per_ph_day; if (m.length !== 1 || typeof n !== 'number' || typeof x.answer !== 'string' || /^(?:Yes|No)\b/.test(x.answer) || !/^1 PH\/s\b/.test(x.answer) || !/\b(?:dollars?|USD)\b|\$/i.test(s) || /\b(?:cost|electricity bill|profit|net|after|kWh|sats?)\b/i.test(s)) return a;
+  const lim = Number(m[0]![2]), w = m[0]![1]!.toLowerCase(), ok = /above|over|more/.test(w) ? n > lim : w === 'at least' ? n >= lim : n < lim;
+  return { ...a, meets_limit: ok, answer: `${ok ? 'Yes' : 'No'}, it is ${ok ? '' : 'not '}${w} $${lim}: it is $${n.toFixed(2)}. ${x.answer}` };
+}

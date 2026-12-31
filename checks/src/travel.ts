@@ -90,7 +90,7 @@ export function itinerary(text: string, known: Set<string>) {
 
 export async function travel(q: { route_or_flight: string }, now = Date.now(), open: Open = new Map()): Promise<Answer> {
   const text = clean(q.route_or_flight, 300);
-  if (!text) throw new InputError('Give "route_or_flight": an airport, a route such as JFK to LAX, or a flight.');
+  if (!text) throw new InputError('This check reads airports, flights and delays, and no visa or entry rules: ask the embassy, or your airline, for those. Give "route_or_flight": an airport, a route such as JFK to LAX, or a flight.');
   const flight = /\b([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?(\d{1,4})\b/.exec(text)?.[0].replace(/\s/, '') ?? null;
   const xml = await cached(open, 'faa', 60, async () => { const t = await (await grab('https://nasstatus.faa.gov/api/airport-status-information'))?.text() ?? ''; if (!/<AIRPORT_STATUS_INFORMATION>[\s\S]*<\/AIRPORT_STATUS_INFORMATION>\s*$/.test(t)) throw new UpstreamError('FAA: no list'); return t; });
   const all = troubles(xml, now), written = Date.parse(tag(xml, 'Update_Time'));
