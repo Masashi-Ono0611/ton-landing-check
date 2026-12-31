@@ -34,6 +34,13 @@ export const SIGNS = CODES.flatMap((code) => [code, ...NAMES[code]!].map((n) => 
 /** The first currency of a sentence that is not the US dollar, or USD. "Rupees" alone is taken as those of India, because a reader sees the code in the answer. */
 export const currencyOf = (s: string): string => CODES.filter((c) => c !== 'USD').find((c) => [c, ...NAMES[c]!].some((n) => (/^[a-z .]+$/i.test(n) ? new RegExp(`(?<![A-Za-z])${esc(n)}(?:e?s)?(?![A-Za-z])`, n === c && /^(?:ALL|TRY|TOP|CUP|MOP|LAK|PEN|BAM|SOS|MAD|INR)$/.test(c) ? '' : 'i').test(s) : /^[^\w$]+$/.test(n) && s.includes(n)))) ?? (/(?<!\b(?:pakistani?|sri lankan?|nepal\w*|mauriti\w+|seychell\w+|indonesian)\s)\brupees?\b/i.test(s) ? 'INR' : /\brupees?\b/i.test(s) ? 'XXX' : /\bpounds?\b|\bsterling\b/i.test(s) ? 'GBP' : 'USD');
 /** "How many Swedish kronor do I get for 250 euros?" gives EUR to SEK. Null when the sentence does not name exactly two currencies. */
+/** "2.5% of 4,000 euros in dollars": the part is the sum to change. */
+export function shareOf(q: URLSearchParams): URLSearchParams {
+  const s = q.get('question') ?? '', m = /(?<![\d.,])(\d+(?:\.\d+)?)\s*(?:%|per ?cent)\s+of\s+([$€£¥]?\s?)(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?![\d.,]*\d)/i.exec(s); if (!m || (q.get('amount') ?? '').trim()) return q;
+  // What is left after a fee is not the fee.
+  if (/\b(?:after|fees?|deduct\w*|discount\w*|less|minus|plus|remain\w*|left|receive|commission|tax\w*|tip|on top|off)\b/i.test(s)) return q;
+  const n = Number(((Number(m[1]) / 100) * Number(m[3]!.replace(/,/g, ''))).toFixed(6)), next = new URLSearchParams(q); next.set('question', s.replace(m[0], `${m[2]}${n}`)); return next;
+}
 export function pairOf(s: string): { from_currency: string; to_currency: string; amount: string } | null {
   s = s.replace(/(?<![\d.,])\d{1,3}(?:\.\d{3})+,\d{1,2}(?![\d.,]*\d)/g, (x) => x.replace(/\./g, '').replace(',', '.'));
   // "One million yen", and "not US dollars" is no currency of the question.

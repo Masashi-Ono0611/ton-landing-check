@@ -72,6 +72,8 @@ export function shares(text: string): string[] {
   const hit = new Set<string>(), names = Object.entries(SHARES).flatMap(([t, s]) => s.names.map((n) => ({ t, n }))).sort((a, b) => b.n.length - a.n.length); let rest = text;
   for (const { t, n } of names) rest = rest.replace(new RegExp(`(?<![\\w-])${esc(n)}(?![\\w-])`, 'gi'), () => { hit.add(t); return ' '; });
   for (const t of Object.keys(SHARES)) if (new RegExp(`(?<![\\w.$-])${t}(?![\\w-]|\\.\\w)`, WORDS.has(t) ? '' : 'i').test(rest) || new RegExp(`\\$${t}(?![\\w.-]\\w|\\w)`, 'i').test(rest)) hit.add(t);
+  // "Meta" is a common word too. Beside a word for a share it is the company.
+  if (!hit.size && /\bMeta\b/.test(text) && /\b(?:shares?|stock|trad(?:e|es|ing)|NASDAQ|ticker)\b/i.test(text)) hit.add('META');
   return [...hit];
 }
 /** Tickers in brackets, after a dollar sign or an exchange, or in a list with others. Each one that we do not know has its own price. */

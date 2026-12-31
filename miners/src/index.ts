@@ -13,7 +13,7 @@ import { validator } from './validator';
 import { front } from '../../checks/src/front';
 import { tidied } from '../../checks/src/tidy';
 import { crossing } from './crossing';
-import { wrongLength, shortAddress, emptySaid, noSwap, rateSaid, stated, claims, enough, halving, limit } from './limit';
+import { small, wrongLength, shortAddress, emptySaid, noSwap, rateSaid, stated, claims, enough, halving, limit } from './limit';
 import { profit } from './profit';
 import { conflicts, verify } from './verify';
 import { chainsIn, EVM, farChain, findTonAddress, resolveChain } from './chains';
@@ -68,14 +68,14 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
     // "How much USDC, and how much DAI?" asks for two balances.
     const asked = resolveChain(q.get('chain'), address), home = q.get('chain')?.trim() ? asked : places[0] ?? asked;
     if (other.length > 1 && other.length < 6 && (!token || other.includes(token))) { const all = await Promise.all(other.map((t) => balance({ address, chain: home, token: t !== 'ETH' ? t : EVM[home]?.symbol === 'ETH' ? '' : 'WETH' }).then((a) => ({ t, a }), (e) => { if (e instanceof InputError || e instanceof UpstreamError) return { t, a: null }; throw e; }))), got = all.filter((x) => x.a), miss = all.filter((x) => !x.a).map((x) => x.t); const two = got.length === 2 && typeof got[0]!.a!.balance === 'number' && typeof got[1]!.a!.balance === 'number' ? lead(s, [got[0]!.t, got[1]!.t], got[0]!.a!.balance as number, got[1]!.a!.balance as number, 'the larger number of coins', (n) => n.toLocaleString('en-US', { maximumFractionDigits: 4 })) : ''; if (got.length) return { ...got[0]!.a!, ...(got.length > 1 ? { balances: got.map((x) => ({ token: x.t === 'ETH' && EVM[home]?.symbol !== 'ETH' ? 'WETH' : x.t, balance: x.a!.balance ?? null })) } : {}), answer: `${two}${got.map((x) => x.a!.answer).join(' ')}${miss.length ? ` For ${miss.join(' and ')} we have no answer now.` : ''}` }; }
-    return emptySaid(s, await (evm ? each(new URLSearchParams({ ...Object.fromEntries(q), question: coinless }), (chain) => balance({ address, chain, token }), 'balance') : balance({ address, chain: q.get('chain'), token })));
+    return small(s, emptySaid(s, await (evm ? each(new URLSearchParams({ ...Object.fromEntries(q), question: coinless }), (chain) => balance({ address, chain, token }), 'balance') : balance({ address, chain: q.get('chain'), token }))));
   },
   '/at-block': async (q) => {
     const pair = await twoBlocks(q); if (pair) return pair;
     const a = await atBlock({ address: q.get('address') ?? '', block: q.get('block') ?? '', chain: q.get('chain'), metric: q.get('metric') ?? '' });
     return /\bcirculating supply\b/i.test(q.get('question') ?? '') && /supply/i.test(q.get('metric') ?? '') ? { ...a, answer: `${a.answer} This is the total supply on this chain and not the circulating supply: a contract does not say which coins circulate.` } : a;
   },
-  '/hashprice': async (q) => { const half = await halving(q.get('question') ?? '', () => hashprice({ network: '', unit: '', efficiency: '', block_height: '', fees: '' })); if (half) return half; const a = await hashprice({ network: q.get('network') ?? '', unit: q.get('unit') ?? '', efficiency: q.get('efficiency') ?? '', block_height: q.get('block_height') ?? '', fees: q.get('fees') ?? '' }); const r = { ...a, ...profit(q.get('question') ?? '', a), block_height: a.block ?? null }; return /\b(?:subsidy|block reward)\b/i.test(q.get('question') ?? '') ? stated(q.get('question') ?? '', 'block_subsidy_btc', 'block subsidy in BTC', r) : r; },
+  '/hashprice': async (q) => { const half = await halving(q.get('question') ?? '', () => hashprice({ network: '', unit: '', efficiency: '', block_height: '', fees: '' })); if (half) return half; const a = await hashprice({ network: q.get('network') ?? '', unit: q.get('unit') ?? '', efficiency: (q.get('efficiency') ?? '').trim().replace(/^(\d+),(\d{1,2})$/, '$1.$2'), block_height: q.get('block_height') ?? '', fees: q.get('fees') ?? '' }); const r = { ...a, ...profit(q.get('question') ?? '', a), block_height: a.block ?? null }; return /\b(?:subsidy|block reward)\b/i.test(q.get('question') ?? '') ? stated(q.get('question') ?? '', 'block_subsidy_btc', 'block subsidy in BTC', r) : r; },
   '/supply': async (q) => stated(q.get('question') ?? '', 'total_supply', 'total supply', await limit(q.get('question') ?? '', await each(q, (chain) => supply({ token: q.get('token') ?? '', chain }), 'total_supply'))),
   '/liquidity': async (q) => {
     const a = await liquidity({ pool: q.get('pool') ?? '', chain: q.get('chain') }), s = q.get('question') ?? '', t = filled('/route', new URLSearchParams({ question: s }));

@@ -73,6 +73,12 @@ export function shortAddress(asked: string): Record<string, unknown> | null {
   const all = [...asked.matchAll(/(?<![\w])0x([0-9a-zA-Z]{1,70})(?![\w.…-])/g)]; if (all.length !== 1) return null; const x = all[0]![1]!, hex = /^[0-9a-f]+$/i.test(x); if (hex && (x.length === 40 || x.length === 64) || !/\b(?:address|wallet|account|balance|hold)/i.test(asked)) return null;
   return { status: 'not_an_address', address: null, balance: null, source: 'the form of an address', as_of: new Date().toISOString(), answer: `0x${x} is not an address: an address on Ethereum and chains like it has 0x and then 40 signs from 0 to 9 and a to f. ${hex ? `This one has ${x.length}, so ${x.length < 40 ? 'a part of it is missing' : 'it is too long'}` : 'This one has other signs'}. Copy the whole address again.` };
 }
+/** "How many gwei does it hold?": the same balance in the unit that was asked for, counted with whole numbers. */
+export function small<T extends object>(asked: string, a: T): T {
+  const unit = /\b(gwei|wei)\b/i.exec(asked)?.[1]?.toLowerCase(), said = String((a as Record<string, unknown>).answer ?? ''), m = /\bholds (\d+)(?:\.(\d{1,18}))? (?:ETH|POL|BNB|AVAX)\b/.exec(said); if (!unit || !m) return a;
+  const wei = BigInt(m[1]! + (m[2] ?? '').padEnd(18, '0')), group = (n: bigint) => n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','), tail = unit === 'gwei' ? (wei % 1_000_000_000n).toString().padStart(9, '0').replace(/0+$/, '') : '';
+  return { ...a, answer: `That is ${group(unit === 'gwei' ? wei / 1_000_000_000n : wei)}${tail ? `.${tail}` : ''} ${unit}. ${said}` };
+}
 /** "0x... holds no ETH at all, right?" */
 export function emptySaid<T extends object>(asked: string, a: T): T {
   const r = a as Record<string, unknown>, n = typeof r.balance === 'number' ? r.balance : NaN; if (!/\b(?:holds?|has|have|contains?|with)\s+no\b|\b(?:is|was)\b[^.?]{0,80}\bempty\b/i.test(asked) || /\bnot\b|n['’]t\s+(?:empty|hold|have)/i.test(asked) || !Number.isFinite(n)) return a;
@@ -81,8 +87,13 @@ export function emptySaid<T extends object>(asked: string, a: T): T {
   return { ...a, premise_is_right: n === 0, answer: `${n === 0 ? `Yes, it holds no ${String(r.token_symbol ?? 'coin of this kind')}.` : 'No, it is not empty.'} ${r.answer}` };
 }
 /** "It pays 25% on USDC, doesn't it?" */
-export function rateSaid<T extends object>(asked: string, field: string, what: string, a: T): T {
-  const have = (a as Record<string, unknown>)[field], all = [...asked.matchAll(/\b(?:pays?|paying|yields?|earns?|is|at|of|returns?|offers?|gives?)\s+(?:about\s+|around\s+|only\s+|still\s+|exactly\s+)?(\d+(?:\.\d+)?)\s*(?:%|per ?cent)/gi)], claim = /^\s*(?:is|was|does|do|did)\b|\b(?:right|correct|true|(?:is|does|do|was)n['’]t (?:it|they))\s*\?\s*$/i.test(asked);
+export function rateSaid<T extends object>(asked_: string, field: string, what: string, a: T): T {
+  // 100 basis points are 1%.
+  const asked = asked_.replace(/(\d+(?:\.\d+)?)\s*(?:basis points|bps)\b/gi, (_, n: string) => `${Number((Number(n) / 100).toFixed(6))}%`), have = (a as Record<string, unknown>)[field], over = /\b(more than|over|above|higher than|at least|less than|under|below|lower than|at most)\s+(\d+(?:\.\d+)?)\s*(?:%|per ?cent)/i.exec(asked);
+  // Two limits in one question are not one yes or no.
+  const limits = asked.match(/\b(?:more than|over|above|higher than|at least|less than|under|below|lower than|at most|between)\b/gi)?.length ?? 0;
+  if (over && limits === 1 && /^\s*(?:is|does|do)\b/i.test(asked) && !/\bnot\b|n['’]t\b/i.test(asked) && typeof have === 'number' && Number.isFinite(have)) { const w = over[1]!.toLowerCase(), v = Number(over[2]), near = Number(have.toPrecision(3)) === v ? Number(have.toPrecision(8)) : Number(have.toPrecision(3)), up = /more|over|above|higher|least/.test(w), yes = up ? (w === 'at least' ? have >= v : have > v) : w === 'at most' ? have <= v : have < v; return { ...a, stated: v, stated_is_right: yes, answer: `${yes ? 'Yes' : 'No'}: the ${what} is ${near}%, or ${Number((near * 100).toPrecision(8))} basis points, ${have > v ? 'above' : have < v ? 'below' : 'equal to'} ${v}%. ${(a as Record<string, unknown>).answer}` }; }
+  const all = [...asked.matchAll(/\b(?:pays?|paying|yields?|earns?|is|at|of|returns?|offers?|gives?)\s+(?:about\s+|around\s+|only\s+|still\s+|exactly\s+)?(\d+(?:\.\d+)?)\s*(?:%|per ?cent)/gi)], claim = /^\s*(?:is|was|does|do|did)\b|\b(?:right|correct|true|(?:is|does|do|was)n['’]t (?:it|they))\s*\?\s*$/i.test(asked);
   if (all.length !== 1 || !claim || typeof have !== 'number' || !Number.isFinite(have) || /\bnot\b|n['’]t\b/i.test(asked.slice(0, all[0]!.index))) return a;
   const v = Number(all[0]![1]), digits = (all[0]![1]!.split('.')[1] ?? '').length, ok = Math.abs(v - have) <= (/\b(?:exactly|precisely)\b/i.test(asked) ? 0.5 * 10 ** -Math.max(digits, 2) : digits ? 0.5 * 10 ** -digits : Math.min(0.5, have * 0.05));
   return { ...a, stated: v, stated_is_right: ok, answer: `${ok ? 'Yes' : 'No'}: the ${what} is ${ok ? 'about ' : 'not '}${v}%${ok ? '' : ` but ${Number(have.toPrecision(3))}%`}. ${(a as Record<string, unknown>).answer}` };

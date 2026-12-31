@@ -109,7 +109,7 @@ export async function registry(q: { company: string; jurisdiction: string }): Pr
   elsewhere = hits.filter((x) => !inside(x)).map((x) => `${clean(x.attributes.entity.legalName.name)} (${x.attributes.entity.jurisdiction}, LEI ${x.attributes.lei})`);
   hits = hits.filter(inside);
   const exact = code ? [] : hits.filter((x) => whole(x.attributes.entity.legalName.name) === whole(name));
-  const alike = exact.length ? hits.length - exact.length : 0;
+  let alike = exact.length ? hits.length - exact.length : 0;
   if (exact.length) hits = exact;
   const none = { legal_name: null, registration_id: null, lei: null, active: null, jurisdiction: null, registered_address: null, incorporated: null };
   if (!hits.length && cut && !elsewhere.length) return { ...base, status: 'search_incomplete', ...none, answer: `The search for "${clean(name)}" gave more companies than we read, and none of the first ones has this name. Give the full legal name or the LEI.` };
@@ -117,6 +117,9 @@ export async function registry(q: { company: string; jurisdiction: string }): Pr
   // A branch has a record of its own under the name of its company. The question is for the company, unless it speaks of a branch.
   const heads = hits.filter((x) => x.attributes.entity.category !== 'BRANCH'), offices = heads.length === 1 && hits.length > 1 && !/\bbranch\b/i.test(q.company) ? hits.filter((x) => x !== heads[0]) : [];
   if (offices.length) hits = heads;
+  // Letter for letter the name that was asked for, and no branch: the others are named in the answer by their number.
+  const letters = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), same_ = heads.length > 1 && !/\bbranch\b/i.test(q.company) ? heads.filter((x) => letters(x.attributes.entity.legalName.name) === letters(name)) : [];
+  if (same_.length === 1) { alike += hits.length - 1; hits = same_; }
   if (hits.length > 1) {
     const some = hits.slice(0, 5).map((x) => `${clean(x.attributes.entity.legalName.name)} (${x.attributes.entity.jurisdiction}, LEI ${x.attributes.lei}, ${x.attributes.entity.category === 'BRANCH' ? 'a branch, ' : ''}${x.attributes.entity.status.toLowerCase()}, address ${address(x.attributes.entity.legalAddress)})`);
     return { ...base, status: 'several_companies', ...none, candidates: some, answer: `${hits.length} different companies fit the name "${clean(name)}": ${list(some)}${hits.length > 5 ? ' and more' : ''}. We do not pick one. Ask again with the country, the US state or the LEI.` };

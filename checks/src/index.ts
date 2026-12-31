@@ -39,7 +39,7 @@ import { txrisk } from './txrisk.ts';
 import { travel } from './travel.ts';
 import { cve, triage } from './cve.ts';
 import { InputError, UpstreamError, type Answer, clean } from './errors.ts';
-import { currencyOf, fx, pairOf, sources } from './fx.ts';
+import { currencyOf, fx, pairOf, sources, shareOf } from './fx.ts';
 import { geo } from './geo.ts';
 import { health } from './health.ts';
 import { loader, macro, type Copy } from './macro.ts';
@@ -427,12 +427,13 @@ export class Checker {
     const p = pair(pathname, s); if (!p || set.some(([k, v]) => k !== p[0].field || !s.toLowerCase().includes(v.trim().toLowerCase()))) return null;
     const [x, y] = await Promise.all(p.map((h) => ask({ [h.field]: h.value, question: h.question }))), names: [string, string] = [p[0].name, p[1].name];
     if (x!.status === 'two_answers' || y!.status === 'two_answers') return null;
-    if (pathname === '/cert') return joined(names, x!, y!, sooner(s, names, x!.valid_to, y!.valid_to));
+    if (pathname === '/cert') return joined(names, x!, y!, sooner(s, names, x!, y!));
     return joined(names, x!, y!, pathname === '/price' && typeof x!.price_usd === 'number' && typeof y!.price_usd === 'number' ? lead(s, names, x!.price_usd, y!.price_usd, 'higher', (n) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`) : '');
   }
 
   /** The full question can hold facts that no field holds. Then the answer starts with what follows from them, and our own finding comes after it. */
   private async check(pathname: string, q: URLSearchParams): Promise<Answer> {
+    if (pathname === '/fx') q = shareOf(q);
     const not = cannot(pathname, [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].join(' '), Date.now(), q.get('amount') ?? ''); if (not) return not;
     const both = await this.both(pathname, q); if (both) return both;
     q = await filled(pathname, q, this.ask);
@@ -621,7 +622,7 @@ export class Checker {
     else if (pathname === '/satellite') a = await satellite({ location: changedPlace(q.get('location') ?? ''), question: q.get('question') ?? '' }, await this.load<Cities>('cities.json'), Date.now(), this.open);
     else if (pathname === '/indicator') a = await indicator({ indicator: get('indicator'), question: get('question') }, this.open);
     else if (pathname === '/quote') a = await quote({ question: get('question'), currency: get('currency'), quoted_rate: get('quoted_rate') }, sources(this.open));
-    else if (pathname === '/ip') a = await ip({ ip: get('ip'), question: get('question') }, this.open);
+    else if (pathname === '/ip') { a = await ip({ ip: get('ip'), question: get('question') }, this.open); const bad = [...new Set([...`${get('ip')} ${get('question')}`.matchAll(/(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.]*\w)/g)].map((m) => m[0]).filter((x) => x.split('.').some((n) => Number(n) > 255)))]; if (bad.length && a.status !== 'not_checked' && !bad.some((x) => a.answer.includes(x))) a = { ...a, answer: `${a.answer} ${bad.slice(0, 4).join(' and ')} ${bad.length > 1 ? 'are no IP addresses' : 'is not an IP address'}: each of the four numbers goes from 0 to 255.` }; }
     else if (pathname === '/contract') a = await contract({ contract: get('contract') || get('question'), chain: get('chain'), question: get('question') });
     else if (pathname === '/tx-risk') a = await txrisk({ transaction: get('transaction'), chain: get('chain') }, await this.load<Lists>('lists.json'));
     else if (pathname === '/order') {

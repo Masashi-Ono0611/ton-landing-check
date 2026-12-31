@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { filled } from '../src/filled';
-import { emptySaid, rateSaid } from '../src/limit';
+import { emptySaid, rateSaid, small } from '../src/limit';
 
 const A = `0x${'a'.repeat(40)}`, B = `0x${'b'.repeat(40)}`, H = `0x${'1'.repeat(64)}`;
 const got = (question: string) => { const q = filled('/verify', new URLSearchParams({ question })); return [q.get('from'), q.get('to')]; };
@@ -24,4 +24,16 @@ it('answers a claim of nothing, and a claimed rate', () => {
   expect(r("Aave pays 3.6% on USDC, doesn't it?")).toMatch(/^Yes/);
   expect(r('Does Aave pay exactly 3.5% on USDC?')).toMatch(/^No/);
   expect(r('What does Aave pay on USDC?')).toBe('x');
+});
+it('answers in the unit of the question', () => {
+  const eth = { answer: '0x1 holds 4775.094084418680024788 ETH on ethereum.' };
+  expect(small('How many gwei does it hold?', eth).answer).toMatch(/^That is 4,775,094,084,418\.680024788 gwei\./);
+  expect(small('How many wei does it hold?', eth).answer).toMatch(/^That is 4,775,094,084,418,680,024,788 wei\./);
+  expect(small('How much ETH does it hold?', eth)).toBe(eth);
+  const apy = { apy: 3.62, answer: 'x' };
+  expect(rateSaid('Is Aave paying more than 300 basis points on USDC?', 'apy', 'rate now', apy).answer).toMatch(/^Yes: .* 362 basis points, above 3%/);
+  expect(rateSaid('Is Aave paying less than 3% on USDC?', 'apy', 'rate now', apy).answer).toMatch(/^No:/);
+  expect(rateSaid('Is the USDC yield above 3% and below 3.5%?', 'apy', 'rate now', apy).answer).toBe('x');
+  expect(rateSaid('Is the yield above 5%?', 'apy', 'rate now', { apy: 5.004, answer: 'x' }).answer).toMatch(/^Yes: .* 5\.004%, or 500\.4 basis points, above 5%/);
+  expect(rateSaid('Which vault pays more than 3%?', 'apy', 'rate now', apy).answer).toBe('x');
 });
