@@ -181,6 +181,12 @@ export function resolve(text: string, cities: Cities): Place {
 export const which = (p: Place) => p.note ? ` ${p.note}` : p.area ? ` You asked about ${p.area}. It is too large for one answer, so this is only for its largest city, ${p.name}. Other parts can be very different.` : p.also ? ` There is also ${p.also}; add the country or state if you meant that one.` : '';
 
 type Spot = { category: string; type: string; importance: number; lat: string; lon: string; display_name: string; boundingbox: string[]; address?: Record<string, string> };
+/** "FARGO HECTOR INTL AP" and "Karachi Jinnah International Airport OPKC": the lists of weather stations shorten the name of an airport, and add its code. */
+export function airportName(text: string): string {
+  const t = clean(text, 120).replace(/\(\s*[A-Z]{4}\s*\)|(?<=\S\s+)\b[A-Z]{4}$/, (m, at) => (/\b(?:airport|intl|international|ap|arpt)\b/i.test(text) && !/^(?:INTL|ARPT|MUNI|RGNL)$/.test(m) && at > 0 ? '' : m)).trim();
+  const full = t.replace(/\bintl?\b\.?/gi, 'International').replace(/\brgnl\b\.?/gi, 'Regional').replace(/\bmuni\b\.?/gi, 'Municipal').replace(/\b(?:ap|arpt)$/i, 'Airport');
+  return /\bairport\b/i.test(full) ? full : /\b(?:International|Regional|Municipal)$/.test(full) ? `${full} Airport` : `${full} airport`;
+}
 /** Like `resolve`, and asks OpenStreetMap for a village, an island, a sea or an airport that is not in the list. */
 export async function locate(text: string, cities: Cities, open: Open = new Map()): Promise<Place> {
   try { return resolve(text, cities); } catch (e) {
@@ -191,7 +197,12 @@ export async function locate(text: string, cities: Cities, open: Open = new Map(
     // A church or a shop can have the name of a region. Only a place on the map counts.
     // The map also returns names that only look alike: "Gaza City" gave a village in Tibet. Another name of a place counts only when the place is well known.
     const first = plain(q).split(' ').find((w) => w.length > 2 && !/^(?:the|mount|lake|river|saint|city|north|south|east|west|new)$/.test(w)) ?? plain(q);
-    const s = found.find((x) => (['place', 'boundary', 'natural', 'aeroway'].includes(x.category) ? x.importance >= 0.1 : ['water', 'waterway', 'leisure', 'landuse'].includes(x.category) && x.importance >= 0.3) && (x.importance >= 0.3 || plain(x.display_name).includes(first)));
+    let s = found.find((x) => (['place', 'boundary', 'natural', 'aeroway'].includes(x.category) ? x.importance >= 0.1 : ['water', 'waterway', 'leisure', 'landuse'].includes(x.category) && x.importance >= 0.3) && (x.importance >= 0.3 || plain(x.display_name).includes(first)));
+    // "Seattle-Tacoma" is no town on the map, but it is an airport.
+    if (!s && !/^\d/.test(q) && !/\b(?:near|outside|close to|next to|around)\b/i.test(q)) {
+      const port = airportName(q);
+      s = (await cached(open, `osm ${port}`, 86_400, async () => (await grabJson<Spot[]>(`https://nominatim.openstreetmap.org/search?${new URLSearchParams({ q: port, format: 'jsonv2', limit: '3', addressdetails: '1', 'accept-language': 'en' })}`, {}, 12, 2, 1200, true)) ?? [])).find((x) => x.category === 'aeroway' && x.importance >= 0.1 && plain(x.display_name).includes(first));
+    }
     if (!s) {
       const near = /\b(?:near|outside|close to|next to|around)\s+(?:the\s+)?(\S.*)$/i.exec(e.asked)?.[1]; if (!near) throw e;
       const p = await locate(near, cities, open); return { ...p, note: `We did not find "${clean(e.asked, 60)}" on the map, so this is for ${p.name}.${p.note ? ` ${p.note}` : ''}` };

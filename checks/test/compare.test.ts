@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { counted, decimals, termVector, vectors } from '../src/compare.ts';
-import { bareQuery, similar, together } from '../src/words.ts';
+import { askedScale, bareQuery, similar, together } from '../src/words.ts';
 
 describe('a number that the question tells how to get', () => {
   it('counts words', () => {
@@ -78,4 +78,16 @@ it('matches a bare query against the two texts and does not answer it', async ()
   const q = { text: '', first: 'Instructions for returning a home router to its factory settings.', second: 'How do I reset my watch?', question: 'How do I reset my router?' }, says = async () => ({ nearer: 'first', reasons: ['It speaks of the same router; the other text is about a watch.'] });
   expect(await similar(q, says, async () => { throw new Error('no vectors are needed'); })).toMatchObject({ status: 'text_1_is_nearer', answer: expect.stringMatching(/^Text 1 is nearer in meaning to "How do I reset my router\?"/) });
   for (const s of ['Are these two sentences equivalent in meaning?', 'Same?', 'Rate 0 to 5', '두 문장이 같은 뜻인가요?', 'Is A like B?', 'Duplicates?', 'Do the descriptions conflict?']) expect(bareQuery(s), s).toBe(false);
+});
+
+it('a grade stands on the scale that was asked for', async () => {
+  const model = async () => ({ a: '', b: '', differences: [], relation: 'same', scale: 4.8, reply: 'They mean the same.', about: 'texts' }), run = async (question: string) => (await similar({ text: '', first: 'A dog barks loudly.', second: 'A dog is barking loudly.', question }, model, async () => [[1, 0], [1, 0]])).answer as string;
+  expect(await run('Rate meaning overlap from 0 (none) to 5 (equivalent).')).toMatch(/^4\.8 on the scale from 0 to 5\. They mean the same\. Meaning: they say the same\./);
+  expect(await run('Rate the similarity on a scale of 0-100.')).toMatch(/^96 on the scale from 0 to 100\./);
+  expect(await run('Give a similarity score between 0 and 1.')).toMatch(/^0\.96 on the scale from 0 to 1\./);
+  expect(await run('Score them on a 1-5 scale, as an integer.')).toMatch(/^5 on the scale from 1 to 5\./);
+  expect(await run('Rate the similarity from 1 (identical) to 5 (unrelated).')).toMatch(/^1\.16 on the scale from 1 \(the same\) to 5 \(nothing in common\)\./);
+  expect([askedScale('Rate similarity between 1 and 2 on a 0–5 scale'), askedScale('Score similarity from 0 to 1000'), askedScale('Rate similarity (0–5)'), askedScale('Rate it from 0 (not similar) to 5 (same)'), askedScale('Score the similarity between 1 and 2')]).toEqual([[0, 5], [0, 1000], [0, 5], [0, 5], null]);
+  // No scale was asked for, or the numbers belong to a text.
+  for (const q of ['Is semantic similarity high or low?', 'Rate the similarity of "from 3 to 5 pm" and the other text.', 'Do both say that the shop is open from 9 to 17?']) expect(askedScale(q)).toBeNull();
 });

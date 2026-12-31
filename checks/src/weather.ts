@@ -268,6 +268,42 @@ async function estimate(p: Place, date: string) {
 }
 const NASA = 'NASA POWER (model estimate)';
 
+type Old = { icaoId?: string; obsTime?: number; temp?: number | null; wgst?: number | null; wxString?: string | null };
+/** The reports of airports on one local day. The US aviation weather service keeps them for some weeks. */
+async function earlier(ids: string[], date: string, zone: string | null, now: number) {
+  const days = new Map<string, { d: Daily['data'][0]; o: Reports['data'] }>();
+  if (!zone || !ids.length || Date.parse(date) < now - 20 * 24 * HOUR) return days;
+  const from = moment(date, '00:00:00', zone), to = moment(new Date(Date.parse(date) + 24 * HOUR).toISOString().slice(0, 10), '00:00:00', zone);
+  const all = await grabJson<Old[]>(`https://aviationweather.gov/api/data/metar?ids=${ids.join(',')}&hours=${Math.ceil((to - from) / HOUR) + 1}&date=${new Date(to).toISOString().slice(0, 19)}Z&format=json`, {}, 12, 2, 400, true);
+  for (const id of ids) {
+    const rows = (all ?? []).filter((r) => r.icaoId === id && typeof r.obsTime === 'number' && r.obsTime * 1000 >= from && r.obsTime * 1000 < to), warm = rows.filter((r) => typeof r.temp === 'number'), t = warm.map((r) => r.temp!), gusts = rows.flatMap((r) => (typeof r.wgst === 'number' ? [r.wgst] : []));
+    if (new Set(warm.map((r) => Math.floor(r.obsTime! / 3600))).size < 18) continue;
+    days.set(id, { d: { max_tmpf: Math.max(...t) * 1.8 + 32, min_tmpf: Math.min(...t) * 1.8 + 32, precip: null, max_gust: gusts.length ? Math.max(...gusts) : null, tmpf_est: false, name: id }, o: rows.map((r) => ({ utc_valid: new Date(r.obsTime! * 1000).toISOString(), wxcodes: r.wxString ?? null })) });
+  }
+  return days;
+}
+type Found = { results?: { stations?: { id?: string; name?: string }[]; location?: { coordinates?: [number, number] } }[] };
+/** The official daily record of the United States for one day (GHCN-Daily). It holds the numbers of the daily climate reports of the National Weather Service, and it comes some days late. */
+async function official(p: Place, date: string) {
+  if (p.country && p.country !== 'US') return null;
+  const wide = 0.4 / Math.max(0.2, Math.cos(p.lat * Math.PI / 180));
+  const found = await grabJson<Found>(`https://www.ncei.noaa.gov/access/services/search/v1/data?dataset=daily-summaries&bbox=${round(p.lat + 0.4, 2)},${round(p.lon - wide, 2)},${round(p.lat - 0.4, 2)},${round(p.lon + wide, 2)}&startDate=${date}&endDate=${date}&dataTypes=TMAX&limit=25`, {}, 9, 1);
+  // The day of a volunteer (USC) ends in the morning. The day of an airport or an office (USW) is the calendar day, so those come first.
+  const near = (found?.results ?? []).flatMap((r) => { const id = r.stations?.[0]?.id ?? '', [lon, lat] = r.location?.coordinates ?? []; return /^USW\d{8}$/.test(id) && typeof lat === 'number' && typeof lon === 'number' ? [{ id, name: String(r.stations![0]!.name ?? id), km: away(p, { lat, lon }) }] : []; }).filter((x) => x.km <= 45).sort((a, b) => a.km - b.km).slice(0, 4);
+  if (!near.length) return null;
+  const days = await grabJson<Record<string, string>[]>(`https://www.ncei.noaa.gov/access/services/data/v1?dataset=daily-summaries&stations=${near.map((x) => x.id).join(',')}&startDate=${date}&endDate=${date}&units=metric&format=json&includeAttributes=true`, {}, 9, 1, 400, true);
+  const n = (v?: string) => (v?.trim() && Number.isFinite(Number(v)) ? Number(v) : null);
+  for (const x of near) {
+    const d = days?.find((r) => r.STATION === x.id && r.DATE === date), max = n(d?.TMAX), min = n(d?.TMIN), mm = n(d?.PRCP);
+    // A second field in the attributes is a failed quality check.
+    const bad = (k: string) => !!d?.[`${k}_ATTRIBUTES`]?.split(',')[1]?.trim();
+    const flag = (k: string) => d?.[`${k}_ATTRIBUTES`]?.split(',')[0]?.trim(), seen = (k: string) => !bad(k) && !!n(d?.[k]);
+    if (d && max !== null && min !== null && mm !== null && ![ 'TMAX', 'TMIN', 'PRCP' ].some(bad)) return { ...x, max, min, mm, trace: flag('PRCP') === 'T', snow: bad('SNOW') ? null : n(d.SNOW), snowed: !bad('SNOW') && ((n(d.SNOW) ?? 0) > 0 || flag('SNOW') === 'T'), storm: seen('WT03'), fog: seen('WT01') || seen('WT02'), hail: seen('WT05') };
+  }
+  return null;
+}
+const GHCN = 'GHCN-Daily, the official daily record of the US National Centers for Environmental Information (NOAA)';
+
 export async function recorded(q: { location: string; date: string; question?: string }, cities: Cities, now = Date.now(), open: Open = new Map()): Promise<Answer> {
   const p = await locate(q.location, cities, open);
   const today = localDay(now, p.zone);
@@ -275,22 +311,37 @@ export async function recorded(q: { location: string; date: string; question?: s
   const base = { location: p.name, date, as_of: new Date(now).toISOString() };
   if (date >= today) return { ...base, status: 'not_over_yet', temp_max_c: null, temp_min_c: null, precipitation_mm: null, condition: null, answer: `${date} is not over yet in ${p.name}, where it is ${today}. There is no record to check a forecast against, so we give none.` };
   const guess = estimate(p, date).catch(() => undefined);
+  const own = await official(p, date).catch(() => null);
+  if (own) {
+    const wet = own.mm > 0 || own.trace, kinds = [own.storm && 'thunderstorms', own.snowed && 'snow', own.hail && 'hail', own.fog && 'fog'].filter(Boolean) as string[];
+    const told = q.question ? judge(q.question, { max: own.max, min: own.min, mm: own.mm, estimate: false, wet: own.mm > 0, snow: own.snowed, storm: own.storm, fog: own.fog }, 'US') : null;
+    const f = (c: number) => round(c * 1.8 + 32, 0), rain = own.mm > 0 ? `${own.mm} mm (${(own.mm / 25.4).toFixed(2)} in) of rain or melted snow` : own.trace ? 'only a trace of rain or snow, too little to measure' : 'no rain or snow';
+    return { ...base, status: 'recorded', forecast_verdict: told?.verdict ?? null, temp_max_c: own.max, temp_min_c: own.min, precipitation_mm: own.mm, precipitation_is: 'measured', snowfall_mm: own.snow, condition: kinds.length ? `${list(kinds)} reported` : wet ? 'rain or snow measured' : 'dry', station: `${own.id} ${clean(own.name)}`, station_distance_km: round(own.km), source: GHCN,
+      answer: `${told ? `${told.say} ` : ''}Measured on ${date} (local day) at ${clean(own.name)}, ${round(own.km)} km from the centre of ${p.name}: high ${own.max}°C (${f(own.max)}°F), low ${own.min}°C (${f(own.min)}°F), ${rain}.${own.snow ? ` New snow: ${round(own.snow / 10)} cm.` : ''}${kinds.length ? ` Reported: ${list(kinds)}.` : ''} Source: the official daily record of NOAA (GHCN-Daily, station ${own.id}).${which(p)}` };
+  }
   const wide = 0.7 / Math.max(0.2, Math.cos(p.lat * Math.PI / 180));
   let failed = 0;
   const found = await grabJson<Station[]>(`https://aviationweather.gov/api/data/stationinfo?bbox=${round(p.lat - 0.7, 2)},${round(p.lon - wide, 2)},${round(p.lat + 0.7, 2)},${round(p.lon + wide, 2)}&format=json`, {}, 12, 2, 400, true).catch(() => { failed++; return null; });
   const near = (found ?? []).filter((s) => s.siteType?.includes('METAR') && (s.icaoId || s.faaId)).map((s) => ({ s, km: away(p, s) })).sort((a, b) => a.km - b.km).filter((x) => x.km <= 80)
     .slice(0, 6);
+  const past = await earlier(near.flatMap((x) => (x.s.icaoId ? [x.s.icaoId] : [])), date, p.zone, now).catch(() => new Map<string, { d: Daily['data'][0]; o: Reports['data'] }>());
+  let shut = false;
   for (const { s, km } of near) {
     const us = s.country === 'US', id = us ? s.faaId ?? s.icaoId!.replace(/^K/, '') : s.icaoId;
     if (!id || !/^[A-Z0-9]{3,4}$/.test(id) || !/^[A-Z]{2}$/.test(s.country) || (us && !/^[A-Z]{2}$/.test(s.state ?? ''))) continue;
     const network = us ? `${s.state}_ASOS` : s.country === 'CA' && PROVINCES.has(s.state ?? '') ? `CA_${s.state}_ASOS` : `${s.country}__ASOS`;
     const ask = `station=${id}&network=${network}&date=${date}`;
-    let d: Daily['data'][0] | undefined, o: Reports['data'];
-    try {
+    let d: Daily['data'][0] | undefined, o: Reports['data'] | undefined;
+    let kept = us ? undefined : past.get(s.icaoId ?? '');
+    // The Iowa archive has the measured rain of an airport in the United States, so there it comes first.
+    if (!kept && !shut) try {
       const [x, y] = await Promise.all([grabJson<Daily>(`https://mesonet.agron.iastate.edu/api/1/daily.json?${ask}`), grabJson<Reports>(`https://mesonet.agron.iastate.edu/api/1/obhistory.json?${ask}`)]);
       if ((x && !Array.isArray(x.data)) || (y && !Array.isArray(y.data))) throw new UpstreamError('no list');
       d = x?.data[0]; o = y?.data ?? [];
-    } catch { failed++; continue; }
+    } catch (e) { failed++; shut = /HTTP 403/.test(String(e)); } // a source that refuses us is not asked again
+    if (!d) kept ??= past.get(s.icaoId ?? '');
+    if (kept) { d = kept.d; o = kept.o; }
+    if (!o) continue;
     // A few reports do not show the high and the low of a day.
     const hours = new Set(o.map((r) => r.utc_valid.slice(0, 13))).size;
     if (!d || d.max_tmpf === null || d.min_tmpf === null || d.tmpf_est || hours < 18) continue;
@@ -309,7 +360,7 @@ export async function recorded(q: { location: string; date: string; question?: s
     const condition = kinds.length ? `${list(kinds)} reported` : rain ? 'rain or snow measured' : 'no rain, snow or fog reported';
     return {
       ...base, status: 'recorded', forecast_verdict: told?.verdict ?? null, temp_max_c: max, temp_min_c: min, precipitation_mm: rain ?? model, precipitation_is: rain !== null ? 'measured' : model !== null ? 'model estimate' : 'not known', condition, max_gust_kmh: d.max_gust === null ? null : round(d.max_gust * 1.852), reports: o.length, reports_with_rain_or_snow: wet,
-      station: `${id} ${clean(s.site)}`, station_distance_km: round(km), source: `Airport weather reports (METAR), archive of the Iowa Environmental Mesonet${model === null ? '' : `, and ${NASA}`}`,
+      station: `${id} ${clean(s.site)}`, station_distance_km: round(km), source: `Airport weather reports (METAR), ${kept ? 'Aviation Weather Center of the United States' : 'archive of the Iowa Environmental Mesonet'}${model === null ? '' : `, and ${NASA}`}`,
       answer: `${told ? `${told.say} ` : ''}Measured on ${date} (local day) at ${clean(s.site)}, ${round(km)} km from the centre of ${p.name}: high ${max}°C, low ${min}°C. ${condition[0].toUpperCase()}${condition.slice(1)} (${wet} of ${o.length} reports with rain or snow).${model !== null ? ` Amount: about ${model} mm. This one number is a model estimate by NASA for an area of about 50 km and for the day by the sun, which can differ from the local day by an hour or more, because the airport gives no amount.` : rain === null ? us ? ' The station gave no amount of rain for this day.' : ' Airports outside the United States do not report the amount of rain here, so we give no amount. That is not zero.' : trace ? ' Amount: a trace, which means that some fell but too little to measure (written as 0).' : ` Amount: ${rain} mm.`}${told ? '' : ' The temperatures are a measurement, not an earlier forecast. A forecast came true only if it is close to these numbers.'}${which(p)}`,
     };
   }
