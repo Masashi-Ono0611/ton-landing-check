@@ -41,7 +41,7 @@ export function published(text: string): Published | null {
 const num = (s: string) => Number(s.replace(/,/g, ''));
 type Role = 'it' | 'total' | 'cooling' | 'other';
 const ROLE: [Role, RegExp][] = [
-  ['total', /\b(?:total|facility|whole|entire|utility|site|incoming|overall|building)\b(?! (?:it|cooling)\b)/g],
+  ['total', /\b(?:total|gesamt|insgesamt|facility|whole|entire|utility|site|incoming|overall|building)\b(?! (?:it|cooling)\b)/g],
   ['it', /\b(?:it|servers?|compute|computing|equipment)\b/g],
   ['cooling', /\b(?:cooling|chillers?|crac|crah|fans?|ups|losses|lights?(?! load)|lighting|overhead)\b/g],
 ];
@@ -60,7 +60,8 @@ function role(before: string, after: string, more: boolean): Role {
 export type Said = { mixed?: boolean; pue: number | null; total: number | null; it: number | null; cooling: number[]; other: number[]; energy: boolean; temps: { c: number; what: 'inlet' | 'outlet' | 'cpu' | 'other'; as: string }[]; humidity: number | null; rack: { volts: number; amps: number; pf: number; phases: 1 | 3 } | null; fuel: { litres: number; rate: number } | null };
 /** The readings that stand in the question. */
 export function said(text: string): Said {
-  const t = text.toLowerCase().replace(/(\d),(?=\d{3}(?!\d))/g, '$1').replace(/[–—]/g, '-');
+  // "12.500 kW gesamt": in a German sentence the point stands between the thousands.
+  const t = (/\b(?:gesamt|insgesamt|davon|standort|rechenzentrum|zieht|verbraucht)\b/i.test(text) ? text.replace(/(?<![\d.,])(\d{1,3})((?:\.\d{3})+)(?![\d.]*\d)(?=\s*[kmg]?wh?\b)/gi, (_, a: string, b: string) => a + b.replace(/\./g, '')) : text).toLowerCase().replace(/(\d),(?=\d{3}(?!\d))/g, '$1').replace(/[–—]/g, '-');
   const pues = [...t.matchAll(/\bpue\b[^.\d]{0,45}?(\d\.\d{1,3})(?!\d|\.\d|\s*(?:[kmg]?wh?|watts?|kilowatts?|megawatts?|°|%|v|a|hours?)\b)/g)].map((m) => num(m[1]!)), back = /(\d\.\d{1,3})\s+pue\b/.exec(t);
   const all = [...t.matchAll(/(\d+(?:\.\d+)?)\s*(mwh|kwh|gwh|mw|kw|w|watts?|kilowatts?|megawatts?)\b(?!\s*(?:\/|per)\s*(?:rack|cabinet|m2|sq))/g)], out: Said = { pue: pues[0] ?? (back ? num(back[1]!) : null), total: null, it: null, cooling: [], other: [], energy: all.some((m) => m[2]!.endsWith('h')), temps: [], humidity: null, rack: null, fuel: null };
   all.forEach((m, i) => {

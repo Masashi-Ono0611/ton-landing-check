@@ -25,8 +25,10 @@ export function lead(s: string, names: [string, string], x: number, y: number, w
 }
 
 /** "Which certificate expires first?" */
-export function sooner(s: string, names: [string, string], x: unknown, y: unknown): string {
-  const a = Date.parse(String(x)), b = Date.parse(String(y)); if (!Number.isFinite(a) || !Number.isFinite(b) || !/\b(?:expir\w*|runs? out|ends?|valid|lasts?)\b/i.test(s) || !/\b(?:first|sooner|earlier|earliest|before|later|longer|longest|last)\b/i.test(s)) return '';
+export function sooner(s: string, names: [string, string], x: Answer, y: Answer): string {
+  const a = Date.parse(String(x.valid_to)), b = Date.parse(String(y.valid_to)); if (!/\b(?:expir\w*|runs? out|ends?|valid|lasts?)\b/i.test(s) || !/\b(?:first|sooner|earlier|earliest|before|later|longer|longest|last)\b/i.test(s)) return '';
+  // A date from the public logs can be of a certificate that the server does not send.
+  const unread = names.filter((_, i) => [x, y][i]!.dates_from !== 'the server' || !Number.isFinite([a, b][i]!)); if (unread.length) return `We cannot say which one expires first: we did not read the certificate that ${unread.join(' and ')} ${unread.length > 1 ? 'send' : 'sends'} now. `;
   const day = (t: number) => new Date(t).toISOString().slice(0, 10), i = a < b ? 0 : 1; return a === b ? `Both end at the same moment, on ${day(a)}. ` : `The certificate of ${names[i]} expires first, on ${day(Math.min(a, b))}; that of ${names[1 - i]} runs until ${day(Math.max(a, b))}. `;
 }
 
