@@ -6,7 +6,7 @@ type Answer = Record<string, unknown>;
  */
 export type Half = { name: string; field: string; value: string; question: string };
 type Item = { text: string; at: number; value: string };
-const JOIN = String.raw`\s*(?:,\s*(?:and|or)?|and also|and|or|vs\.?|versus|against|than|with|&)\s+(?:(?:is|are|was|were|does|do|of|for|in|on|at|to|by|the|that|about)\s+){0,3}`;
+const JOIN = String.raw`\s*(?:[,;]\s*(?:and|or)?(?:\s*also)?|and also|and|or|vs\.?|versus|against|than|with|&)\s+(?:(?:is|are|was|were|does|do|of|for|in|on|at|to|by|the|that|about)\s+){0,3}`;
 /** The question with one of the two taken out. Null when no plain "and" or "or" stands between them. */
 export function halves(s: string, a: Item, b: Item, field: string): [Half, Half] | null {
   const m = new RegExp(`^(${JOIN})(?:(?:block|validator|token|version|company|site)\\s+(?:number\\s+)?#?)?$`, 'i').exec(s.slice(a.at + a.text.length, b.at)); if (!m) return null;
@@ -29,7 +29,7 @@ export function pair(path: string, s: string): [Half, Half] | null {
   if (!s || s.length > 600) return null; const two = (l: Item[], field: string) => (l.length === 2 ? halves(s, l[0]!, l[1]!, field) : null);
   if (path === '/dns') return two(items(s, /(?<![\w@.-])(?:[a-z0-9_](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,12}(?![\w-])/gi), 'name');
   if (path === '/supply') return two(items(s, /\b(?:USDC|USDT|DAI|WETH|WBTC|UNI|LINK|AAVE|USDe|PYUSD|stETH|wstETH)\b|\b0x[0-9a-fA-F]{40}\b/g), 'token');
-  if (path === '/validator') { const m = /\bvalidators?\s+(?:number\s+|index\s+|#)?(\d{1,8})\s+(?:and|or|vs|versus)\s+(?:validator\s+|#)?(\d{1,8})\b/i.exec(s); if (!m) return null; const at = s.indexOf(m[1]!, m.index), to = m.index + m[0].length - m[2]!.length; return m[1] === m[2] ? null : halves(s, { text: m[1]!, at, value: m[1]! }, { text: m[2]!, at: to, value: m[2]! }, 'validator'); }
+  if (path === '/validator') { const m = /\bvalidators?\s+(?:number\s+|index\s+|#)?(\d{1,8})\s+(?:and|or|vs|versus)\s+(?:(?:of|for|is)\s+)?(?:validator\s+|#)?(\d{1,8})\b/i.exec(s); if (!m) return null; const at = s.indexOf(m[1]!, m.index), to = m.index + m[0].length - m[2]!.length; return m[1] === m[2] ? null : halves(s, { text: m[1]!, at, value: m[1]! }, { text: m[2]!, at: to, value: m[2]! }, 'validator'); }
   if (path === '/hashprice') { const m = /\bblocks?\s+(?:number\s+|height\s+)?(\d{1,3}(?:,\d{3})+|\d{4,7})\s+(?:and|or|vs|versus|with|to)\s+(?:block\s+)?(\d{1,3}(?:,\d{3})+|\d{4,7})\b/i.exec(s); return !m || m[1] === m[2] ? null : ([m[1]!, m[2]!].map((x) => ({ name: `Block ${x}`, field: 'block_height', value: x.replace(/,/g, ''), question: '' })) as [Half, Half]); }
   return null;
 }

@@ -62,6 +62,7 @@ import { upptime } from './upptime.ts';
 import { papers } from './papers.ts';
 import { binOf, listed, payment } from './payment.ts';
 import { fromPublished, onTime, promised } from './ontime.ts';
+import { allowance, dmarcSaid, ibanSaid, rateSaid, ratio, scoreOver } from './premise.ts';
 import { UnknownPlace, countryOf, type Cities } from './place.ts';
 import { power } from './power.ts';
 import { COINS, price, readFeed, type Open } from './price.ts';
@@ -179,7 +180,7 @@ export const pastDay = (s: string, now: number): boolean => {
   const t = m ? Date.parse(/^\d{4}-/.test(m) ? `${m}T00:00:00Z` : `${m.replace(/(\d)(?:st|nd|rd|th)/i, '$1')} UTC`) : NaN; return Number.isFinite(t) && t < now - 86_400_000 && !NOW_WORTH.test(s);
 };
 /** "Is it colder in Oslo or in Reykjavik?" */
-export const twoPlaces = (s: string): [string, string] | null => { const n = "(\\p{Lu}[\\p{L}'’.-]*(?:\\s+\\p{Lu}[\\p{L}'’.-]*){0,3}(?:,\\s*\\p{Lu}[\\p{L}]*)?)", m = new RegExp(`(?:\\b(?:in|between|compare|:)\\s+|^)${n},?\\s+(?:or|and|than|vs\\.?|versus|with|to)\\s+(?:in\\s+)?${n}`, 'u').exec(s); return m && /\b(?:colder|warmer|hotter|cooler|difference|compare|which|than|or)\b/i.test(s) ? [m[1]!.replace(/[.,]+$/, ''), m[2]!.replace(/[.,]+$/, '')] : null; };
+export const twoPlaces = (raw: string): [string, string] | null => { const s = raw.replace(/^\s*(?:is|was)\s+(?:it\s+)?(?:in\s+)?(\p{Lu}[\p{L}'’. ,-]*?)\s+(?:now\s+|currently\s+)?(colder|warmer|hotter|cooler)\s+than\s+(?:in\s+)?/iu, (_, a: string, w: string) => `Which is ${w}: ${a} or `); const n = "(\\p{Lu}[\\p{L}'’.-]*(?:\\s+\\p{Lu}[\\p{L}'’.-]*){0,3}(?:,\\s*\\p{Lu}[\\p{L}]*)?)", m = new RegExp(`(?:\\b(?:in|between|compare|:)\\s+|^)${n},?\\s+(?:or|and|than|vs\\.?|versus|with|to)\\s+(?:in\\s+)?${n}`, 'u').exec(s); return m && /\b(?:colder|warmer|hotter|cooler|difference|compare|which|than)\b/i.test(s) ? [m[1]!.replace(/[.,]+$/, ''), m[2]!.replace(/[.,]+$/, '')] : null; };
 export const wishIn = (s: string): string => { const want = /\b(?:expects?|requires?|needs?|must|should|containing|parses?|importer|consumer|client)\b|\b(?:field|key|property)\s+(?:called|named)\b|\b(?:contain|include|have|has|return)s?\b[^.?!]{0,30}\b(?:field|key|property)\b/i.test(s); if (!want || !/\bJSON\b/i.test(s)) return ''; const w = /\bwhose ["'`]?([A-Za-z_][\w-]{2,40})["'`]? (?:is|equals|must be|says)\s+(?:exactly )?(?:"([^"]{1,80})"|'([^']{1,80})'|`([^`]{1,80})`|([\w./@:+-]{1,80}))/.exec(s), v = w && (w[2] ?? w[3] ?? w[4] ?? w[5]!.replace(/[.:]+$/, '')); if (w && v && !/^(?:an?|the|not|set|present|required|valid|correct|non-?empty|equal|there|still|string|number|exactly|to|what)$/i.test(v)) return `JSON field ${w[1]} = ${v}`; const f = w?.[1] ?? /\b(?:field|key|property|member)\s+(?:named|called)\s+["'`]?([A-Za-z_][\w-]{1,40})/.exec(s)?.[1] ?? /["'`]?([A-Za-z_][\w-]{2,40})["'`]?\s+(?:field|key|property|member)\b/.exec(s)?.[1] ?? /\b(?:field|key|property|member)\s+(?:named |called )?["'`]?([A-Za-z_][\w-]{2,40})/.exec(s)?.[1]; return f && !/^(?:a|the|any|one|each|this|that|some|top|json|required|which|what|with|and)$/i.test(f) ? `${/\btop[- ]level\b/i.test(s) ? 'top ' : ''}JSON field ${f}` : 'JSON'; };
 /** "The invoice total is 1,250.00 and the ledger shows 1,205.00": one amount for each side, and no other number. */
 export const twoSums = (s: string): { invoice: string; ledger: string; named?: string } | null => {
@@ -203,7 +204,7 @@ const names_ = (s: string): string[] => {
 const countriesIn = (t: string): string[] => { const s = /\p{Lu}/u.test(t) ? t : ' ';
   // Typed on a phone, with no capital: each run of one to three words is tried.
   if (s === ' ') { const w = t.split(/[^\p{L}'’-]+/u).filter(Boolean), out: string[] = [], codes = new Set<string>(); for (let i = 0; i < w.length && i < 40; i++) for (const n of [3, 2, 1]) { const p = w.slice(i, i + n).join(' ').replace(/['’]s$/, ''), c = p.length > 3 || /^(?:usa|uk|uae)$/.test(p) ? countryOf(p.length < 4 ? p.toUpperCase() : p.replace(/(?<!\p{L})\p{L}/gu, (x) => x.toUpperCase())) : null; if (c && w.length >= i + n) { if (!codes.has(c)) { codes.add(c); out.push(p.length < 4 ? p.toUpperCase() : p.replace(/(?<!\p{L})\p{L}/gu, (x) => x.toUpperCase())); } i += n - 1; break; } } return out; }
-  const seen = new Map<string, string>(); for (const m of s.matchAll(/\p{Lu}[\p{L}'’.]*(?:\s+(?:(?:and|of|the)\s+)*\p{Lu}[\p{L}'’]*)*/gu)) { for (const p of [m[0], m[0].replace(/^\p{L}+\s+/u, ''), ...m[0].split(/\s+(?:of|and)\s+(?:the\s+)?/)]) { const w = p.replace(/['’]s$|[.'’]+$/g, ''), c = w.length > 3 || /^(?:USA|UK|US|UAE)$/.test(w) ? countryOf(w) : null; if (c) { seen.set(c, w); if (p === m[0]) break; } } } return [...seen.values()]; };
+  const seen = new Map<string, string>(); for (const m of s.matchAll(/\p{Lu}[\p{L}'’.]*(?:\s+(?:(?:and|of|the)\s+)*\p{Lu}[\p{L}'’]*)*/gu)) { for (const p of [m[0], m[0].replace(/^\p{L}+\s+/u, ''), ...m[0].split(/\s+of\s+(?:the\s+)?/), ...m[0].split(/\s+(?:of|and)\s+(?:the\s+)?/)]) { const w = p.replace(/['’]s$|[.'’]+$/g, ''), c = w.length > 3 || /^(?:USA|UK|US|UAE)$/.test(w) ? countryOf(w) : null; if (c) { seen.set(c, w); if (p === m[0]) break; } } } return [...seen.values()]; };
 /** A part of the people or of the prices has another figure than the whole country. */
 const SUBGROUP = /\b(?:youth|young|old|elderly|aged?|wom[ae]n|m[ae]n|female|male|gender|child\w*|di(?:ed|e)|deaths?|dead|born|births?|killed|migrat\w*|immigra\w*|refugees?|rural|urban|density|core|food|energy|producer|wages?|house|housing|long-term|poverty|students?|speak|use|own|live in (?:cities|towns)|city|per cent of|share of|percentage of)\b/i;
 /** A group of countries has figures of its own at the World Bank. */
@@ -226,7 +227,8 @@ export const sameFirm = (said: string, have: string): boolean | null => { const 
 const SIZE_: Record<string, number> = { thousand: 1e3, million: 1e6, billion: 1e9, trillion: 1e12 };
 /** "Was it above 100 million?" gets a yes or a no before the figure. */
 export function against(asked: string, a: Answer, have: unknown, unit = ''): Answer {
-  const all = [...asked.matchAll(/\b(below|under|less than|fewer than|lower than|above|over|more than|higher than|at least|exceed(?:s|ed)?)\s+(?:US)?\$?\s?(\d[\d,]*(?:\.\d+)?)\s*(thousand|million|billion|trillion)?(?!\w|[.,]\d)/gi)], m = all[0]; if (all.length !== 1 || !m || typeof have !== 'number' || !/^\s*(?:is|was|were|did|does|has|had)\b/i.test(asked)) return a;
+  const all = [...asked.matchAll(/\b(below|under|less than|fewer than|lower than|above|over|more than|higher than|at least|exceed(?:s|ed)?)\s+(?:US)?\$?\s?(\d[\d,]*(?:\.\d+)?)\s*(thousand|million|billion|trillion)?(?!\w|[.,]\d)/gi)], m = all[0]; if (all.length !== 1 || !m || typeof have !== 'number' || !/^\s*(?:is|was|were|did|does|has|had)\b|\b(?:right|correct|true|n't (?:it|they))\s*\?\s*$|\b(?:is|does|was|are)n['’]t (?:it|they)\s*\?\s*$/i.test(asked)) return a;
+  if (/\bnot\b|n['’]t\b/i.test(asked.slice(0, m.index))) return a; // a "yes" to a negated question can be read both ways
   const line = Number(m[2]!.replace(/,/g, '')) * (SIZE_[m[3]?.toLowerCase() ?? ''] ?? 1), low = /below|under|less|fewer|lower/i.test(m[1]!), yes = low ? have < line : /least/i.test(m[1]!) ? have >= line : have > line;
   return { ...a, stated: line, stated_is_right: yes, answer: `${yes ? 'Yes' : 'No'}: ${have.toLocaleString('en-US', { maximumFractionDigits: 3 })}${unit} is ${have === line ? 'exactly' : have < line ? 'below' : 'above'} ${line.toLocaleString('en-US')}${unit}. ${a.answer}` };
 }
@@ -410,6 +412,11 @@ export class Checker {
       const kept = t.names.filter((_, i) => [x, y][i]!.compliant === true), sure = [x, y].every((r) => typeof r!.compliant === 'boolean');
       return joined(t.names, x!, y!, sure ? (kept.length === 2 ? 'Both kept their targets. ' : kept.length ? `${kept[0]} kept its target, and ${t.names.find((n) => n !== kept[0])} did not. ` : 'Neither kept its target. ') : '');
     }
+    const cross = pathname === '/price' && !set.length ? ratio(s) : null;
+    if (cross) {
+      const [x, y] = await Promise.all([cross.from, cross.to].map((h) => ask({ symbol: h.value, question: h.question }))), f = cross.from.name, t = cross.to.name; if (typeof x!.price_usd !== 'number' || typeof y!.price_usd !== 'number' || !y!.price_usd) return joined([f, t], x!, y!);
+      const n = (cross.amount * x!.price_usd) / y!.price_usd, usd = (v: number) => `$${v.toLocaleString('en-US', { maximumFractionDigits: v < 1 ? 6 : 2 })}`; return { status: 'ok', symbol: f, in_symbol: t, amount: cross.amount, value: Number(n.toPrecision(8)), price_usd: x!.price_usd, other_price_usd: y!.price_usd, source: x!.source, as_of: x!.as_of, answer: `${cross.amount.toLocaleString('en-US', { maximumFractionDigits: 8 })} ${f} is worth ${Number(n.toPrecision(5)).toLocaleString('en-US', { maximumFractionDigits: 10 })} ${t} now, by the dollar prices of the two: ${usd(x!.price_usd)} for one ${f} and ${usd(y!.price_usd)} for one ${t}. A trade gives a little less, because of the fee and the spread. ${x!.answer}` };
+    }
     const p = pair(pathname, s); if (!p || set.some(([k, v]) => k !== p[0].field || !s.toLowerCase().includes(v.trim().toLowerCase()))) return null;
     const [x, y] = await Promise.all(p.map((h) => ask({ [h.field]: h.value, question: h.question }))), names: [string, string] = [p[0].name, p[1].name];
     if (x!.status === 'two_answers' || y!.status === 'two_answers') return null;
@@ -485,13 +492,13 @@ export class Checker {
     let a: Answer;
     if (pathname === '/health') a = await health({ url: siteIn(get('url')), expect: get('expect') || wishIn(get('question')) });
     else if (pathname === '/mail') {
-      a = await mail({ domain: siteIn(get('domain')), message: q.get('message') ?? '', record_type: get('record_type') });
+      a = await mail({ domain: siteIn(get('domain')), message: q.get('message') ?? '', record_type: get('record_type') }); a = dmarcSaid(get('question'), a);
       if (/\b(?:real|exists?|existing|valid|active|deliverable|working)\b[^?]{0,30}\b(?:mailbox|inbox|e-?mail address|address|e-?mail)\b|\b(?:mailbox|address|e-?mail)\b[^?]{0,30}\b(?:exists?|real|valid|active|deliverable)\b/i.test(get('question')) && /\S@\S/.test(get('question'))) a = { ...a, mailbox: 'not_checked', answer: `Nobody outside can prove from the DNS that this one mailbox exists, and we send no mail to test it. What the domain shows: ${a.answer}` };
     }
     else if (pathname === '/payment' && luhnAsked(get('question') || get('number'))) a = luhnAsked(get('question') || get('number'))!;
     else if (pathname === '/payment') {
       const number = get('number'), bin = binOf(number), res = bin ? await this.env.ASSETS.fetch(`https://assets.local/bins/${bin.slice(0, 3)}.txt`) : null;
-      a = payment({ number, institution: get('institution') }, bin && res?.ok ? listed(await res.text(), bin) : null); a = { ...a, valid: a.valid_format };
+      a = payment({ number, institution: get('institution') }, bin && res?.ok ? listed(await res.text(), bin) : null); a = ibanSaid(get('question'), { ...a, valid: a.valid_format });
       // "And is DEUTDEFF500 a well-formed BIC?" is a second thing to check.
       const bic = [...get('question').matchAll(/\b[A-Z]{6}[A-Z0-9]{1,8}\b/g)].map((m) => m[0]).filter((x) => x !== number.trim().toUpperCase() && /\d/.test(x) && (x.length === 8 || x.length === 11) || new RegExp(`\\b(?:BIC|SWIFT)\\b[^.?]{0,20}\\b${x}\\b|\\b${x}\\b[^.?]{0,30}\\b(?:BIC|SWIFT)\\b`).test(get('question'))); if (bic.length === 1 && bic[0] !== number.trim().toUpperCase()) { const b = tried(`BIC ${bic[0]}`); if (b) a = { ...a, bic: bic[0], bic_valid_format: b.valid_format ?? null, answer: `${a.answer} And ${bic[0]}: ${b.answer}` }; }
       // "Is this IBAN valid? And that one?": each number gets its own line.
@@ -506,7 +513,7 @@ export class Checker {
     else if (pathname === '/cve') a = scoreSaid(get('question'), nickname(get('question') || get('cve'), await cve({ cve: cveIn(get('cve')), what: /\b(?:what(?:'s| is| does)|describe|explain|tell me about|about|(?:flaw|bug|hole|vulnerability) (?:behind|in|of|that))\b/i.test(get('question')), version: get('version') || /\b(?:cvss|version|v)\s*(?:base\s+score\s+)?(?:version\s*|v\s*)?([234]\.[01])\b/i.exec(get('question'))?.[1] || '' })));
     else if (pathname === '/triage') a = await triage({ cves: get('cves') });
     else if (pathname === '/price') {
-      a = await price({ symbol: get('symbol') }, readFeed(this.open));
+      a = await price({ symbol: get('symbol') }, readFeed(this.open)); a = against(get('question'), a, a.price_usd, ' dollars');
       const w = a.status === 'ok' ? worth(get('question'), String(a.symbol)) : null;
       if (w) {
         a = await this.sum(a, w, String(a.symbol), '');
@@ -529,7 +536,7 @@ export class Checker {
     else if (pathname === '/headlines') a = await headlines({ topic: get('topic') });
     else if (pathname === '/news') a = await news({ query: get('query') });
     else if (pathname === '/bot') a = /\b(?:time[ds]?[- ]?out|no (?:reply|response)|could not (?:be )?(?:read|reach\w*|load\w*)|unavailable)\b/i.test(get('question')) && /\bno (?:\w+ ){0,2}(?:posts?|data|timestamps?|metadata)\b/i.test(get('question')) && !/\b(?:again|check (?:it )?now|look (?:it )?up now)\b/i.test(get('question')) ? { status: 'cannot_assess', automated: null, score: null, source: 'the text of the question', as_of: new Date().toISOString(), answer: 'No score. The lookup gave nothing back, and a lookup that fails says nothing about the account: it is no sign of a bot and no sign of a person. Write "not assessed", keep the time of the failed tries, and try again later. A score needs posts with their times; 30 or more are a fair start.' } : await bot({ account: /hacker ?news|bluesky|bsky/i.test(get('account')) ? get('account') : `${get('account')}${/\bhacker ?news\b/i.test(get('question')) ? ' on Hacker News' : /\bblue ?sky\b/i.test(get('question')) ? ' on Bluesky' : ''}` });
-    else if (pathname === '/credit') a = credit({ question: get('question') });
+    else if (pathname === '/credit') a = scoreOver(get('question'), credit({ question: get('question') }));
     else if (pathname === '/fare') { a = fare({ fare: get('fare') || get('question') }); const own = a.status === 'found' ? null : fareTerms(full('fare')); if (own) a = own; else if (a.status !== 'found') a = await given(a, full('fare'), WANTS.fare, this.ask); }
     else if (pathname === '/returns') { const told = /\w/.test(get('retailer')) ? full('retailer') : get('question'); a = returns({ retailer: told }); const own = a.status === 'not_known' ? returnTerms(told) : null; if (own) a = own; else if (/^(?:not_known|policy|maybe_excluded|holiday_rule_decides)$/.test(String(a.status))) a = await given(a, told, WANTS.returns, this.ask); }
     else if (pathname === '/carrier') { a = carrier({ carrier: get('carrier'), area: get('area'), question: get('question') }, await this.load<Cities>('cities.json')); if (!/^(?:served|not_served)$/.test(String(a.status))) { const g = await given(a, [get('carrier'), get('area'), get('question')].filter(Boolean).join('. '), WANTS.carrier, this.ask); a = g.status === 'facts_not_enough' ? a : g; } }
@@ -551,7 +558,7 @@ export class Checker {
       a = joined(names, x!, y!, typeof x!.price_usd === 'number' && typeof y!.price_usd === 'number' ? lead(w, names, x!.price_usd, y!.price_usd, 'higher per share', (n) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`) : '');
     }
     else if (pathname === '/stock') { a = await stock({ ticker: get('ticker') }, readFeed(this.open)); const w = a.status === 'ok' ? worth(get('question'), String(a.ticker), true) : null; if (w) a = await this.sum(a, w, String(a.ticker), 'shares'); }
-    else if (pathname === '/fx') { const p = !get('from_currency') || !get('to_currency') ? pairOf(get('question')) : null; a = await fx(p ? { ...p, amount: get('amount') || p.amount } : { from_currency: get('from_currency'), to_currency: get('to_currency'), amount: get('amount') }, sources(this.open)); }
+    else if (pathname === '/fx') { const p = !get('from_currency') || !get('to_currency') ? pairOf(get('question')) : null; a = await fx(p ? { ...p, amount: get('amount') || p.amount } : { from_currency: get('from_currency'), to_currency: get('to_currency'), amount: get('amount') }, sources(this.open)); a = rateSaid(get('question'), a); }
     else if (pathname === '/macro') {
       // "In 2013, and how does it compare with 2007?" asks for two years.
       const lands = countriesIn(get('question')), kinds = Object.keys(YEARLY).filter((k) => YEARLY[k]!(get('question'))), when = [...new Set(get('question').match(/\b(?:19|20)\d\d\b/g) ?? [])];
@@ -589,7 +596,7 @@ export class Checker {
     else if (pathname === '/papers') a = await papers({ query: get('query') || get('question') });
     else if (pathname === '/packages') a = await packages({ target: get('target') || get('question'), question: get('question') });
     else if (pathname === '/power') a = await power({ node_or_zone: get('node_or_zone'), interval_start: get('interval_start') || get('question'), question: get('question') }, this.open);
-    else if (pathname === '/sla') { a = fromNumbers({ service: get('service'), period: get('period'), downtime: get('downtime'), maintenance: get('maintenance'), failed_requests: get('failed_requests'), total_requests: get('total_requests'), measured_uptime: get('measured_uptime'), target: get('target') || targetIn(get('question')) })
+    else if (pathname === '/sla') { a = allowance(get('question')) ?? fromNumbers({ service: get('service'), period: get('period'), downtime: get('downtime'), maintenance: get('maintenance'), failed_requests: get('failed_requests'), total_requests: get('total_requests'), measured_uptime: get('measured_uptime'), target: get('target') || targetIn(get('question')) })
       ?? (get('question') ? numbersIn(get('question'), get('target') && `target ${get('target').replace(/%?\s*$/, '')}%`) : null) ?? await upptime({ service: get('service'), period: get('period'), target: get('target'), question: get('question') }, this.open) ?? numbersIn(get('service'), [get('period'), get('target') && `target ${get('target').replace(/%?\s*$/, '')}%`].filter(Boolean).join(', ')) ?? await sla({ service: get('service'), period: [get('period') || get('question'), get('target') && `${get('target').replace(/%?\s*$/, '')}%`].filter(Boolean).join(', ') }, this.open); if (/^not_covered$/.test(String(a.status)) && story(get('question'))) a = await given(a, get('question'), WANTS.sla, this.ask); }
     else if (pathname === '/patch') a = await fixes(get('question') || get('patch')) ?? await patch({ patch: get('patch') }, github(this.env.GITHUB_READ_KEY));
     else if (pathname === '/cert') {
