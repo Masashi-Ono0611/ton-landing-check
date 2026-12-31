@@ -58,9 +58,28 @@ async function cross(text: string, [a, b]: [string, string], src: Sources, now: 
     answer: `At the quote of ${digits(q.n)} ${X} for 1 ${Y}, ${two(S)} ${Y} cost ${at} ${X}. At the middle rate of ${digits(mid)} ${X} for 1 ${Y} they cost ${fair} ${X}: ${two(Math.abs(gap))} ${X} ${gap > 0 ? 'more' : 'less'}, which is ${size.toFixed(2)}% ${off > 0 ? 'over' : 'under'} the middle rate. ${who}. ${word}. The middle rate is worked out through the US dollar${typeof m.rate_at === 'string' ? `, from readings of ${m.rate_at.slice(0, 16).replace('T', ' ')}${/T/.test(m.rate_at) ? ' UTC' : ''}` : ''}${typeof m.ecb_rate === 'number' ? `; the ECB reference rate of ${m.ecb_date} gives ${digits(m.ecb_rate)} ${X} for 1 ${Y}` : ''}. Fees that the question does not name are not counted.` };
 }
 
+/** "880 EUR for 1,000 USD after a flat fee of 15 EUR", "340 USD with a 3% surcharge on top": the rate before the fee is another one than the rate of the two sums. */
+export async function withFee(text: string, src: Sources, now: number): Promise<Answer | null> {
+  if (!/\b(?:before|without|excluding|apart from)\b/i.test(text) || !/\b(?:rate)\b/i.test(text) || /\b(?:separate\w*|in addition|as an extra|on its own)\b/i.test(text) || /\d,\d{1,2}(?!\d)/.test(text)) return null;
+  const SUM = String.raw`(?:[€£$¥]\s?${NUM}|${NUM}\s?[A-Za-z€£$¥]+)`, FEE = String.raw`(?:fee|commission|charge|surcharge|markup)`;
+  const flat = new RegExp(String.raw`\b${FEE}\s+(?:of|was|is)\s+(${SUM})|(${SUM})\s+(?:flat\s+|fixed\s+)?${FEE}\b`, 'i').exec(text), pct = new RegExp(String.raw`(\d{1,2}(?:\.\d+)?)\s?%\s+${FEE}|${FEE}\s+(?:of|was|is)\s+(\d{1,2}(?:\.\d+)?)\s?%`, 'i').exec(text);
+  if (!pct === !flat) return null;
+  const rest = text.replace((pct ?? flat)![0], ' '), all = sums(rest).filter((x) => x.code && x.n !== 1); if (all.length !== 2 || all[0]!.code === all[1]!.code || /\d\s?%/.test(rest)) return null;
+  const at = rest.search(/\d/), gets = /\b(?:gets?|got|receiv\w*|gives? me|gave me|bought|buy)\b[^\d]{0,24}$/i.test(rest.slice(Math.max(0, at - 50), at)), [gave, got] = gets ? [all[1]!, all[0]!] : [all[0]!, all[1]!];
+  const f = pct ? Number(pct[1] ?? pct[2]) : 0, fee = flat ? sums(flat[1] ?? flat[2] ?? flat[0]).find((x) => x.code) ?? null : null; if (pct ? !(f > 0 && f < 60) : !fee || fee.code !== gave.code && fee.code !== got.code) return null;
+  const said = /\b(?:from|off|out of|on)\s+the\s+([A-Za-z]+)/i.exec(text)?.[1] ?? '', top = /\bsurcharge\b|\bon top\b|\badded\b/i.test(text), mine = pct ? top || codesIn(said)[0] === gave.code : fee!.code === gave.code;
+  const g = !mine ? gave.n : pct ? (top ? gave.n / (1 + f / 100) : gave.n * (1 - f / 100)) : gave.n - fee!.n, r = mine ? got.n : pct ? got.n / (1 - f / 100) : got.n + fee!.n; if (!(g > 0) || !(r > 0)) return null;
+  const m = await fx({ from_currency: gave.code!, to_currency: got.code!, amount: '1' }, src, now); if (typeof m.rate !== 'number') return null;
+  const two = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 }), up = r >= g, [big, small] = up ? [got.code!, gave.code!] : [gave.code!, got.code!], show = (x: number) => digits(up ? x : 1 / x), off = (r / g / m.rate - 1) * 100, after = (got.n / gave.n / m.rate - 1) * 100;
+  const part = (x: number) => `${Math.abs(x).toFixed(2)}% ${x < 0 ? 'less' : 'more'} ${got.code} than the middle rate gives`;
+  return { status: Math.abs(off) < 1.5 ? 'fair' : Math.abs(off) < 4 ? 'margin' : 'far_off', currency: `${gave.code}/${got.code}`, rate: Number(m.rate.toPrecision(8)), usd_per_unit: null, rate_at: m.rate_at, ecb_rate: m.ecb_rate ?? null, ecb_date: m.ecb_date, quoted_rate: Number((r / g).toPrecision(8)), difference_percent: Number(off.toFixed(2)), cost_per_1000: Number((Math.abs(off) * 10).toFixed(2)), source: m.source, as_of: m.as_of,
+    answer: `Before the fee the rate was ${show(r / g)} ${big} for 1 ${small}: ${two(g)} ${gave.code} for ${two(r)} ${got.code}. The middle rate is ${show(m.rate)} ${big} for 1 ${small}, so before the fee you get ${part(off)}, and with the fee (${two(gave.n)} ${gave.code} for ${two(got.n)} ${got.code}) ${part(after)}. This takes the fee as ${mine ? (top ? `added on top of the ${gave.code} amount` : `a part of the ${gave.code} amount`) : `taken off the ${got.code} amount`}.` };
+}
+
 export async function quote(q: { question: string; currency?: string; quoted_rate?: string }, src: Sources = sources(), now = Date.now()): Promise<Answer> {
   const text = clean(q.question, 1500), said = clean(q.currency ?? '', 300), codes = codesIn(said).filter((c) => c !== 'USD'), all = codes.length === 1 ? codes : codesIn(text).filter((c) => c !== 'USD');
   if (!text && !said) throw new InputError('Give "question": the rate that you were offered, for example "My bank gave me 9.10 SEK for 1 USD".');
+  const net = await withFee(text, src, now); if (net) return net;
   const none = { currency: null, rate: null, usd_per_unit: null, rate_at: null, ecb_rate: null, ecb_date: null, quoted_rate: null, difference_percent: null, cost_per_1000: null };
   // Two currencies and no dollar: "0.93 GBP for each EUR". The middle rate between them is worked out through the dollar, and the quote is laid beside it.
   if (all.length === 2 && !codesIn(text).includes('USD')) { const x = await cross(text, all as [string, string], src, now); if (x) return { ...none, ...x } as unknown as Answer; }

@@ -65,7 +65,8 @@ export async function byNumber(number: string, country: string | null): Promise<
   return { status: rows.length ? 'several' : 'not_found', source: 'GLEIF', as_of, matches: rows.slice(0, 5).map((r) => ({ name: clean(r.attributes.entity.legalName.name, 100), country: r.attributes.entity.legalAddress.country, lei: r.attributes.lei })), answer: rows.length ? `The number ${number} belongs to ${rows.length} companies in different registers: ${list(rows.slice(0, 5).map((r) => `${clean(r.attributes.entity.legalName.name, 80)} (${r.attributes.entity.legalAddress.country})`))}. Name the country.` : `No company with the number ${number}${country ? ` in ${country}` : ''} has an LEI. Only companies with an LEI are in this register, and most small companies have none, so this does not say that the company does not exist. Look in the register of the country.` };
 }
 export async function registry(q: { company: string; jurisdiction: string }): Promise<Answer> {
-  let name = clean(q.company, 200), where = clean(q.jurisdiction, 200).replace(/[?.!\s]+$/, '');
+  // "X AG, formerly Y AG": the old name is no part of the new one.
+  let name = clean(q.company, 200).replace(/,?\s*\(?\b(?:formerly|previously|once)\s+(?:known as\s+|called\s+)?\p{Lu}[^)]*\)?\s*$/u, ''), where = clean(q.jurisdiction, 200).replace(/[?.!\s]+$/, '');
   // "Apple Inc., incorporated in Delaware, United States": the place is no part of the name, and it is the place that must fit.
   const put = /^(.{2,120}?),?\s+(?:a company\s+)?(?:incorporated|registered|organi[sz]ed|domiciled|formed|established)\s+(?:in|under the laws of)\s+(?:the\s+)?(?:state of\s+)?(\p{Lu}[\p{L} .-]{1,30}?)(?:,\s*(?:United States(?: of America)?|USA|U\.S\.A?\.?|US))?[.?!\s]*$/u.exec(name);
   if (put && (!where || where === name.replace(/[?.!\s]+$/, ''))) { name = put[1]!.trim(); where = put[2]!.trim(); }

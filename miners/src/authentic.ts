@@ -83,7 +83,10 @@ async function isbn(code: string): Promise<Finding> {
     const x = b[`ISBN:${code}`];
     return x ? { title: String(x.title ?? ''), by: (x.authors ?? []).map((a: any) => a.name).join(', '), publisher: (x.publishers ?? []).map((a: any) => a.name).join(', '), date: String(x.publish_date ?? '') } : null;
   }));
-  const b = q.found;
+  // Open Library can hold two books under one number, and its two ways of reading give one each. Then neither is passed on as the book.
+  const second = await lookup(readJson(`https://openlibrary.org/isbn/${code}.json`, 600_000, (x) => (x?.title ? { title: String(x.title), publisher: (x.publishers ?? []).map(String).join(', ') } : null))).catch(() => null);
+  const b = q.found, o = second?.found, flat = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  if (b && o && !flat(b.title).startsWith(flat(o.title).slice(0, 12)) && !flat(o.title).startsWith(flat(b.title).slice(0, 12))) return { ...base, verdict: 'valid_number', product: null, brand: null, text: `${base.kind} ${code} is well formed. Open Library holds more than one book under it: "${o.title}"${o.publisher ? ` (${o.publisher})` : ''} and "${b.title}"${b.publisher ? ` (${b.publisher})` : ''}. So the number alone does not tell which book it is: compare the publisher in the book. ${NO_PROOF}` };
   return { ...base, verdict: 'valid_number', product: b?.title ?? null, brand: b?.publisher ?? null,
     text: `${base.kind} ${code} is well formed. ${b ? `Open Library lists it as "${b.title}"${b.by ? ` by ${b.by}` : ''}${b.publisher ? `, ${b.publisher}` : ''}${b.date ? `, ${b.date}` : ''}.` : q.down ? 'Open Library could not be read.' : 'Open Library has no entry for it.'} ${NO_PROOF}` };
 }

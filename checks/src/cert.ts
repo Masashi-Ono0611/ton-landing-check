@@ -102,7 +102,7 @@ async function logged(host: string): Promise<{ from: number; to: number; issuer:
 const date = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /** A certificate that browsers accept proves who runs the name, not that the site is honest. */
-export async function cert(q: { host: string }, wire: Wire = live, open: Open = new Map(), now = Date.now()): Promise<Answer> {
+export async function cert(q: { host: string; also?: string }, wire: Wire = live, open: Open = new Map(), now = Date.now()): Promise<Answer> {
   const asked = q.host.trim().replace(/^["'<]+|["'>.,?]+$/g, '').replace(/:443(?=\/|$)/, '');
   const host = target(asked || (() => { throw new InputError('Give "host": the name of the site, for example example.com.'); })()).hostname;
   const [ok, own] = await Promise.all([wire.trusted(host).catch((e): false | null => (e instanceof UpstreamError ? null : false)), wire.leaf(host).catch(() => null)]);
@@ -119,10 +119,12 @@ export async function cert(q: { host: string }, wire: Wire = live, open: Open = 
   const c = own ?? log, days = c ? Math.floor((c.to - now) / 86_400_000) : null;
   const why = !own || valid !== false ? '' : own.to < now ? `it expired on ${date(own.to)}` : own.from > now ? `it is not valid before ${date(own.from)}` : !covers(names, host) ? `it is for other names (${own.names.slice(0, 3).join(', ') || own.subject}), not for ${host}` : own.self ? 'it is self-signed, so no known authority stands behind it' : 'its chain does not lead to a trusted authority, or the server leaves out a part of the chain';
   const status = valid === null ? 'no_connection' : valid ? 'valid' : 'not_valid';
+  const more = q.also ? (own?.names.length ? ` ${covers(own.names, q.also.toLowerCase()) ? `It also covers ${q.also}` : `It does not cover ${q.also}: that name is not among the ${own.names.length} names in it`}.` : ` We did not see the names in it, so we cannot say if it covers ${q.also}.`) : '';
   const dates = c ? ` ${own ? 'The certificate' : 'The newest certificate in the public logs for this name'} is from ${c.issuer || 'an unnamed authority'}, valid from ${date(c.from)} to ${date(c.to)}${days !== null && days >= 0 ? ` (${days} days left)` : ''}.${own ? '' : ' The server can be sending another one: we did not see its bytes.'}` : ' The dates could not be read.';
   return {
     status, host, certificate_valid: valid === true, checked: valid !== null, issuer: c?.issuer ?? null, valid_from: c ? new Date(c.from).toISOString() : null, valid_to: c ? new Date(c.to).toISOString() : null, days_remaining: days, dates_from: own ? 'the server' : log ? 'certificate transparency logs' : null, reason: valid === null ? 'no TLS connection' : why || 'trusted chain, matching name, inside its dates',
     source: `${how} from the Cloudflare network${log ? ', and Cert Spotter' : ''}`, as_of: new Date(now).toISOString(),
-    answer: valid === null ? `No valid certificate was seen for ${host}: no TLS connection to port 443 could be made. The name may not exist, or the server is down or blocks this check.` : valid ? `Yes, the TLS certificate of ${host} is valid: ${how} passed, so the chain is trusted, the name fits and the dates are right.${dates} A valid certificate proves the name of the server. It does not prove that the site is honest: fake shops have valid ones too.` : `No, the TLS certificate of ${host} is not valid${why ? `: ${why}` : ': the handshake was refused'}.${dates}`,
+    covers_other_name: q.also && own?.names.length ? covers(own.names, q.also.toLowerCase()) : null,
+    answer: valid && q.also && own?.names.length && !covers(own.names, q.also.toLowerCase()) ? `No, the certificate that ${host} serves does not cover ${q.also}: that name is not among the ${own.names.length} names in it. For ${host} itself it is valid: ${how} passed.${dates}` : valid === null ? `No valid certificate was seen for ${host}: no TLS connection to port 443 could be made. The name may not exist, or the server is down or blocks this check.` : valid ? `Yes, the TLS certificate of ${host} is valid: ${how} passed, so the chain is trusted, the name fits and the dates are right.${more}${dates} A valid certificate proves the name of the server. It does not prove that the site is honest: fake shops have valid ones too.` : `No, the TLS certificate of ${host} is not valid${why ? `: ${why}` : ': the handshake was refused'}.${dates}`,
   };
 }

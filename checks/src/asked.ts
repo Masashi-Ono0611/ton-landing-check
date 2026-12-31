@@ -20,11 +20,24 @@ export function cveIn(text: string): string {
   return hit.length === 1 ? `CVE-${FAMOUS[hit[0]!]}` : text;
 }
 
+/** "CVE-2022-22965, the Log4Shell vulnerability": the name belongs to another number, and an answer without a word on it would confirm it. */
+export function nickname(text: string, a: Answer): Answer {
+  const ids = [...new Set((text.match(/\bCVE-\d{4}-\d{4,}\b/gi) ?? []).map((x) => x.toUpperCase()))], id = ids[0]; if (ids.length !== 1 || !id) return a;
+  const show = (k: string) => (k === 'smbghost' ? 'SMBGhost' : k === 'printnightmare' ? 'PrintNightmare' : k[0]!.toUpperCase() + k.slice(1).replace(/shell$/, 'Shell').replace(/keep$/, 'Keep').replace(/logon$/, 'logon')), mine = Object.keys(FAMOUS).find((k) => `CVE-${FAMOUS[k]}` === id);
+  const rest = text.replace(new RegExp(id, 'i'), '\u0001'), near = Object.keys(FAMOUS).find((k) => { const n = k.replace(/^dirty|^citrix/, '$&[\\s_-]?'); return new RegExp(`\u0001[^.?!]{0,24}?\\b${n}\\b|\\b${n}\\b[^.?!]{0,12}?\u0001`, 'i').test(rest); });
+  const between = near ? new RegExp(`\u0001[^.?!]*?${near.slice(0, 5)}|${near.slice(0, 5)}[^.?!]*?\u0001`, 'i').exec(rest)?.[0] ?? '' : '';
+  if (near && `CVE-${FAMOUS[near]}` !== id && !/\b(?:not|unlike|than|and|versus|vs|nor|like|after|before|or|related|similar)\b/i.test(between)) return { ...a, name_fits: false, answer: `Note: ${show(near)} is the name of CVE-${FAMOUS[near]}, and not of ${id}${mine ? `, which is known as ${show(mine)}` : ''}. ${a.answer}` };
+  if (near && `CVE-${FAMOUS[near]}` === id && /^(?:is|was)\b/i.test(text) && !/\b(?:not|n't|before|after|worse|related|similar|like)\b/i.test(between)) return { ...a, name_fits: true, answer: `Yes, ${id} is ${show(near)}. ${a.answer}` };
+  if (/\bwanna ?cry\b/i.test(text) && id === 'CVE-2017-0144') return { ...a, answer: `WannaCry spread through this flaw, with the EternalBlue exploit. ${a.answer}` };
+  return a;
+}
+
 /** "Is Siemens AG an active company in Germany?" asks about Siemens AG. */
 export function companyIn(text: string): { name: string; where: string } {
   const t = clean(text, 400).replace(/[?.!\s]+$/, ''), none = { name: text, where: '' };
   const is = /^(?:is|are)\s+(.+?)\s+(?:(?:(?:an?|the|still|currently|really|actually)\s+)+(?:real|legal|active|legitimate)|active|registered|legitimate|legit|incorporated|dissolved|in good standing)\b(?:.*?\b(?:in|of)\s+(?:the state of\s+)?(\p{Lu}[\p{L} .]*))?/iu.exec(t);
   if (is) return { name: is[1]!, where: is[2] && /^\p{Lu}/u.test(is[2]) ? is[2] : '' };
+  const lei = /\b(?:LEI|legal entity identifier|registration number|register number|company number)\s+(?:of|for)\s+(\p{Lu}.+?)(?:,|\s+(?:and|in|as)\s|$)/u.exec(t); if (lei) return { name: lei[1]!, where: '' };
   const m = /^what (?:does|do)\s+(.+?)\s+(?:do|make|sell)$/i.exec(t) ?? /^(?:who|what) (?:is|are) the (?:ceo|chief executive|headquarters|industry|founders?|size|website) of\s+(.+)$/i.exec(t) ?? /^how many (?:people|employees|staff) (?:does|do|work (?:at|for))\s+(.+?)(?:\s+(?:have|employ))?$/i.exec(t) ?? /^(?:where|when) (?:is|was|are)\s+(.+?)\s+(?:based|headquartered|located|founded|started)$/i.exec(t) ?? /^(?:tell me about|company profile (?:of|for)|profile (?:of|for))\s+(?:the company\s+)?(.+)$/i.exec(t);
   return m ? { name: m[1]!, where: '' } : none;
 }
