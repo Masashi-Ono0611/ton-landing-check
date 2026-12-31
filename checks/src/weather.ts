@@ -316,12 +316,16 @@ async function official(p: Place, date: string) {
   const wide = 0.4 / Math.max(0.2, Math.cos(p.lat * Math.PI / 180));
   const found = await grabJson<Found>(`https://www.ncei.noaa.gov/access/services/search/v1/data?dataset=daily-summaries&bbox=${round(p.lat + 0.4, 2)},${round(p.lon - wide, 2)},${round(p.lat - 0.4, 2)},${round(p.lon + wide, 2)}&startDate=${date}&endDate=${date}&dataTypes=TMAX&limit=25`, {}, 9, 1);
   // The day of a volunteer (USC) ends in the morning. The day of an airport or an office (USW) is the calendar day, so those come first.
-  const near = (found?.results ?? []).flatMap((r) => { const id = r.stations?.[0]?.id ?? '', [lon, lat] = r.location?.coordinates ?? []; return /^USW\d{8}$/.test(id) && typeof lat === 'number' && typeof lon === 'number' ? [{ id, name: String(r.stations![0]!.name ?? id), km: away(p, { lat, lon }) }] : []; }).filter((x) => x.km <= 45).sort((a, b) => a.km - b.km).slice(0, 4);
+  let near = (found?.results ?? []).flatMap((r) => { const id = r.stations?.[0]?.id ?? '', [lon, lat] = r.location?.coordinates ?? []; const named = /^USC\d{8}$/.test(id) && String(r.stations?.[0]?.name ?? '').split(',')[0]!.trim().toLowerCase().replace(/ (?:national park|np)$/, '') === p.name.split(',')[0]!.trim().toLowerCase().replace(/ (?:national park|np)$/, ''); return (/^USW\d{8}$/.test(id) || named) && typeof lat === 'number' && typeof lon === 'number' ? [{ id, named, name: String(r.stations![0]!.name ?? id), km: away(p, { lat, lon }) }] : []; }).filter((x) => x.km <= 45).sort((a, b) => a.km - b.km);
+  // Without an airport or an office near by, the volunteer station that has the very name of the place is the one that is meant.
+  const close = near.some((x) => !x.named && x.km <= 15); near = [...(close ? [] : near.filter((x) => x.named)), ...near.filter((x) => !x.named)].slice(0, 4);
   if (!near.length) return null;
   const days = await grabJson<Record<string, string>[]>(`https://www.ncei.noaa.gov/access/services/data/v1?dataset=daily-summaries&stations=${near.map((x) => x.id).join(',')}&startDate=${date}&endDate=${date}&units=metric&format=json&includeAttributes=true`, {}, 9, 1, 400, true);
   const n = (v?: string) => (v?.trim() && Number.isFinite(Number(v)) ? Number(v) : null);
   for (const x of near) {
     const d = days?.find((r) => r.STATION === x.id && r.DATE === date), max = n(d?.TMAX), min = n(d?.TMIN), mm = n(d?.PRCP);
+    // A volunteer counts only when the reading was at midnight, so that the day is the calendar day.
+    if (x.named && d?.PRCP_ATTRIBUTES?.split(',')[3]?.trim() !== '2400') continue;
     // A second field in the attributes is a failed quality check.
     const bad = (k: string) => !!d?.[`${k}_ATTRIBUTES`]?.split(',')[1]?.trim();
     const flag = (k: string) => d?.[`${k}_ATTRIBUTES`]?.split(',')[0]?.trim(), seen = (k: string) => !bad(k) && !!n(d?.[k]);

@@ -103,3 +103,9 @@ export function noSwap<T extends object>(asked: string, a: T): T {
   const r = a as Record<string, unknown>; if (!/\b(?:swap\w*|uniswap|dex|traded|NFT|mint\w*|token)\b/i.test(asked) || !/\bgas used 21000\b/.test(String(r.answer)) || !/\b0 events logged\b/.test(String(r.answer)) || r.tx_status !== 'succeeded') return a;
   return { ...a, answer: `No token was swapped, traded or moved in it: it is a plain transfer of ${r.amount ?? r.value_eth} ${r.token ?? 'coins of the chain'}, with 21000 gas and no events. ${r.answer}` };
 }
+
+/** "What is that per TH/s in satoshis?": the same income for another size, in the small unit. */
+export function satoshis<T extends object>(asked: string, a: T): T {
+  const r = a as Record<string, unknown>, want = /\b(?:per|for (?:one|1|each|a))\s+([TPE])H\b/i.exec(asked), has = /\b1 ([TPE])H\/s of Bitcoin mining earns/i.exec(String(r.answer)), P: Record<string, number> = { T: 1, P: 1e3, E: 1e6 }, btc = r.hashprice_btc; if (!/\b(?:satoshis?|sats?)\b/i.test(asked) || !has || typeof btc !== 'number' || !(btc > 0)) return a;
+  const to = (want?.[1] ?? has[1])!.toUpperCase(), n = Number((((btc * P[to]!) / P[has[1]!.toUpperCase()]!) * 1e8).toPrecision(4)); return { ...a, satoshis_per_day: n, satoshis_unit: `${to}H/s`, answer: `${r.answer} For 1 ${to}H/s this is about ${n.toLocaleString('en-US')} satoshis per day.` };
+}

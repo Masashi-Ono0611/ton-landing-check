@@ -13,7 +13,7 @@ import { validator } from './validator';
 import { front } from '../../checks/src/front';
 import { tidied } from '../../checks/src/tidy';
 import { crossing } from './crossing';
-import { small, wrongLength, shortAddress, emptySaid, noSwap, rateSaid, stated, claims, enough, halving, limit } from './limit';
+import { satoshis, small, wrongLength, shortAddress, emptySaid, noSwap, rateSaid, stated, claims, enough, halving, limit } from './limit';
 import { profit } from './profit';
 import { conflicts, verify } from './verify';
 import { chainsIn, EVM, farChain, findTonAddress, resolveChain } from './chains';
@@ -29,6 +29,10 @@ const KNOWN = new Set(['question', 'account', 'address', 'amount', 'asset', 'blo
 
 /** "On Base and on Ethereum" asks for two answers. One of them alone, without a word on the other, would mislead. */
 export async function each(q: URLSearchParams, one: (chain: string | null) => Promise<Answer>, field: string): Promise<Answer> {
+  // "ethereum, base" in the field asks for two chains.
+  const told = q.get('chain') ?? '', two = /[,;&+]|\band\b/i.test(told) && !/\bL2\b|layer|rollup/i.test(told) ? chainsIn(told) : [];
+  // The words of the question go before the field: "only on Ethereum, not Base".
+  if (two.length > 1) { const asked = q.get('question') ?? '', kept = chainsIn(asked.replace(/\b(?:not|except|excluding|without|rather than|instead of)\s+(?:on\s+|for\s+|the\s+)?\w+/gi, ' ')); q = new URLSearchParams(q); if (kept.length === 1) return one(kept[0]!); q.delete('chain'); if (!kept.length) q.set('question', `On ${two.join(' and ')}`); }
   const s = (q.get('question') ?? '').replace(/\bbase(?=[\s-]+(?:fees?|units?|layers?|cost)\b)|\b(?:layer[- ]?[12]|L[12]|rollup)\s+(?:on|of|for)\s+Ethereum\b|\bEthereum\s+(?:layer|L2|rollup)\S*|\b\d[\d.,]*\s*(?:ETH|POL|BNB|AVAX)\b|\b(?:in|of) (?:ETH|POL|BNB|AVAX)\b/gi, ' '), names = chainsIn(s);
   // "Only Ethereum, not Base" names two and asks for one.
   if (names.length < 2 || /\bonly\b|\b(?:not|except|excluding|without|rather than|instead of)\s+(?:on\s+|for\s+|the\s+)?(?:Ethereum|ETH|Base|Arbitrum|Optimism|Polygon|BNB|BSC|Avalanche|TON|mainnet)\b/i.test(s) || names.length > 4 || (q.get('chain')?.trim() && !names.includes(resolveChain(q.get('chain'), '')))) return one(q.get('chain'));
@@ -75,7 +79,7 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
     const a = await atBlock({ address: q.get('address') ?? '', block: q.get('block') ?? '', chain: q.get('chain'), metric: q.get('metric') ?? '' });
     return /\bcirculating supply\b/i.test(q.get('question') ?? '') && /supply/i.test(q.get('metric') ?? '') ? { ...a, answer: `${a.answer} This is the total supply on this chain and not the circulating supply: a contract does not say which coins circulate.` } : a;
   },
-  '/hashprice': async (q) => { const half = await halving(q.get('question') ?? '', () => hashprice({ network: '', unit: '', efficiency: '', block_height: '', fees: '' })); if (half) return half; const a = await hashprice({ network: q.get('network') ?? '', unit: q.get('unit') ?? '', efficiency: (q.get('efficiency') ?? '').trim().replace(/^(\d+),(\d{1,2})$/, '$1.$2'), block_height: q.get('block_height') ?? '', fees: q.get('fees') ?? '' }); const r = { ...a, ...profit(q.get('question') ?? '', a), block_height: a.block ?? null }; return /\b(?:subsidy|block reward)\b/i.test(q.get('question') ?? '') ? stated(q.get('question') ?? '', 'block_subsidy_btc', 'block subsidy in BTC', r) : r; },
+  '/hashprice': async (q) => { const half = await halving(q.get('question') ?? '', () => hashprice({ network: '', unit: '', efficiency: '', block_height: '', fees: '' })); if (half) return half; const a = await hashprice({ network: q.get('network') ?? '', unit: q.get('unit') ?? '', efficiency: (q.get('efficiency') ?? '').trim().replace(/^(\d+),(\d{1,2})$/, '$1.$2'), block_height: q.get('block_height') ?? '', fees: q.get('fees') ?? '' }); const r = satoshis(q.get('question') ?? '', { ...a, ...profit(q.get('question') ?? '', a), block_height: a.block ?? null }); return /\b(?:subsidy|block reward)\b/i.test(q.get('question') ?? '') ? stated(q.get('question') ?? '', 'block_subsidy_btc', 'block subsidy in BTC', r) : r; },
   '/supply': async (q) => stated(q.get('question') ?? '', 'total_supply', 'total supply', await limit(q.get('question') ?? '', await each(q, (chain) => supply({ token: q.get('token') ?? '', chain }), 'total_supply'))),
   '/liquidity': async (q) => {
     const a = await liquidity({ pool: q.get('pool') ?? '', chain: q.get('chain') }), s = q.get('question') ?? '', t = filled('/route', new URLSearchParams({ question: s }));

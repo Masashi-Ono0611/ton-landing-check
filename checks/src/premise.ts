@@ -72,3 +72,12 @@ export function coldSaid(question: string, a: Answer): Answer {
   if (F) return says(a, t < 0, t < 0 ? 'Yes, it is below 0°F there now.' : 'It is not below 0°F there now.');
   return t > 0 ? says(a, false, 'It is not below freezing there now.') : t < 0 ? says(a, true, 'Yes, it is below freezing there now.') : says(a, false, 'It is right at the freezing point now, and not below it.');
 }
+
+/** "Is it above 50 degrees Fahrenheit in Chicago?", "Was the high in Phoenix above 110°F?" */
+export function limitSaid(question: string, a: Answer): Answer {
+  const all = [...question.matchAll(/\b(above|over|more than|higher than|hotter than|warmer than|at least|below|under|less than|lower than|colder than|cooler than|at most)\s+(?:(minus)\s+|([-\u2212]))?(\d{1,3}(?:\.\d+)?)\s*(?:°\s*|degrees?\s*)?(F|C|Fahrenheit|Celsius|centigrade)\b/gi)], day = 'temp_max_c' in a, side = /\b(?:high|highest|maximum|max|hottest)\b/i.test(question.replace(/\bhigher\b/gi, '')), low = /\b(?:low|lowest|minimum|min|coldest)\b/i.test(question);
+  if (all.length !== 1 || !/^\s*(?:is|was|did|does)\b/i.test(question) || DENIED.test(question) || /\bfeel|\bapparent|wind ?chill|heat ?index|humidex|\b(?:sea|water|ground|soil|road|dew|average|mean)\b/i.test(question) || a.forecast_verdict || 'premise_is_right' in a) return a;
+  const c = day ? (side === low ? null : side ? a.temp_max_c : a.temp_min_c) : a.temperature_c, m = all[0]!; if (typeof c !== 'number') return a;
+  const v = (m[2] || m[3] ? -1 : 1) * Number(m[4]), f = /^f/i.test(m[5]!), have = f ? c * 1.8 + 32 : c, up = /above|over|more|higher|hotter|warmer|least/i.test(m[1]!); if (Math.abs(have - v) < (day ? 0.2 : f ? 1.1 : 0.6)) return a;
+  const yes = up ? have > v : have < v; return says(a, yes, `${yes ? 'Yes' : 'No'}, it ${day ? 'was' : 'is'} ${Math.round(have * 10) / 10}°${f ? 'F' : 'C'}, ${have > v ? 'above' : 'below'} ${v}°${f ? 'F' : 'C'}.`);
+}
