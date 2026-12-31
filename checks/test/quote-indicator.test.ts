@@ -37,7 +37,7 @@ describe('/indicator', () => {
 });
 it('takes an equation as the offer, and the middle rate that the question gives', async () => {
   expect(offered('A bank quotes 1 USD = 0.90 EUR. I exchange 1,000 USD.', 'EUR')).toEqual({ rate: 0.9, sure: true }); expect(offered('1 EUR = 1.05 USD', 'EUR')!.rate).toBeCloseTo(0.95238, 4);
-  const a = await ask('A bank quotes 1 USD = 10.2 SEK while the mid-market rate is 10.4. What do I lose?'); expect(a).toMatchObject({ quoted_rate: 10.2, difference_percent: -1.92, rate: expect.closeTo(10.537, 2) }); expect(a.answer).toContain('We used the middle rate of your question, 10.4. Now: 1 USD is 10.5');
+  const a = await ask('A bank quotes 1 USD = 10.2 SEK while the mid-market rate is 10.4. What do I lose?'); expect(a).toMatchObject({ quoted_rate: 10.2, difference_percent: -1.92, rate: expect.closeTo(10.537, 2) }); expect(a.answer).toContain('We used the middle rate of your question, 10.4 SEK for 1 USD. Now: 1 USD is 10.5');
 });
 it('keeps the way round of a middle rate, and does not take it for the offer', async () => {
   expect(await ask('Mid-market rate was 11 SEK per USD. Bank offers 1 USD = 11 SEK.')).toMatchObject({ quoted_rate: 11, difference_percent: 0 });
@@ -53,4 +53,11 @@ it('says what is lost on the sum of the question', async () => {
 it('gives the loss on "for 2,000 USD", and the price that was paid', async () => {
   expect((await ask('My bank offers 1 USD = 9 SEK for 2,000 USD while mid market is 10. How much do I lose?')).answer).toMatch(/^For 2,000 USD you get 18,000 SEK, and the middle rate gives 20,000 SEK: 2,000 SEK less\./);
   expect((await ask('A card charged me 11 USD for 100 SEK. The mid-market rate was 10 SEK per USD.')).answer).toMatch(/^You pay 11 USD for 100 SEK, and the middle rate asks 10 USD: 1 USD more\./);
+});
+describe('a middle rate that is not true', () => {
+  it('uses the real rate and says so', async () => {
+    const a = await ask('The mid rate is 2 dollars per euro and a desk offers me 1.05 dollars per euro. How good is the offer?');
+    expect(a.answer).toMatch(/^The middle rate in your question, 2 USD for 1 EUR, is not the rate now: it is 1\.0626 USD for 1 EUR/); expect(a.answer).toContain('1.2% under the middle rate');
+    expect((await ask('Assume the mid rate is 1.50 dollars per euro and my bank offers 1.47 dollars per euro. What percentage do I lose?')).answer).toContain('2.0% under');
+  });
 });

@@ -44,6 +44,9 @@ const RULES: [RegExp, number, string][] = [
   [/\b(unusual|out of (pattern|character)|\d+ ?(x|times) (the |their |its |his |her )?(usual|average|normal|typical)|far above|3 ?am|middle of the night)\b/i, 25, 'it does not fit the usual behaviour'],
 ];
 const CALM = /\b(verified|known|trusted|recurring|regular|payroll|long[- ]standing|established|same (device|country)|monthly|whitelisted|usual|good standing|tenure)\b/gi;
+/** USDC, USDT, DAI and LINK on Ethereum. A token that is sent to a contract of a token does not come back. WETH is left out: ether that goes there is wrapped. */
+const COIN_ = /^0x(?:a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48|dac17f958d2ee523a2206206994597c13d831ec7|6b175474e89094c44da98b954eedeac495271d0f|514910771af9ca656af840dff83e8264ecf986ca)$/i;
+const TRAP: Sign = { why: 'the receiver is the contract of a token itself, not a wallet: coins that are sent there are refused or lost for good, because nobody can send them back', weight: 60 };
 /** "Should it be flagged?" is a question, and no alert. */
 const RAISED = /\b(?:was|were|been|has|got|is|are|system|bank|monitoring|tool)\s+(?:\w+\s+)?flagged\b|\b(?:velocity|fraud|risk|aml|security|monitoring)\s+(?:alert|flag|hit|warning)s?\b/i;
 export function described(text: string): Sign[] {
@@ -62,7 +65,7 @@ export async function txrisk(q: { transaction: string; chain: string }, lists: L
   const hash = /(?<![0-9a-fA-F])0x[0-9a-fA-F]{64}(?![0-9a-fA-F])/.exec(text)?.[0], data = /(?<![0-9a-fA-F])0x[0-9a-fA-F]{72,}/.exec(text)?.[0];
   const rest = text.replace(hash ?? '\0', ' ').replace(data ?? '\0', ' '), found: Sign[] = described(rest), parties = new Set((rest.match(HEX) ?? []).map((a) => a.toLowerCase()));
   for (const w of rest.match(/\b[a-zA-Z0-9]{25,62}\b/g) ?? []) if (wallets.has(w.toLowerCase())) parties.add(w.toLowerCase());
-  let what = '', state: string | null = null, chain: string | null = null;
+  let what = '', state: string | null = null, chain: string | null = null, trap = false;
   const take = (d: string) => { const c = calldata(d); what = c.what; found.push(...c.signs); c.parties.forEach((p) => parties.add(p)); };
   if (data) take(data);
   if (hash) {
@@ -71,7 +74,7 @@ export async function txrisk(q: { transaction: string; chain: string }, lists: L
     const hit = hits.find((h) => h.tx);
     if (!hit) { state = 'not_found'; if (hits.some((h) => h.tx === undefined)) state = 'not_read'; }
     else {
-      const tx = hit.tx!; chain = hit.c; if (tx.input && tx.input !== '0x') take(tx.input); else what = 'a plain transfer';
+      const tx = hit.tx!; chain = hit.c; if (tx.input && tx.input !== '0x') { take(tx.input); trap = !!tx.to && tx.input.slice(0, 10).toLowerCase() === '0xa9059cbb' && tx.input.slice(34, 74).toLowerCase() === tx.to.slice(2).toLowerCase(); } else what = 'a plain transfer';
       parties.add(tx.from.toLowerCase()); if (tx.to) parties.add(tx.to.toLowerCase()); else { what = 'the creation of a contract'; }
       const [receipt, code, nonce] = await Promise.all([node<{ status: string }>(chain, 'eth_getTransactionReceipt', [hash]).catch(() => null), tx.to ? node(chain, 'eth_getCode', [tx.to, 'latest']).catch(() => null) : null, node(chain, 'eth_getTransactionCount', [tx.from, 'latest']).catch(() => null)]);
       state = !tx.blockNumber ? 'pending' : receipt?.status === '0x0' ? 'failed' : receipt ? 'confirmed' : 'mined';
@@ -81,6 +84,8 @@ export async function txrisk(q: { transaction: string; chain: string }, lists: L
     }
   }
   if (!found.includes(LOST) && [...rest.matchAll(/\b(?:to|into|receiver|recipient|send(?:ing)?|sent)\b(?:(?!\bfrom\b)[^.;\n]){0,40}?(0x[0-9a-fA-F]{40})(?![0-9a-fA-F])/gi)].some((m) => BURN.test(m[1]!))) found.push(LOST);
+  const goal = [...rest.matchAll(/\b(?:send(?:ing)?|sent|transfer(?:ring|red)?|move|moving|pay(?:ing)?)\b(?:(?!\b(?:from|not|never)\b)[^.;\n]){0,80}?\bto\b([^.;\n0]{0,60})(0x[0-9a-fA-F]{40})?(?![0-9a-fA-F])/gi)].filter((m) => !/(?:\b(?:not|never|avoid|without|no)\b|n['’]t\b)[^.;\n]{0,25}$/i.test(rest.slice(0, m.index)));
+  if (!found.includes(LOST) && (goal.some((m) => (m[2] && COIN_.test(m[2])) || /\b(?:token|(?:its|the token's|their) own|USDC|USDT|DAI|LINK)(?:'s)?\s+(?:token\s+)?contract\b/i.test(m[1]!)) || trap)) found.push(TRAP);
   const listed = [...parties].filter((p) => wallets.has(p));
   if (listed.length) found.unshift({ why: `${listed[0]} is a wallet of ${wallets.get(listed[0]!)} on a US sanctions list`, weight: 100 });
   const facts = !!what || parties.size > 0 || /\d/.test(rest) || found.length > 0;

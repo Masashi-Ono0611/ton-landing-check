@@ -59,7 +59,7 @@ async function ethereum(id: string): Promise<Answer> {
 async function ton(id: string): Promise<Answer> {
   const text = findTonAddress(id);
   const key = /^(0x)?[0-9a-fA-F]{64}$/.test(id) ? BigInt(`0x${id.replace(/^0x/, '')}`) : null;
-  if (!text && key === null) throw new InputError('On TON, send the wallet address the validator stakes from, its public key or its ADNL address.');
+  if (!text && key === null) throw new InputError(`"${id.slice(0, 40)}" is no validator that we can look up. For Ethereum, send the number of the validator or its public key (0x and 96 signs). For TON, send the wallet address it stakes from, its public key or its ADNL address.`);
   const wallet = text ? parseTonAddress(text).toString() : null;
   return withTon(async (node) => {
     const now = Date.now() / 1000;
