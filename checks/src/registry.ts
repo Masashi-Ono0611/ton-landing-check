@@ -146,6 +146,10 @@ export function nameOf(text: string): string {
   const m = /\b(?:vendor|supplier|company|belongs? to|registered to|issued to|owned by|for|of|from|does|is)\s+(?:the\s+)?["“']?((?:\p{Lu}[\p{L}\p{N}&.'-]*|&)(?:\s+(?:\p{Lu}[\p{L}\p{N}&.'-]*|&|of|de|und|and|van|der)(?=\s|$|[,?"”']))*)/u.exec(t.replace(/\b(?:VAT|LEI|EU|VIES|TIN|ID)\b/g, '|'));
   return m ? m[1]!.replace(/\s+(?:of|de|und|and|van|der|&)$/i, '').replace(/[.,]+$/, (x) => (/\b(?:Inc|Ltd|Co|Corp|S\.A|B\.V|N\.V)[.,]+$/.test(m[1]!) ? '.' : '')) : '';
 }
+/** The form of each number after the letters of the country, as the FAQ of VIES lists it. */
+const VAT_FORMS: Record<string, [RegExp, string]> = {
+  AT: [/^U\w{8}$/, '"U" and 8 characters'], BE: [/^\d{9,10}$/, '10 digits'], BG: [/^\d{9,10}$/, '9 or 10 digits'], CY: [/^\w{9}$/, '9 characters'], CZ: [/^\d{8,10}$/, '8 to 10 digits'], DE: [/^\d{9}$/, '9 digits'], DK: [/^\d{8}$/, '8 digits'], EE: [/^\d{9}$/, '9 digits'], EL: [/^\d{9}$/, '9 digits'], ES: [/^\w{9}$/, '9 characters'], FI: [/^\d{8}$/, '8 digits'], FR: [/^\w{2}\d{9}$/, '2 characters and 9 digits'], HR: [/^\d{11}$/, '11 digits'], HU: [/^\d{8}$/, '8 digits'], IE: [/^\w{8,9}$/, '8 or 9 characters'], IT: [/^\d{11}$/, '11 digits'], LT: [/^(?:\d{9}|\d{12})$/, '9 or 12 digits'], LU: [/^\d{8}$/, '8 digits'], LV: [/^\d{11}$/, '11 digits'], MT: [/^\d{8}$/, '8 digits'], NL: [/^\w{12}$/, '12 characters'], PL: [/^\d{10}$/, '10 digits'], PT: [/^\d{9}$/, '9 digits'], RO: [/^\d{2,10}$/, '2 to 10 digits'], SE: [/^\d{12}$/, '12 digits'], SI: [/^\d{8}$/, '8 digits'], SK: [/^\d{10}$/, '10 digits'],
+};
 export async function vendor(q: { vendor: string; vat_number: string }): Promise<Answer> {
   const raw = clean(q.vat_number, 300).toUpperCase();
   const who = nameOf(clean(q.vendor, 300)).slice(0, 200);
@@ -157,7 +161,8 @@ export async function vendor(q: { vendor: string; vat_number: string }): Promise
   const base = { vendor: who || null, vat_number: flat, source: 'VIES, the VAT register service of the European Commission', as_of: new Date().toISOString() };
   const none = { valid: null, registered_name: null, registered_address: null, name_matches: null };
   if (!EU.includes(land)) return { ...base, status: 'not_covered', ...none, answer: `${flat} is not a VAT number of an EU country or Northern Ireland${land === 'GB' ? ' (Great Britain left VIES in 2021)' : ''}. We read only VIES, so we cannot say if it is valid.` };
-  const number = flat.slice(2);
+  const number = flat.slice(2), form = VAT_FORMS[land];
+  if (form && !form[0].test(number)) return { ...base, status: 'malformed', ...none, valid: false, answer: `No: ${flat} does not have the form of a VAT number of ${land}. After "${flat.slice(0, 2)}" come ${form[1]}, and here come ${number.length} characters: "${number}". We did not ask the register, because no such number can be in it. Check it for a missing or a wrong character.` };
   if (!/^[0-9A-Z]{6,12}$/.test(number)) throw new InputError('This is too short or too long for an EU VAT number.');
   const r = await grabJson<Vies>(`https://ec.europa.eu/taxation_customs/vies/rest-api/ms/${land}/vat/${number}`, {}, 20);
   if (!r || !['VALID', 'INVALID'].includes(r.userError) || r.isValid !== (r.userError === 'VALID')) return { ...base, status: 'register_not_available', ...none, answer: `The VAT register of ${land} did not answer VIES (${clean(r?.userError ?? 'no reply', 40)}). This is not "invalid". Try again later.` };

@@ -7,6 +7,7 @@ import { attribution } from './attribution.ts';
 import { air } from './air.ts';
 import { tidied } from './tidy.ts';
 import { EXTRA, given, story, unproven, WANTS } from './given.ts';
+import { arrived } from './arrived.ts';
 import { repeats, shipment } from './shipment.ts';
 import { ledger, order, settle } from './books.ts';
 import { cert } from './cert.ts';
@@ -427,7 +428,7 @@ export class Checker {
       // "Is this IBAN valid? And that one?": each number gets its own line.
       const all = accountsIn(get('question')), same = (x: string) => x.replace(/[\s-]/g, '').toUpperCase(); if (all.length > 1 && all.length < 5 && all.some((x) => same(x) === same(number))) { const each = all.map((x) => (same(x) === same(number) ? { x, r: a } : { x, r: tried(x) })).filter((z) => z.r); if (each.length > 1) a = { ...a, numbers: each.map((z) => ({ number: masked(z.x), valid_format: z.r!.valid_format ?? null })), answer: each.map((z, i) => `${i + 1}. ${masked(z.x)}: ${z.r!.answer}`).join(' ') }; } }
     else if (pathname === '/reserves') a = await reserves({ asset: get('asset'), question: get('question') });
-    else if (pathname === '/cve') a = nickname(get('question') || get('cve'), await cve({ cve: cveIn(get('cve')), version: get('version') || /\b(?:cvss|version|v)\s*(?:base\s+score\s+)?(?:version\s*|v\s*)?([234]\.[01])\b/i.exec(get('question'))?.[1] || '' }));
+    else if (pathname === '/cve') a = nickname(get('question') || get('cve'), await cve({ cve: cveIn(get('cve')), what: /\b(?:what(?:'s| is| does)|describe|explain|tell me about|about)\b/i.test(get('question')), version: get('version') || /\b(?:cvss|version|v)\s*(?:base\s+score\s+)?(?:version\s*|v\s*)?([234]\.[01])\b/i.exec(get('question'))?.[1] || '' }));
     else if (pathname === '/triage') a = await triage({ cves: get('cves') });
     else if (pathname === '/price') {
       a = await price({ symbol: get('symbol') }, readFeed(this.open));
@@ -462,9 +463,12 @@ export class Checker {
       const sum = own.map((t) => onTime(t, terms, towns)).find(Boolean);
       if (sum) a = { ...a, ...sum, first_finding: a.status, source: `Counted by code from the dates and times of the question${/^(?:published|by_name|place_not_found)$/.test(String(a.status)) ? `. Also: ${a.source}` : ''}`, answer: `${sum.answer} These are the dates and times of your question; we do not see the tracking of the parcel.${/^published$/.test(String(a.status)) ? ` ${a.answer}` : ''}` };
       else a = await given(a, own.join('. '), WANTS.delivery, this.ask);
-    } }
+    }
+      // A second part that no page of ours answers is named, so nobody reads a yes or a no into the silence.
+      const day = /\b(?:on|at|over|by) (?:a |the )?(saturday|sunday|weekend)s?\b/i.exec(get('question'))?.[1]?.toLowerCase(); if (day && a.transit_days_max !== undefined && !new RegExp(day, 'i').test(String(a.answer))) a = { ...a, answer: `${a.answer} We cannot say if this service delivers on ${day === 'weekend' ? 'weekends' : `${day[0]!.toUpperCase()}${day.slice(1)}s`}: we keep only the transit times of the carrier's page. Ask the carrier for your address.` }; }
     // "Is container MSCU6639870 a valid number?" asks for the check digit and not for a delay.
     else if (pathname === '/shipment' && /\b(?:valid|check digit|well formed|real number|correct number)\b/i.test(get('question')) && /\b[A-Z]{3}[UJZ]\s?\d{6}-?\d\b/.test(get('question'))) a = parcel({ tracking_number: /\b[A-Z]{3}[UJZ]\s?\d{6}-?\d\b/.exec(get('question'))![0], carrier: '' });
+    else if (pathname === '/shipment' && arrived(get('question') || get('shipment'))) a = arrived(get('question') || get('shipment'))!;
     else if (pathname === '/shipment') { const own = await shipment({ shipment: get('shipment') || get('question') }, await this.load<Cities>('cities.json'), Date.now(), this.open); a = await given(own, full('shipment'), WANTS.shipment, this.ask); if (own.read_from_question === 'share' && a.status === 'from_your_facts') { /* the numbers of the question, worked out once, are the whole answer */ } else if (repeats(String(a.answer), Number(own.delay_probability)) /* it only repeats our number */ || a.status === 'facts_not_enough' || /^The (?:text|question)s? (?:does|do) not (?:provide|give|state|contain)\b/i.test(String(a.answer))) a = own; else if (a !== own) a = { ...a, answer: `${a.answer} Our own estimate, from public data: ${own.answer}` }; }
     else if (pathname === '/stock') { a = await stock({ ticker: get('ticker') }, readFeed(this.open)); const w = a.status === 'ok' ? worth(get('question'), String(a.ticker), true) : null; if (w) a = await this.sum(a, w, String(a.ticker), 'shares'); }
     else if (pathname === '/fx') { const p = !get('from_currency') || !get('to_currency') ? pairOf(get('question')) : null; a = await fx(p ? { ...p, amount: get('amount') || p.amount } : { from_currency: get('from_currency'), to_currency: get('to_currency'), amount: get('amount') }, sources(this.open)); }
@@ -483,7 +487,7 @@ export class Checker {
     else if (pathname === '/registry' && numberOfCompany(get('question') || get('company'))) a = await byNumber(numberOfCompany(get('question') || get('company'))!, countryOf(get('jurisdiction')) ?? (/\b(?:UK|U\.K\.|United Kingdom|England|Britain|Companies House)\b/.test(get('question') || get('company')) ? 'GB' : null));
     else if (pathname === '/registry') a = await registry({ company: companyIn(get('company')).name, jurisdiction: get('jurisdiction') === get('company') || !get('jurisdiction') ? companyIn(get('company')).where || get('jurisdiction') || (/\b(?:incorporated|registered|organi[sz]ed|chartered|formed)\s+in\s+(?:the\s+state\s+of\s+)?(\p{Lu}\p{Ll}+(?: \p{Lu}\p{Ll}+)?)/u.exec(get('question'))?.[1] ?? '') : get('jurisdiction') });
     else if (pathname === '/vendor') {
-      const all = `${get('vendor')} ${get('vat_number')} ${get('question')}`, lei = /\b[0-9A-Z]{18}\d{2}\b/.exec(all)?.[0], vat = /\d/.test(get('vat_number')) ? get('vat_number') : /\b[A-Z]{2}(?=[0-9A-Z]*\d{4})[0-9A-Z]{6,13}\b/.exec(all)?.[0] ?? get('vat_number');
+      const all = `${get('vendor')} ${get('vat_number')} ${get('question')}`, lei = /\b[0-9A-Z]{18}\d{2}\b/.exec(all)?.[0], vat = /\d/.test(get('vat_number')) ? get('vat_number') : /\b[A-Z]{2}(?=[0-9A-Z]*\d{4})[0-9A-Z]{6,13}\b/.exec(all)?.[0] ?? (/\bvat\b/i.test(all) ? /\b(?:AT|BE|BG|CY|CZ|DE|DK|EE|EL|GR|ES|FI|FR|HR|HU|IE|IT|LT|LU|LV|MT|NL|PL|PT|RO|SE|SI|SK)(?=[0-9A-Z]*\d)[0-9A-Z]{3,20}\b/.exec(all)?.[0] : null) ?? get('vat_number');
       a = lei && !/\bvat\b/i.test(all) ? await registry({ company: lei, jurisdiction: '' }) : await vendor({ vendor: get('vendor') || (vat ? get('question') : ''), vat_number: vat });
     }
     else if (pathname === '/papers') a = await papers({ query: get('query') || get('question') });

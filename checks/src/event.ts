@@ -2,6 +2,7 @@ import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 import { game, teamsIn } from './game.ts';
 import { nationsIn, type Files } from './matches.ts';
 import { grabWiki, list, plain } from './get.ts';
+import { died } from './died.ts';
 import { news, span } from './news.ts';
 import { COINS, minute, type Feed } from './price.ts';
 import type { Ask } from './reader.ts';
@@ -141,6 +142,7 @@ export async function event(q: { event: string }, ask: Ask, now = Date.now(), fi
   const text = clean(q.event, 2000), alone = text.replace(/\bup or down\b/gi, ' '); if (!text) throw new InputError('Give "event": the event and its day, for example "Did BTC close above $90,000 on 2026-12-25?".');
   const give = (o: Out): Answer => ({ status: o.outcome === 'unresolved' || o.outcome === 'not_yet' ? o.outcome : 'resolved', event: clean(text, 300), as_of: new Date(now).toISOString(), ...o, outcome: o.outcome === 'not_yet' ? 'unresolved' : o.outcome }), u = upDown(text, now), b = u ? null : bet(text, now); if (u) return give(await settleMove(u, now, (/\bdown\b/i.test(alone) && !/\bup\b/i.test(alone)) !== /\b(?:lose|lost|not|never)\b|n't\b/i.test(alone) ? 'Down' : 'Up')); if (b) return give(await settlePrice(b, now));
   const fact = async (s: Settled | null) => s && give({ outcome: s.yes ? 'yes' : 'no', resolved_yes: s.yes, winner: null, resolved_at: s.at, sources: [s.url], source: s.source, answer: `${s.yes ? 'YES' : 'NO'}: ${s.answer} Source: ${s.url} .` }), bank = bankIn(text, now), known = await fact(chainEvent(text, now) ?? (bank ? await bankDecision(bank, now).catch((e) => { if (e instanceof UpstreamError) return null; throw e; }) : null)); if (known) return known;
+  const gone = await died(text).catch((e) => { if (e instanceof InputError || e instanceof UpstreamError) return null; throw e; }); if (gone) return give({ outcome: gone.yes ? 'yes' : 'no', resolved_yes: gone.yes, winner: null, resolved_at: gone.day, sources: [gone.url], source: 'Wikipedia', answer: `${gone.yes ? 'YES' : 'NO'}: ${gone.answer} Source: ${gone.url} .` });
   const politics = /\b(?:election|elected|president|presidential|governor|mayor|mayoral|senate|parliament(?:ary)?|prime minister|chancellor|vote|referendum|congress|democrats|republicans|house of representatives)\b/i.test(text), deal = /\b(?:relocat|renam|rebrand|be sold|sell the|new (?:owner|stadium|coach)|fire[ds]?\b|hire[ds]?\b|trade[ds]? (?:for|away)|sign(?:s|ed)? (?:a|with)\b)/i.test(text), t = politics || deal ? [] : teamsIn(text), none = { resolved_yes: null, winner: null, resolved_at: null };
   if (politics) { const v = await vote(text, now); if (v) return give(v); }
   const lands = !politics && !t.length && /\b(?:vs?\.?|versus|beat|beats|defeat(?:s|ed)?|draw|drew|football|soccer|FIFA|UEFA|friendly|qualif\w+|copa|world cup)\b/i.test(text) && nationsIn(text).length === 2;

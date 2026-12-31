@@ -32,7 +32,7 @@ export function due(n: number, now: number): number | null {
 }
 type Claims = Record<string, { mainsnak?: { datavalue?: { value?: unknown } } }[]>;
 /** Who the ship is, from Wikidata. It never has a position. */
-async function known(w: { mmsi: string | null; imo: string | null; name: string | null }): Promise<{ name: string; about: string; imo: string | null; mmsi: string | null } | null> {
+async function known(w: { mmsi: string | null; imo: string | null; name: string | null }): Promise<{ name: string; about: string; imo: string | null; mmsi: string | null; run: string | null } | null> {
   const wiki = 'https://www.wikidata.org/w/api.php?format=json&', by = [w.imo && `P458=${w.imo}`, w.mmsi && `P587=${w.mmsi}`].filter(Boolean).join('|');
   const s = by ? (await grabWiki<{ query?: { search?: { title: string }[] } }>(`${wiki}${new URLSearchParams({ action: 'query', list: 'search', srlimit: '2', srprop: '', srsearch: `haswbstatement:${by}` })}`))?.query?.search?.map((x) => x.title)
     : (await grabWiki<{ search?: { id: string }[] }>(`${wiki}${new URLSearchParams({ action: 'wbsearchentities', search: w.name!, language: 'en', type: 'item', limit: '10' })}`))?.search?.map((x) => x.id);
@@ -40,7 +40,11 @@ async function known(w: { mmsi: string | null; imo: string | null; name: string 
   const e = (await grabWiki<{ entities?: Record<string, { labels?: { en?: { value: string } }; descriptions?: { en?: { value: string } }; claims?: Claims }> }>(`${wiki}${new URLSearchParams({ action: 'wbgetentities', ids: s.join('|'), props: 'labels|descriptions|claims', languages: 'en' })}`))?.entities ?? {};
   const one = (c: Claims | undefined, p: string) => { const v = c?.[p]?.[0]?.mainsnak?.datavalue?.value; return typeof v === 'string' ? v : null; };
   const fit = s.map((i) => e[i]).filter((x) => x?.labels?.en && (by || ((x.claims?.P458 || x.claims?.P587) && plain(x.labels.en.value).replace(/^(ms|mv|mt|ss) /, '') === plain(w.name!).replace(/^(ms|mv|mt|ss) /, ''))));
-  return fit.length === 1 ? { name: clean(fit[0]!.labels!.en!.value, 60), about: clean(fit[0]!.descriptions?.en?.value ?? '', 120), imo: one(fit[0]!.claims, 'P458'), mmsi: one(fit[0]!.claims, 'P587') } : null;
+  // The operator, else the owner: the preferred entry, and none that has ended or is marked as wrong.
+  const item = (p: string) => (fit[0]!.claims?.[p] as { rank?: string; qualifiers?: Record<string, unknown>; mainsnak?: { datavalue?: { value?: { id?: string } } } }[] | undefined)?.filter((x) => !x.qualifiers?.P582 && x.rank !== 'deprecated').sort((a, b) => Number(b.rank === 'preferred') - Number(a.rank === 'preferred'))[0]?.mainsnak?.datavalue?.value?.id ?? null;
+  const by_ = fit.length === 1 ? (['P137', 'P127'] as const).map((p) => [p, item(p)] as const).find(([, id]) => id) : null;
+  const firm = by_ ? (await grabWiki<{ entities?: Record<string, { labels?: { en?: { value: string } } }> }>(`${wiki}${new URLSearchParams({ action: 'wbgetentities', ids: by_[1]!, props: 'labels', languages: 'en' })}`).catch(() => null))?.entities?.[by_[1]!]?.labels?.en?.value : null;
+  return fit.length === 1 ? { run: firm ? `its ${by_![0] === 'P137' ? 'operator' : 'owner'} by Wikidata is ${clean(firm, 80)}` : null, name: clean(fit[0]!.labels!.en!.value, 60), about: clean(fit[0]!.descriptions?.en?.value ?? '', 120), imo: one(fit[0]!.claims, 'P458'), mmsi: one(fit[0]!.claims, 'P587') } : null;
 }
 
 export async function vessel(q: { vessel: string; question?: string }, open: Open = new Map(), now = Date.now()): Promise<Answer> {
@@ -57,8 +61,8 @@ export async function vessel(q: { vessel: string; question?: string }, open: Ope
   const f = mmsi ? await grabJson<Spot>(`${API}/locations?mmsi=${mmsi}`, HEAD, 10).then((r) => r?.features?.[0] ?? null).catch(() => undefined) : null, p = f?.properties, at = f?.geometry?.coordinates;
   if (!p || !at) {
     const who = await known(ship && !w.imo ? { mmsi: String(ship.mmsi), imo: null, name: null } : w).catch(() => null), no = mmsi ?? who?.mmsi ?? null, land = no ? LAND[no.slice(0, 3)] ?? null : null, lost = ships === null || f === undefined;
-    const asked = /(?<![\p{L}\d])\p{Lu}[\p{L}\d'.-]*(?:\s+[\p{Lu}\d][\p{L}\d'.-]*)*$/u.exec(clean(w.name ?? '', 60))?.[0] ?? clean(w.name ?? '', 60), renamed = who && asked && !plain(`${who.name} ${who.about}`).includes(plain(asked)) && !plain(asked).includes(plain(who.name)) ? `you wrote "${asked}", but the open record of this number has the name ${who.name}: it can be an older or a newer name of the ship, or the number can be wrong` : '';
-    const id = [renamed, who ? `${who.name} is ${who.about ? `a ${who.about.replace(/^an? /i, '')}` : 'a ship'} (${[who.imo && `IMO ${who.imo}`, who.mmsi && `MMSI ${who.mmsi}`].filter(Boolean).join(', ')})` : '', land ? `the MMSI ${no} belongs to a radio licence of ${land}` : ''].filter(Boolean);
+    const asked = /(?<![\p{L}\d])\p{Lu}[\p{L}\d'.-]*(?:\s+[\p{Lu}\d][\p{L}\d'.-]*)*$/u.exec(clean(w.name ?? '', 60))?.[0] ?? clean(w.name ?? '', 60), renamed = who && asked && !/\b(?:kind|type|sort|what|which|who|vessel with|ship with|is the (?:ship|vessel))\b/i.test(asked) && !plain(`${who.name} ${who.about}`).includes(plain(asked)) && !plain(asked).includes(plain(who.name)) ? `you wrote "${asked}", but the open record of this number has the name ${who.name}: it can be an older or a newer name of the ship, or the number can be wrong` : '';
+    const id = [renamed, who ? `${who.name} is ${who.about ? `a ${who.about.replace(/^an? /i, '')}` : 'a ship'} (${[who.imo && `IMO ${who.imo}`, who.mmsi && `MMSI ${who.mmsi}`].filter(Boolean).join(', ')})` : '', who?.run && /\b(?:operat|own(?:s|ed|er)|runs?\b|belong|company|line)/i.test(`${text} ${q.question ?? ''}`) ? who.run : '', land ? `the MMSI ${no} belongs to a radio licence of ${land}` : ''].filter(Boolean);
     return { ...base, status: lost ? 'source_silent' : 'out_of_range', ...none, vessel: who?.name ?? none.vessel, mmsi: no, imo: w.imo ?? who?.imo ?? null, flag: land,
       answer: `The position of ${who?.name ?? none.vessel} is not known to us${lost ? ': the open AIS feed did not answer' : '. We read the open AIS feed of Finland, which hears ships in the northern Baltic Sea only, and this ship is not in it now'}.${id.length ? ` ${id.map((x) => x[0]!.toUpperCase() + x.slice(1)).join('. ')}.` : ''} We give no position, speed or draught as a guess. For a ship on the open sea, reports come from satellites, are sold by their owners, and can be hours old. So ask for the time of the report too.` };
   }
