@@ -76,13 +76,14 @@ export const labels = (s: string) => { const t = s.trim().replace(/^\[|\]$/g, ''
 export const classify = (q: { text: string; categories: string }, ask: Ask): Promise<Answer> => quota(async () => {
   const text = input(q.text, 'text'), wanted = labels(clean(q.categories, 1500));
   const r = await ask(`You sort a text into one category. ${FENCE} Form: {"ranking":[{"category":"","words":"","fit":0}],"reason":""}.
-${wanted.length ? `The only allowed categories: ${JSON.stringify(wanted)}.` : 'The categories are named in the text itself, in the request around the material. If none are named, choose short usual ones.'} "ranking": the best category first, then at most two others that could also be meant. "words": the part of the material that speaks for it, copied exactly. "fit": from 0 to 1, how well the material fits. Judge what the writer needs or means, not single words. "reason": at most 20 words.`, text, 'ranking', 'strong');
+${wanted.length ? `The only allowed categories: ${JSON.stringify(wanted)}.` : 'The categories are named in the text itself, in the request around the material. If none are named, choose short usual ones.'} "ranking": [] if none of the allowed categories fits what the writer needs; else the best category first, then at most two others that could also be meant. "words": the part of the material that speaks for it, copied exactly. "fit": from 0 to 1, how well the material fits. Judge what the writer needs or means, not single words. "reason": at most 20 words.`, text, 'ranking', 'strong');
   const same = (a: string, b: string) => a.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') === b.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
   // "C" and "C++" are two categories: first the exact name, then a name that differs only in marks, if there is just one.
   const allowed = (c: string) => { const near = wanted.filter((w) => same(w, c)); return wanted.find((w) => w.toLowerCase() === c.toLowerCase()) ?? (near.length === 1 ? near[0] : undefined); };
   const got = rows(r.ranking).flatMap((x) => { const name = wanted.length ? allowed(str(x.category)) : clean(str(x.category), 60), fit = typeof x.fit === 'number' ? x.fit : Number.NaN; return name ? [{ category: name, words: cited(text, str(x.words)), fit: fit >= 0 && fit <= 1 ? Math.round(fit * 100) / 100 : null }] : []; });
   // A choice that quotes the text goes before one that quotes words from nowhere.
   const [best, next] = [...got.filter((g) => g.words), ...got.filter((g) => !g.words)];
+  if (!best && Array.isArray(r.ranking) && (!r.ranking.length || rows(r.ranking).every((x) => /^(?:none|no category|n\/a|other)?$/i.test(str(x.category).trim())))) return { status: 'no_good_fit', category: null, confidence: null, second: null, reason: clean(str(r.reason), 160) || null, evidence: null, categories: wanted, source: `${MODEL}; the category must be one of yours`, as_of: now(), answer: `None of the given categories fits.${str(r.reason) ? ` ${end(clean(str(r.reason), 160))}.` : ''} Let a person sort it, or add a category for it.` };
   if (!best) throw new Silent('language model: no allowed category');
   // Two categories that fit equally well are not a clear answer, whatever the model says about itself.
   const close = !!next?.words && best.fit !== null && next.fit !== null && best.fit - next.fit < 0.15, weak = best.fit !== null && best.fit < 0.4;
@@ -115,11 +116,15 @@ ${MATERIAL} Types: ${KINDS.join(', ')}. "words": the full name as it stands in t
   };
 }, { entities: null });
 
+/** The one long passage in quotation marks of a request is its material. */
+export const quotedBody = (s: string): string | null => { const all = [...s.matchAll(/"([^"]+)"|“([^”]+)”|(?<![\p{L}\p{N}])'((?:[^']|'(?=[\p{L}\p{N}]))+)'(?![\p{L}\p{N}])/gu)].map((m) => (m[1] ?? m[2] ?? m[3])!.trim()).filter((t) => t.split(/\s+/).length >= 6); return all.length === 1 && s.replace(all[0]!, '').split(/\s+/).length > 4 ? all[0]! : null; };
+/** "How often does 'crate' occur?" names the words to count. */
+const toCount = (s: string, body: string) => (/\bhow (?:often|many)\b|\bcount\b/i.test(s) ? [...new Set([...s.replace(body, ' ').matchAll(/["“'‘]([\p{L}\p{N}][\p{L}\p{N} '-]{0,40}?)["”'’](?![\p{L}\p{N}])/gu)].map((m) => m[1]!.trim()))].slice(0, 8) : []);
 export const keywords = (q: { text: string }, ask: Ask): Promise<Answer> => quota(async () => {
-  const text = input(q.text, 'text');
+  const request = input(q.text, 'text'), text = quotedBody(request) ?? request;
   const r = await ask(`You choose the keywords of a text. ${FENCE} Form: {"first":"","last":"","count":0,"keywords":[{"words":"","why":""}],"topic":""}.
 ${MATERIAL} "count": how many keywords the request asks for, or 0. "keywords": the words and phrases of 1 to 4 words that best say what the material is about, the most important first, copied exactly from the material; give 8 to 12 candidates, fewer if the material is short, or more if more were asked for. Each is one unbroken run of words of the material, never a new combination. Prefer a specific phrase to a general word. Nouns and noun phrases only, no filler. Even one short sentence has at least one: the place, thing or person that it is about. If the material is only a question, take the keywords of the question. "why": at most 8 words. Example: for the material "I love Paris in spring" they are "Paris" and "spring". "topic": the subject in at most 12 words. `, text, 'keywords', 'strong');
-  const { body } = material(text, r), small = low(flat(body)), max = Number(r.count) > 0 ? Math.min(30, Number(r.count)) : 8; let dropped = broken(r.keywords);
+  const { body } = text === request ? material(text, r) : { body: text }, small = low(flat(body)), counted = toCount(request, text).map((w) => ({ word: w, times: places(small, low(flat(w))).length })), max = Number(r.count) > 0 ? Math.min(30, Number(r.count)) : 8; let dropped = broken(r.keywords);
   const seen = new Set<string>(), all = rows(r.keywords).flatMap((k) => {
     const words = str(k.words), w = low(flat(words)), at = places(small, w);
     if (!at.length || seen.has(w)) { if (!at.length) dropped++; return []; }
@@ -129,8 +134,8 @@ ${MATERIAL} "count": how many keywords the request asks for, or 0. "keywords": t
   }).slice(0, max);
   if (!all.length) return { status: 'none_found', keywords: [], topic: clean(str(r.topic), 100) || null, dropped, as_of: now(), source: MODEL, answer: 'No keyword was found: the text is too short or has no clear subject.' };
   return {
-    status: 'found', keywords: all.map((k) => k.keyword), details: all, topic: clean(str(r.topic), 100) || null, dropped, source: `${MODEL}; code counts how often each phrase stands in the text`, as_of: now(),
-    answer: `Keywords: ${all.map((k) => k.keyword).join(', ')}.${str(r.topic) ? ` Topic: ${end(clean(str(r.topic), 100))}.` : ''} In the text: ${all.map((k) => `${k.keyword} ${k.times}x`).join(', ')}. Each one stands in the text word for word.`,
+    status: 'found', keywords: all.map((k) => k.keyword), details: all, counted, topic: clean(str(r.topic), 100) || null, dropped, source: `${MODEL}; code counts how often each phrase stands in the text`, as_of: now(),
+    answer: `${counted.length ? `${counted.map((c) => `"${c.word}" stands ${c.times} time${c.times === 1 ? '' : 's'} in the text as a whole word, and other forms of it are not counted`).join('; ')}. ` : ''}Keywords: ${all.map((k) => k.keyword).join(', ')}.${str(r.topic) ? ` Topic: ${end(clean(str(r.topic), 100))}.` : ''} In the text: ${all.map((k) => `${k.keyword} ${k.times}x`).join(', ')}. Each one stands in the text word for word.`,
   };
 }, { keywords: null });
 

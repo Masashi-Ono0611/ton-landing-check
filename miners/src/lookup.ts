@@ -2,7 +2,7 @@ import { formatUnits, parseAbiItem, parseEventLogs, toFunctionSelector } from 'v
 import { officialItem } from './authentic';
 import { EVM, findTonAddress, resolveChain } from './chains';
 import { InputError, UpstreamError } from './errors';
-import { evm, type Hex } from './evm';
+import { evm, nodeOf, type Hex } from './evm';
 import { tonLanding, type Hop } from './landing';
 import { units } from './num';
 import type { Answer } from './services';
@@ -24,10 +24,10 @@ async function onEvm(hash: string, chain: string | null): Promise<Answer> {
   const seen = async (c: string, known?: Near) => {
     const near = known === undefined ? await main(c) : known;
     const via = (node: string) => `${c} JSON-RPC via ${node}`;
-    if (near?.tx && settled(near)) return { c, ...near, source: via('PublicNode'), recentOnly: false };
+    if (near?.tx && settled(near)) return { c, ...near, source: via(nodeOf(c)), recentOnly: false };
     const old = await older(c, id);
     if (!near && !old) throw new UpstreamError(`no node of ${c} answered`);
-    return { c, tx: old?.tx ?? near?.tx ?? null, receipt: old?.receipt ?? near?.receipt ?? null, source: via(old?.tx || old?.receipt ? old.via : 'PublicNode'), recentOnly: !old };
+    return { c, tx: old?.tx ?? near?.tx ?? null, receipt: old?.receipt ?? near?.receipt ?? null, source: via(old?.tx || old?.receipt ? old.via : nodeOf(c)), recentOnly: !old };
   };
   const first = await seen(order[0]).catch(() => null);
   // Ask the main node of every other chain first. Asking all archive nodes as well can use up the 50 requests of one question.

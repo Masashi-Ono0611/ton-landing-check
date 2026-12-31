@@ -25,7 +25,7 @@ describe('a question that comes without its fields', () => {
   });
   it('stays away when a field came, and when the model is out', async () => {
     const never = async () => { throw new Error('not asked'); };
-    for (const q of <Record<string, string>[]>[{ question: 'News about Texas?', query: 'Texas' }, { question: 'News about Texas?' }]) expect(Object.fromEntries(await filled('/news', new URLSearchParams(q), never))).toEqual(q);
+    for (const q of <Record<string, string>[]>[{ question: 'News about Texas?', query: 'Texas' }, { question: 'Any news?' }]) expect(Object.fromEntries(await filled('/news', new URLSearchParams(q), never))).toEqual(q);
   });
 });
 it('writes the short name of a weather station in full', () => {

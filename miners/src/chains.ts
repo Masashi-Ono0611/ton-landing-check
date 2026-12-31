@@ -10,7 +10,7 @@ export const EVM: Record<string, EvmChain> = {
   arbitrum: { id: 'arbitrum', rpc: 'https://arbitrum-one-rpc.publicnode.com', archive: 'https://arbitrum.drpc.org', symbol: 'ETH', v3Factory: V3_FACTORY },
   optimism: { id: 'optimism', rpc: 'https://optimism-rpc.publicnode.com', archive: 'https://optimism.drpc.org', symbol: 'ETH', v3Factory: V3_FACTORY },
   polygon: { id: 'polygon', rpc: 'https://polygon-bor-rpc.publicnode.com', archive: 'https://polygon.drpc.org', symbol: 'POL', v3Factory: V3_FACTORY },
-  bsc: { id: 'bsc', rpc: 'https://bsc-rpc.publicnode.com', archive: 'https://bsc.drpc.org', spare: 'https://bsc-dataseed.bnbchain.org', symbol: 'BNB' },
+  bsc: { id: 'bsc', rpc: 'https://bsc-dataseed.bnbchain.org', archive: 'https://bsc.drpc.org', spare: 'https://bsc-rpc.publicnode.com', symbol: 'BNB' },
   avalanche: { id: 'avalanche', rpc: 'https://avalanche-c-chain-rpc.publicnode.com', archive: 'https://avalanche.drpc.org', symbol: 'AVAX' },
 };
 

@@ -77,7 +77,7 @@ export function payment(q: { number: string; institution: string }, known: Liste
     const range = (p <= 12) || (p >= 21 && p <= 32) || (p >= 61 && p <= 72) || p === 80;
     if (!abaOk(s)) return bad('a US routing number', 'the check digit does not match.');
     if (!range) return bad('a US routing number', `no routing number starts with ${s.slice(0, 2)}.`);
-    return out('US routing number', true, 'well_formed', `The routing number is well formed: the check digit matches and the first two digits are in use.${claim} ${NOT_PROOF}`);
+    return out('US routing number', true, 'well_formed', `The routing number is well formed: the check digit matches (the digits times 3, 7, 1, 3, 7, 1, 3, 7, 1 add up to ${[...s].reduce((n, d, i) => n + Number(d) * [3, 7, 1][i % 3]!, 0)}, a multiple of 10) and the first two digits are in use. The sum does not say which bank uses the number now.${claim} ${NOT_PROOF}`);
   }
   const range = network(s), shared = !known?.brand && /^65/.test(s);
   // The list knows single numbers, a range knows only the network that owns most of it.

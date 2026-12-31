@@ -16,7 +16,8 @@ const settledIn = (p: { words: string }[]) => p.some((x) => !/\bauth/i.test(x.wo
 
 export function basket(text: string): Answer | null {
   if (text.length > 6000) return null;
-  let t = text.replace(/[–—−]/g, '-').replace(/[×✕]/g, 'x').replace(/\s+/g, ' ');
+  const N10 = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+  let t = text.replace(new RegExp(`\\b(${N10.join('|')})(?=\\s+(?:[A-Za-z-]+\\s+){1,4}?(?:at|for|@)\\s*${CUR})`, 'gi'), (w) => String(N10.indexOf(w.toLowerCase()) + 1)).replace(/[–—−]/g, '-').replace(/[×✕]/g, 'x').replace(/\s+/g, ' ');
   // "1x Laptop bag ($300)" and "1x$120" are lines too.
   t = t.replace(new RegExp(`(\\d+)\\s*x\\s*([A-Za-z][^()+,;]{0,50}?)\\s*\\((${CUR}\\s?(?:${N}))\\)`, 'g'), '$1 x $2 at $3').replace(new RegExp(`(\\d+)\\s*x\\s*(${CUR}\\s?(?:${N}))`, 'g'), '$1 x item at $2').replace(/\s\+\s/g, '; ').replace(/[[\]]/g, ';').replace(/\bship\b/gi, 'shipping');
   t = t.replace(new RegExp(`((?:shipping|delivery|freight)\\s*:?\\s*${CASH})\\s*=\\s*`, 'gi'), '$1; total ').replace(/\s=\s*(?=[$€£])/g, ' = ');
@@ -24,16 +25,19 @@ export function basket(text: string): Answer | null {
   t = t.replace(new RegExp(`(${CASH})\\s+(?:for\\s+)?(shipping|delivery|freight)\\b(?!\\s*(?:[:=]|is|of|costs?)?\\s*(?:${CUR}|\\d))`, 'gi'), (_, c) => `; shipping ${c}; `).replace(new RegExp(`(${CASH})\\s+(?=(?:shipping|delivery|freight)\\b)`, 'gi'), '$1; ').replace(new RegExp(`\\s+and\\s+(?=\\d+\\s*(?:x\\s*)?[A-Za-z][^.;,]{0,40}?\\s(?:at|@|for)\\s*${CUR})`, 'g'), '; ');
   // "10% off the lamps" is a discount on one line alone.
   const part = /(?<![\d.])(\d{1,3}(?:\.\d+)?)\s?%\s?(?:discount|off)\s+(?:on\s+|of\s+)?(?:the|each|every)\s+([a-z][a-z -]{2,30}?)(?=[,.;]|\s+(?:and|with|plus)\b|$)/i.exec(t), one = part && !/\b(?:order|total|subtotal|goods|items|basket|cart|price|purchase|sale|bill)\b/i.test(part[2]!) ? { off: Number(part[1]), name: part[2]!.trim().toLowerCase().replace(/s$/, '') } : null; if (part && one) t = t.replace(part[0], ' ');
-  const cut = /(?<![\d.])(\d{1,3}(?:\.\d+)?)\s?%\s?(?:discount|off|coupon|promo\w*)|\b(?:discount|coupon)\s*(?:of|:)?\s*(\d{1,3}(?:\.\d+)?)\s?%/i.exec(t), off = cut ? Number(cut[1] ?? cut[2]) : null; if (cut) t = t.replace(cut[0], ' '); if (cut && one) return null; if ((cut || one) && /%\s?(?:discount|off|coupon|promo)/i.test(t)) return null; // two discounts: which one is on what?
+  const cut = /(?<![\d.])(\d{1,3}(?:\.\d+)?)\s?%\s?(?:discount|off|coupon|promo\w*|voucher|rebate|reduction)|\b(?:discount|coupon|voucher|rebate|promo(?: code)?)\s*(?:of|:|cuts?|takes?|gives?)?\s*(\d{1,3}(?:\.\d+)?)\s?%/i.exec(t), off = cut ? Number(cut[1] ?? cut[2]) : null; if (cut) t = t.replace(cut[0], ' '); if (cut && one) return null; if ((cut || one) && /%\s?(?:discount|off|coupon|promo)/i.test(t)) return null; // two discounts: which one is on what?
   if (off !== null && off > 100) return null;
   const pays: { v: number; words: string; cur: string | null }[] = [];
   t = t.replace(/\s+and\s+(?=(?:again\s+)?(?:paid|charged|settled|debited|captured)\b)/gi, '; ');
   t = t.replace(new RegExp(`${PAY}([^.;\\d$€£]{0,40})${CASH}([^.;,\\d$€£]{0,40})`, 'gi'), (all, _a, x, y) => { pays.push({ v: Number((x ?? y).replace(/,/g, '')), words: all, cur: SIGN[new RegExp(CUR).exec(all)?.[0] ?? ''] ?? new RegExp(CUR).exec(all)?.[0] ?? null }); return '; '; });
+  // A discount in words that we could not read ("a fifth less", a voucher of a second kind) would be left out of the sum in silence.
+  const cutAlone = /\b(?:voucher|coupon|discount|rebate|promo(?: code)?|gift card|store credit|loyalty|half price|free)\b/i.test(t.replace(/\b(?:no|without(?: any)?)\s+(?:voucher|coupon|discount|rebate|promo)\w*|\bfree (?:shipping|delivery)\b/gi, ' '));
   const p = read(t), s = sums({ ...p, total: null }), U = 10_000, cur = p.currency; if (!p.lines.some((l) => l.price !== null && l.qty !== null)) return null;
   if (s.due === null || p.lines.some((l) => l.qty === null || l.price === null || !(l.qty > 0))) return null;
   const lines = p.lines.map((l) => ({ name: l.item, v: Math.round(l.qty! * l.price!), l })), net = lines.reduce((a, l) => a + l.v, 0), for_ = one ? lines.filter((l) => l.name.toLowerCase().includes(one.name)) : [], piece = one ? Math.round((for_.reduce((a, l) => a + l.v, 0) * one.off) / 10_000) * 100 : 0, less = piece + (off === null ? p.discount ?? 0 : Math.round((net * off) / 10_000) * 100), after = net - less, tax = p.tax ?? (p.rate === null ? 0 : Math.round((after * p.rate) / 10_000) * 100), due = after + tax + (p.shipping ?? 0);
   // A discount on a line that we do not find would give a wrong sum.
   if (one && (for_.length !== 1 || one.off > 100)) return null;
+  if (cutAlone && !less) return null;
   const m = (n: number) => `${cur ? `${cur} ` : ''}${(n / U).toFixed(2)}`, near = (a: number, b: number) => Math.abs(a - b) < U / 100;
   const steps = [...lines.map((l) => `${l.l.qty} x ${clean(l.name, 50)} at ${m(l.l.price!)} = ${m(l.v)}`), ...(less ? [`discount${one ? ` ${one.off}% on ${clean(for_[0]!.name, 40)}` : off === null ? '' : ` ${off}%`} -${m(less)}`] : []), ...(tax ? [`tax${p.rate === null ? '' : ` ${p.rate}%`} ${m(tax)}`] : []), ...(p.shipping ? [`delivery ${m(p.shipping)}`] : [])];
   const wrong: string[] = [], fine: string[] = [], test = (what: string, v: number) => (near(v, due) ? fine : wrong).push(near(v, due) ? `${what} ${m(v)} is the same` : `${what} is ${m(v)}, ${m(Math.abs(v - due))} ${v > due ? 'more' : 'less'} than the order comes to`);

@@ -1,6 +1,6 @@
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 import { grab, grabJson, round } from './get.ts';
-import { hourIn } from './asked.ts';
+import { hourIn, hourSaid } from './asked.ts';
 import { localDay, moment } from './place.ts';
 import { cached, type Open } from './price.ts';
 
@@ -26,7 +26,7 @@ export function zone(text: string): Zone | null {
   const eu = EU.find(([id, r]) => r.test(t) || id === code || (code === 'DE' && id === 'DE-LU'));
   if (eu) return { grid: 'Europe', id: eu[0], label: eu[2], zone: eu[3] };
   const ny = NY.find(([r]) => r.test(t));
-  if (ny && (/nyiso|new york|\bny\b/i.test(t) || t.replace(/\W/g, '').toUpperCase() === ny[1].replace(/\W/g, ''))) return { grid: 'NYISO', id: ny[1], label: `zone ${ny[1]}`, zone: 'America/New_York' };
+  if (ny && (/nyiso|new york|\bny\b|\bzone [a-k]\b/i.test(t) || t.replace(/\W/g, '').toUpperCase() === ny[1].replace(/\W/g, ''))) return { grid: 'NYISO', id: ny[1], label: `zone ${ny[1]}`, zone: 'America/New_York' };
   return null;
 }
 
@@ -52,6 +52,18 @@ export function start(text: string, z: string): { ms: number; assumed: boolean }
   return { ms, assumed: false };
 }
 
+/** One named file of a ZIP archive with many files: the month archive of NYISO holds one CSV for each day. Null when it is not inside. */
+export async function unzipNamed(b: Uint8Array, name: string): Promise<string | null> {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength); let e = b.length - 22;
+  while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new UpstreamError('not a ZIP archive');
+  for (let c = v.getUint32(e + 16, true), n = v.getUint16(e + 10, true); n > 0 && c + 46 <= b.length && v.getUint32(c, true) === 0x02014b50; n--) {
+    const len = v.getUint16(c + 28, true), file = new TextDecoder().decode(b.subarray(c + 46, c + 46 + len));
+    if (file.endsWith(name)) { const method = v.getUint16(c + 10, true), size = v.getUint32(c + 20, true), at = v.getUint32(c + 42, true), from = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true), data = b.slice(from, from + size); return method === 0 ? new TextDecoder().decode(data) : new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text(); }
+    c += 46 + len + v.getUint16(c + 30, true) + v.getUint16(c + 32, true);
+  }
+  return null;
+}
 /** The first file of a ZIP archive. */
 export async function unzip(b: Uint8Array): Promise<string> {
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
@@ -83,11 +95,13 @@ async function california(id: string, day: string, z: string): Promise<Prices> {
   return rows.filter((r) => r[k] === 'LMP').map((r) => ({ at: Date.parse(r[s].replace(/-00:00$/, 'Z')), price: amount(r[p]) }));
 }
 async function newYork(id: string, day: string, z: string): Promise<Prices> {
-  const res = await grab(`https://mis.nyiso.com/public/csv/damlbmp/${day.replace(/-/g, '')}damlbmp_zone.csv`, {}, 20);
-  if (!res) return [];
+  const file = `${day.replace(/-/g, '')}damlbmp_zone.csv`, res = await grab(`https://mis.nyiso.com/public/csv/damlbmp/${file}`, {}, 20);
+  // NYISO keeps single days for a short time. Older days are in its archive of the month, at the same place.
+  const old = res ? null : await grab(`https://mis.nyiso.com/public/csv/damlbmp/${day.slice(0, 7).replace('-', '')}01damlbmp_zone_csv.zip`, {}, 25), csv = res ? await res.text() : old ? await unzipNamed(new Uint8Array(await old.arrayBuffer()), file) : null;
+  if (!csv) return [];
   const first = moment(day, '00:00:00', z);
   // The file has local times. The place in the list also works on the day when a clock hour comes twice.
-  return (await res.text()).trim().split(/\r?\n/).slice(1).map((l) => l.replace(/"/g, '').split(',')).filter((r) => r[1] === id).map((r, i) => {
+  return csv.trim().split(/\r?\n/).slice(1).map((l) => l.replace(/"/g, '').split(',')).filter((r) => r[1] === id).map((r, i) => {
     const at = first + i * HOUR;
     const clock = new Intl.DateTimeFormat('en-GB', { timeZone: z, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }).format(at);
     if (r[0].slice(11, 16) !== clock) throw new UpstreamError('NYISO: an hour is missing');
@@ -143,12 +157,15 @@ async function energyCharts(id: string, day: string): Promise<Prices> {
   return r.unix_seconds.map((s, i) => ({ at: s * 1000, price: typeof r.price[i] === 'number' ? r.price[i]! : null }));
 }
 
-export async function power(q: { node_or_zone: string; interval_start: string }, open: Open = new Map(), now = Date.now()): Promise<Answer> {
+const STAMP = /\d{4}-\d{2}-\d{2}[T\s]+\d{1,2}(?::\d{2}){0,2}(?:\.\d+)?\s*(?:Z\b|UTC\b|GMT\b|[+-]\d{2}:?\d{2})?(?!:?\d)(?!\s*[ap]\.?m\b)/i;
+export async function power(q: { node_or_zone: string; interval_start: string; question?: string }, open: Open = new Map(), now = Date.now()): Promise<Answer> {
   if (!clean(q.node_or_zone)) throw new InputError('Give "node_or_zone", for example TH_NP15_GEN-APND, NYISO N.Y.C. or DE-LU.');
-  const z = zone(q.node_or_zone);
+  const z = zone(q.node_or_zone) ?? (q.question ? zone(q.question) : null);
   const none = { lmp_usd_per_mwh: null, price_per_mwh: null, currency: null, market: 'day-ahead', as_of: new Date(now).toISOString() };
   if (!z) return { status: 'not_covered', node_or_zone: clean(q.node_or_zone), interval_start: null, ...none, answer: `"${clean(q.node_or_zone, 60)}" is not a place that we read. We read California (CAISO nodes, hubs NP15, SP15, ZP26), New York (NYISO zones), Great Britain, Sweden, Norway and some other European bidding zones. We do not give the price of a nearby market in its place.` };
-  const h = hourIn(q.interval_start || q.node_or_zone, z.zone, now), s = start(h.text, z.zone);
+  // A full time anywhere in what was sent is the hour that is asked: "for the hour beginning 2026-12-15T14:00:00-05:00".
+  const stamp = [q.interval_start, q.question ?? '', q.node_or_zone].map((t) => STAMP.exec(t)?.[0]).find(Boolean) ?? hourSaid(q.question ?? '');
+  const h = stamp ? { text: stamp, taken: false } : hourIn(q.interval_start || q.node_or_zone, z.zone, now), s = start(h.text, z.zone);
   const day = localDay(s.ms, z.zone);
   const at = new Date(s.ms).toISOString();
   const gb = z.grid === 'GB', kind = gb ? 'market index' : 'day-ahead';
@@ -167,7 +184,7 @@ export async function power(q: { node_or_zone: string; interval_start: string },
   const hit = all.find((x) => s.ms >= x.at && s.ms < x.at + step);
   if (!hit || hit.price === null) {
     const late = gb ? !hit && s.ms > now - 6 * HOUR : s.ms > now && all.every((x) => x.price === null);
-    return { status: late ? 'not_published_yet' : 'no_price', ...base, ...none, answer: `There is no ${kind} price for ${say} at ${at}${gb && hit ? '. Too little was traded for an index in this half hour.' : late && gb ? '. This index is made from trades close to delivery, so it is not published yet. We do not guess it.' : late ? '. The market sets the prices one day before, so it is not published yet. We do not guess it.' : z.grid === 'CAISO' ? '. The node name may be wrong or no longer used.' : ' in the public data.'}` };
+    return { status: late ? 'not_published_yet' : 'no_price', ...base, ...none, answer: late && !gb ? `Not published yet: ${say} has no day-ahead price for ${at}. Day-ahead prices come out on the day before delivery${day > localDay(now + 24 * HOUR, z.zone) ? `, and the last day that can be published now is ${localDay(now + 24 * HOUR, z.zone)}` : ''}. We do not guess it, and we give no forecast or price of another day in its place.` : `There is no ${kind} price for ${say} at ${at}${gb && hit ? '. Too little was traded for an index in this half hour.' : late && gb ? '. This index is made from trades close to delivery, so it is not published yet. We do not guess it.' : late ? '. The market sets the prices one day before, so it is not published yet. We do not guess it.' : z.grid === 'CAISO' ? '. The node name may be wrong or no longer used.' : ' in the public data.'}` };
   }
   const usd = z.grid === 'CAISO' || z.grid === 'NYISO', price = round(hit.price, 5);
   const hour = Math.floor(hit.at / HOUR) * HOUR, four = all.filter((x) => x.at >= hour && x.at < hour + HOUR);

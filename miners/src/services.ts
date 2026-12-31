@@ -2,7 +2,7 @@ import { Address, type Cell } from '@ton/core';
 import { BlockNotFoundError, formatGwei, formatUnits, parseAbi, type PublicClient } from 'viem';
 import { EVM, EVM_ADDRESS, findTonAddress, resolveChain } from './chains';
 import { InputError, UpstreamError } from './errors';
-import { ABI, evm, isRevert, readErc20, resolveOwner, resolveToken, type Erc20, type Hex } from './evm';
+import { ABI, evm, nodeOf, isRevert, readErc20, resolveOwner, resolveToken, type Erc20, type Hex } from './evm';
 import { parseName, walletOf } from './names';
 import { units } from './num';
 import { jettonBalance, MethodError, parseTonAddress, readJetton, withTon, type Jetton, type Ton } from './ton';
@@ -14,7 +14,7 @@ export type Answer = Record<string, unknown>;
 const TON_COIN = 'GRAM';
 const TON_NATIVE_NAMES = new Set(['', 'ton', 'toncoin', 'gram']);
 const TON_SOURCE = 'TON liteserver (direct node read)';
-const evmSource = (chain: string) => `${chain} JSON-RPC via PublicNode`;
+const evmSource = (chain: string) => `${chain} JSON-RPC via ${nodeOf(chain)}`;
 
 export function tonMeta(ton: Ton) {
   return { chain: 'ton', block: ton.block.seqno, source: TON_SOURCE, as_of: new Date().toISOString() };
@@ -108,7 +108,7 @@ export async function supply(q: { token: string; chain: string | null }): Promis
   const raw = await client.readContract({ address: t.address, abi: ABI, functionName: 'totalSupply', blockNumber: number });
   const amount = units(raw, t.decimals);
   return { token: t.address, token_symbol: t.symbol, total_supply: Number(amount), total_supply_exact: amount, decimals: t.decimals, ...meta,
-    answer: `The total supply of ${t.symbol ?? 'the token'} (${t.address}) on ${chain} is ${amount} at block ${number}. This is the supply on ${chain} only.` };
+    answer: `The total supply of ${t.symbol ?? 'the token'} (${t.address}) on ${chain} is ${amount} at block ${number}, read at ${new Date().toISOString().slice(0, 16)}Z. This is the supply on ${chain} only.` };
 }
 
 // ---------------------------------------------------------------- gas
@@ -257,7 +257,7 @@ export async function gas(q: { chain: string; block?: string }): Promise<Answer>
     const at = new Date(Number(b.timestamp) * 1000).toISOString();
     const then = units === null ? null : formatUnits(b.baseFeePerGas * units, 18);
     return { gas_price_gwei: gwei(b.baseFeePerGas), ...(units === null ? {} : { gas_units: Number(units), transaction_cost_native: then }), base_fee_gwei: gwei(b.baseFeePerGas), unit: 'gwei', gas_used: Number(b.gasUsed), gas_limit: Number(b.gasLimit), chain, block: Number(b.number), source: evmSource(chain), as_of: at,
-      answer: `In block ${b.number} on ${chain} (${at}) the base fee was ${formatGwei(b.baseFeePerGas)} gwei.${units === null ? '' : ` At that price ${Number(units).toLocaleString('en-US')} gas cost ${then} ${symbol}, without a tip.`} The block used ${b.gasUsed} of its ${b.gasLimit} gas limit (${full}%). This is the price in that block, not the current one.` };
+      answer: `In block ${b.number} on ${chain} (${at}) the base fee was ${formatGwei(b.baseFeePerGas)} gwei (${b.baseFeePerGas} wei).${units === null ? '' : ` At that price ${Number(units).toLocaleString('en-US')} gas cost ${then} ${symbol}, without a tip.`} The block used ${b.gasUsed} of its ${b.gasLimit} gas limit (${full}%). This is the price in that block, not the current one.` };
   }
   const [b, price, history, usd] = await Promise.all([
     client.getBlock(),
@@ -449,7 +449,7 @@ function pooled(sides: Side[], pool: string, dex: string, meta: object, chainNam
   const { usd, method } = value;
   const pair = sides.map((s) => s.symbol ?? s.address).join('/');
   return { liquidity_usd: Math.round(usd * 100) / 100, pool, pool_name: pair, pool_type: dex, reserves: sides, method, ...meta,
-    answer: `The ${pair} pool ${pool} (${dex}) on ${chainName} holds about $${usd.toLocaleString('en-US', { maximumFractionDigits: 0 })} of total liquidity: ${sides.map((s) => `${s.amount} ${s.symbol ?? s.address}`).join(' and ')}. USDC, USDT and DAI are counted at $1.` };
+    answer: `The ${pair} pool ${pool} (${dex}) on ${chainName} holds about $${usd.toLocaleString('en-US', { maximumFractionDigits: 0 })} of total liquidity: ${sides.map((s) => `${s.amount} ${s.symbol ?? s.address}${s.usd === null ? '' : ` (about $${s.usd.toLocaleString('en-US', { maximumFractionDigits: 0 })})`}`).join(' and ')}. USDC, USDT and DAI are counted at $1.` };
 }
 
 /** sqrtPriceX96 to token1 per token0, in whole tokens. */

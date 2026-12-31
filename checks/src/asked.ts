@@ -37,7 +37,7 @@ export function changedPlace(text: string): string {
 
 const TOPIC = String.raw`(?:tornado|hurricane|typhoon|cyclone|tropical|severe|thunder|wind|storm|flood|flash|blizzard|winter|snow|weather|warnings?|watch(?:es)?|alerts?|risk|advisory|advisories|PM ?(?:2\.5|10)|ozone|smog|pollution|AQI|air|quality|index|levels?)`;
 /** Only after the map did not know the full text: "Storm Lake" is a city, and "Los Angeles PM2.5" is not. */
-export const withoutTopic = (text: string) => { const t = placeOnly(text), s = placeOnly(t.replace(new RegExp(String.raw`(?:[\s,:-]+${TOPIC})+$`, 'i'), '')); return /\p{L}{2}/u.test(s) ? s : t; };
+export const withoutTopic = (text: string) => { const t = placeOnly(text).replace(/^(?:the\s+)?(?:(?:central|downtown|midtown|inner|greater|metropolitan|rural|city cent(?:er|re) of|cent(?:er|re) of|city of|outskirts of|suburbs of|middle of)\s+)+/i, ''), s = placeOnly(t.replace(new RegExp(String.raw`(?:[\s,:-]+${TOPIC})+$`, 'i'), '')); return /\p{L}{2}/u.test(s) ? s : t; };
 
 const MONTH = String.raw`(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)`;
 /** The month in a question for a yearly number, and the question without it. */
@@ -55,6 +55,19 @@ export async function withoutMonth(indicator: string, ask: (indicator: string) =
   }
 }
 
+const OFF: Record<string, string> = { EST: '-05:00', EDT: '-04:00', CST: '-06:00', CDT: '-05:00', MST: '-07:00', MDT: '-06:00', PST: '-08:00', PDT: '-07:00', CET: '+01:00', CEST: '+02:00', BST: '+01:00', GMT: 'Z', UTC: 'Z' };
+const LONG: Record<string, string> = { 'eastern standard': 'EST', 'eastern daylight': 'EDT', 'pacific standard': 'PST', 'pacific daylight': 'PDT', 'central european summer': 'CEST', 'central european': 'CET', 'british summer': 'BST' };
+/** "December 22, 2026, from 07:00 to 08:00 Eastern Standard Time": one day in words and the first clock time after it or before it. */
+export function hourSaid(text: string): string | null {
+  const t = clean(text, 900), N = 'january|february|march|april|may|june|july|august|september|october|november|december', a = [...t.matchAll(new RegExp(`\\b(${N})\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(20\\d\\d)\\b`, 'gi'))].map((m) => [m[3]!, m[1]!, m[2]!]), b = [...t.matchAll(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(${N}),?\\s+(20\\d\\d)\\b`, 'gi'))].map((m) => [m[3]!, m[2]!, m[1]!]), c = [...t.matchAll(/\b(20\d\d)-(\d\d)-(\d\d)\b/g)].map((m) => m[0]);
+  const days = [...new Set([...[...a, ...b].map(([y, m, d]) => `${y}-${String(N.split('|').indexOf(m!.toLowerCase()) + 1).padStart(2, '0')}-${d!.padStart(2, '0')}`), ...c])]; if (days.length !== 1) return null;
+  const h = /\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b\.?|\b(\d{1,2}):(\d{2})(?!\d)/i.exec(t); if (!h) return null;
+  // "from 5 to 6 pm": the half of the day stands only behind the second time.
+  const first = /(?:\b(?:from|between)\s+|(?<![\d:.-])(?=\d{1,2}(?::\d{2})?\s*[-–]))(\d{1,2})(?::(\d{2}))?\s*(?:to|and|-|–)\s*(\d{1,2})(?::\d{2})?\s*([ap])\.?m\b/i.exec(t), half = first?.[4] ?? h[3], raw = first ? +first[1]! : h[3] ? +h[1]! : +h[4]!, min = (first ? first[2] : h[3] ? h[2] : h[5]) ?? '00';
+  const pm = half ? /p/i.test(half) !== (!!first && +first[3]! % 12 < raw % 12 ) : false, hour = half ? (raw % 12) + (pm ? 12 : 0) : raw; if (hour > 23) return null;
+  const word = Object.keys(LONG).find((k) => new RegExp(`\\b${k} time\\b`, 'i').test(t)), shift = /\b(?:UTC|GMT)\s?([+-])(\d{1,2})(?::?(\d{2}))?\b/.exec(t), zone = word ? LONG[word]! : /\b(EST|EDT|CST|CDT|MST|MDT|PST|PDT|CET|CEST|BST|GMT|UTC)\b/.exec(t)?.[1];
+  return `${days[0]}T${String(hour).padStart(2, '0')}:${min}${shift ? `${shift[1]}${shift[2]!.padStart(2, '0')}:${shift[3] ?? '00'}` : zone ? OFF[zone] : ''}`;
+}
 /** The hour that a question about a price means. `taken` is true when we chose the hour. */
 export function hourIn(text: string, zone: string, now: number): { text: string; taken: boolean } {
   const t = clean(text, 300);

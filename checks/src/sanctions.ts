@@ -68,7 +68,9 @@ const walletKey = (s: string) => (/^0x/i.test(s) || BECH.test(s) ? s.toLowerCase
 export const isWallet = (s: string): 'yes' | 'maybe' | 'no' => (/^0x[0-9a-fA-F]{40}$/.test(s) || BECH.test(s) || /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(s) || /^[13][1-9A-HJ-NP-Za-km-z]{25,34}$/.test(s) ? 'yes' : /^(?=.*\d)(?=.*[a-z])(?=.*[A-Z])[A-Za-z0-9_-]{26,110}$/.test(s) ? 'maybe' : 'no');
 
 const SPELLING = 0.93;
-export type Hit = { entry: Entry; name: string; level: 'same' | 'close' | 'partial'; score: number; /** The words asked are how people usually write this longer name. */ usual: boolean };
+/** Letters that stand for one sound in two ways of writing a foreign name: Gaddafi and Qadhafi, Prigozhin and Prigojin. A letter more or less is not that: Morgan is not Moran. */
+const sound = (w: string) => bones(w.replace(/zh/g, 'j')).replace(/g/g, 'k').replace(/j/g, 'z');
+export type Hit = { entry: Entry; name: string; level: 'same' | 'close' | 'partial'; score: number; /** The words asked are how people usually write this longer name. */ usual: boolean; /** A word differs by a consonant and the listed name has more words: [asked, listed]. This is another name until shown otherwise. */ weak?: [string, string] };
 
 export function find(text: string, lists: Lists): Hit[] {
   const x = index(lists), q = words(text);
@@ -84,14 +86,14 @@ export function find(text: string, lists: Lists): Hit[] {
     if (w.length >= 5 && b.length >= (q.length <= 2 ? 4 : 3)) for (const k of x.bones.get(b) ?? []) if (Math.abs(k.length - w.length) <= 2 && !((m.get(k) ?? 0) > SPELLING)) m.set(k, SPELLING);
     return m;
   });
-  const sums = new Map<number, { got: number; exact: number; used: Set<string> }>();
+  const sums = new Map<number, { got: number; exact: number; used: Set<string>; off?: [string, string] }>();
   q.forEach((w, i) => {
     const best = new Map<number, [number, string]>();
     for (const [k, s] of like[i]!) for (const at of x.by.get(k)!) if (s > (best.get(at)?.[0] ?? 0)) best.set(at, [s, k]);
     for (const [at, [s, k]] of best) {
       const o = sums.get(at) ?? { got: 0, exact: 0, used: new Set<string>() };
       if (o.used.has(k)) continue;
-      o.used.add(k); o.got += weight(w) * s; if (s === 1) o.exact++;
+      o.used.add(k); o.got += weight(w) * s; if (s === 1) o.exact++; else if (sound(k) !== sound(w)) o.off = [w, k];
       sums.set(at, o);
     }
   });
@@ -123,20 +125,42 @@ export function find(text: string, lists: Lists): Hit[] {
     else if (allExact || (cover >= 0.75 && back >= 0.6 && o.used.size >= 2)) level = 'partial';
     if (!level) continue;
     const score = (cover + Math.min(1, back)) / 2, old = top.get(n.e), rank = { same: 3, close: 2, partial: 1 };
-    if (!old || rank[level] > rank[old.level] || (level === old.level && score > old.score)) top.set(n.e, { entry: n.e, name: n.text, level, score, usual: usual(n, o.used) });
+    const weak = level === 'close' && o.off && o.used.size < n.w.length ? o.off : undefined;
+    // A weak likeness never takes the place of a better name of the same entry.
+    if (!old || rank[level] > rank[old.level] || (level === old.level && (Number(!weak) > Number(!old.weak) || (!weak === !old.weak && score > old.score)))) top.set(n.e, { entry: n.e, name: n.text, level, score, usual: !weak && usual(n, o.used), ...(weak ? { weak } : {}) });
   }
   const rank = { same: 3, close: 2, partial: 1 };
-  return [...top.values()].sort((a, b) => rank[b.level] - rank[a.level] || b.score - a.score);
+  return [...top.values()].sort((a, b) => rank[b.level] - rank[a.level] || Number(!!a.weak) - Number(!!b.weak) || b.score - a.score);
+}
+
+const LISTY = /^(?:ofac|sdn|non|ssi|us|usa|un|unsc|uk|eu|ofsi|hmt|seco|dfat|treasury|sanctions?|sanctioned|lists?|listed|watchlists?|consolidated|specially|designated|nationals?|blocked|persons?|united|states|nations|kingdom|european|union|security|council|global|international|official|all|any|every|the|of|and|or|screening|programmes?|programs?|entity|entities)$/;
+const OPEN = /^(?:Screen|Check|Search|Is|Are|Was|Does|Do|Did|Can|Could|Would|Should|Has|Have|Please|Our|My|The|A|An|We|I|Which|What|Who|Whom|Where|When|Why|How|Find|Look|Run|Tell|Give|Show|Confirm|Verify|Compare|Report|Use|For|On|In|If|Against|Name|Customer|Client|Counterparty|Supplier|Vendor|Mr|Mrs|Ms|Dr|It|This|That|And|But|Also|Onboarding|Compliance|Before|After|No|Yes|Not|Only|Then)$/;
+/**
+ * The name inside a whole question: "Screen Vladimir Vladimirovich Putin against the US OFAC SDN list by name."
+ * Null when the text is already a bare name. Among several names, the one that the lists know best wins, so that a list or a country in the sentence does not hide a hit.
+ */
+export function nameIn(text: string, lists: Lists): string | null {
+  if (text.split(/\s+/).length < 5 && !/[?]\s*$/.test(text) && !/^(?:screen|check|search|is|are|does|can|please|find|look|run)\s/i.test(text)) return null;
+  const wallet = text.split(/[\s,;()"']+/).find((w) => isWallet(w.replace(/[.?!]+$/, '')) === 'yes'); if (wallet && !/\b(?:excluding|exclude|except|ignor\w+|not|without|skip)\b[^.;]{0,30}$/i.test(text.slice(0, text.indexOf(wallet)))) return wallet.replace(/[.?!]+$/, '');
+  const cands = [...[...text.matchAll(/["“]([^"”]{2,80})["”]|(?<![\p{L}\p{N}])['‘]([^'’]{3,80}?)['’](?![\p{L}\p{N}])/gu)].map((m) => m[1] ?? m[2]!),
+    ...[...text.matchAll(/\p{Lu}[\p{L}\p{N}'’&.-]*(?:\s+(?:(?:bin|bint|ibn|al|el|de|del|della|da|dos|van|von|der|den|la|le|of|for|and|&)\s+){0,2}\p{Lu}[\p{L}\p{N}'’&.-]*)*/gu)].map((m) => { const w = m[0].replace(/[.,'’]+$/, '').split(/\s+/); while (w.length && OPEN.test(w[0]!)) w.shift(); return w.join(' '); })]
+    .map((c) => c.trim()).filter((c) => c.length > 1 && words(c).length > 0 && !words(c).every((w) => LISTY.test(w)));
+  if (!cands.length) return null;
+  const rank = { same: 3, close: 2, partial: 0 }, score = (c: string) => { const h = find(c, lists)[0]; return h ? (h.weak ? 1 : rank[h.level]) : 0; };
+  // No hit for any: the longest one is the name, since a country or a month is one word.
+  return [...new Set(cands)].map((c) => ({ c, s: score(c) })).sort((a, b) => b.s - a.s || words(b.c).length - words(a.c).length || b.c.length - a.c.length)[0]!.c;
 }
 
 export function sanctions(q: { name: string; list: string; question?: string }, lists: Lists, now: number): Answer {
-  const text = q.name.trim();
+  const sent = q.name.trim(), picked = nameIn(sent, lists), text = picked ?? sent;
   if (!text) throw new InputError('Give "name": a person, a company, a ship or a wallet address.');
   if (text.length > 200) throw new InputError('"name" is too long.');
+  // "OFAC sanctions list" is the name of a list. A "No" for it would read as a clearance of somebody.
+  if (words(text).every((w) => LISTY.test(w))) return { status: 'not_checked', listed: null, matched: null, lists: [], matches: [], match_score: null, query: clean(text, 100), as_of: new Date(now).toISOString(), answer: `Not checked: "${clean(text, 80)}" names a list or a kind of list, not a person, a company, a ship or a wallet. Give the name to screen. Nothing was searched, so this clears nobody.` };
   // In a whole question only the names of lists count, and "tell us" is not the USA.
-  const from = q.list.trim() || q.question || '', at = from.toLowerCase().indexOf(text.toLowerCase());
-  const whole = !q.list.trim() || from.split(/\s+/).length > 6 || (from.length > text.length && at >= 0), given = whole && at >= 0 ? `${from.slice(0, at)} ${from.slice(at + text.length)}` : from;
-  const want = (whole ? [...given.replace(/\b(?:hm|his majesty'?s) treasury/gi, 'HMT').replace(/\b(U)\.(S|N|K)\./g, '$1$2').matchAll(/\b(?:US|UN|UK|EU|(?:non[- ]?)?SDN|SSI|(?:united) (?:states|nations|kingdom)|ofac(?:[- ](?:other|consolidated))?|ofsi|hmt|unsc|european union|security council|treasury|entity list|seco|swiss|switzerland|dfat|australian?|canadian?|sema|japan(?:ese)?|interpol|world bank)\b/gi)].map((m) => m[0]).filter((m) => m !== 'us').join(' ') : from).toLowerCase().replace(/\b(hm|his majesty'?s) treasury/g, 'hmt').replace(/\b(u)\.(s|n|k)\.(a\.)?/g, '$1$2').replace(/\be\.u\./g, 'eu').replace(/ofac[- ]other/g, 'non-sdn');
+  const from = q.list.trim() || q.question || (picked ? sent : ''), at = from.toLowerCase().indexOf(text.toLowerCase());
+  const whole = !q.list.trim() || from.split(/\s+/).length > 6 || /[.?!]\s*$|^(?:please\s+)?(?:search|screen|check|look|find|is|are|does|can|run)\b/i.test(from.trim()) || (from.length > text.length && at >= 0), given = whole && at >= 0 ? `${from.slice(0, at)} ${from.slice(at + text.length)}` : from;
+  const want = (whole ? [...given.replace(/\b(?:hm|his majesty'?s) treasury/gi, 'HMT').replace(/\b(U)\.(S|N|K)\./g, '$1$2').matchAll(/\b(?:US|UN|UK|EU|(?:non[- ]?)?SDN|SSI|(?:united) (?:states|nations|kingdom)|ofac(?:[- ](?:other|consolidated))?|ofsi|hmt|unsc|european union|security council|treasury|entity list|seco|swiss|switzerland|dfat|australian?|canadian?|sema|japan(?:ese)?|interpol|world bank|(?:new zealand|mfat|singapore(?:an)?|hong kong|hkma|chin(?:a|ese)|mofcom|meti|(?:south )?korean?|indian?|norw(?:ay|egian)|ukrain(?:e|ian)|israeli?|turk(?:ey|ish)|uae|emirat(?:es|i)|south african?|mexic(?:o|an)|brazil(?:ian)?|fr(?:ance|ench)|german(?:y)?|dutch|netherlands|russian?|fatf)(?=(?:[’']s)?(?:\W+\w+){0,2}?\W+(?:sanctions?(?! programme| program)|lists?|registers?|regimes?|watchlists?)\b))\b/gi)].map((m) => m[0]).filter((m) => m !== 'us').join(' ') : from).toLowerCase().replace(/\b(hm|his majesty'?s) treasury/g, 'hmt').replace(/\b(u)\.(s|n|k)\.(a\.)?/g, '$1$2').replace(/\be\.u\./g, 'eu').replace(/ofac[- ]other/g, 'non-sdn');
   const all: Entry['l'][] = ['SDN', 'OFAC-other', 'UN', 'UK', 'EU'];
   // "Consolidated" is a word of the EU and the UN as well.
   const other = /non[- ]?sdn|\bssi\b|sectoral/.test(want) || (/consolidated/.test(want) && /ofac|\bus\b|usa|treasury|united states/.test(want) && !/\beu\b|europ|\bun\b|united nations|\buk\b|brit/.test(want)), sdn = /sdn|specially designated/.test(want.replace(/non[- ]?sdn/g, ''));
@@ -158,12 +182,12 @@ export function sanctions(q: { name: string; list: string; question?: string }, 
     .split(/[^\p{L}\p{N}]+/u).filter((w) => w && !/^(ofac|sdn|us|usa|treasury|department|un|unsc|uk|ofsi|hmt|brit(ish|ain)|eu|europe(an)?|all|any|every|the|and|or|of|by|in|for|on|sanctions?|sanctioned|consolidated|global|international|major|official|financial|targets?|government|council|names?|entit(y|ies)|individuals?|persons?|lists?|watchlists?|screening|programs?|programmes?)$/.test(w));
   // The Entity List belongs to another US office. SSI is a part of the non-SDN file that is not marked here.
   const only = left.length > 0 || /\bentity list/.test(want);
-  const aside = only ? 'Not checked against the list you named, because it is not held here. On the lists that are held: ' : '';
+  const aside = only ? 'Not checked against the list you named, because it is not held here, so nothing here clears the name for that list. On the lists that are held: ' : '';
   const absent = shown.some((l) => !lists.dates[l]);
   const unsure = stale || only || absent;
   const old = stale ? ` The lists were last read ${age} days ago, so this may have changed.` : '';
   const gap = only ? '' : absent ? ' One of these lists could not be loaded, so this is no full answer.' : '';
-  if (only && !picks.length) return { ...base, lists_searched: [], list_dates: {}, status: 'undetermined', listed: null, matched: null, lists: [], matches: [], match_score: null, answer: `Not checked: the list you named is not held here. This service holds ${all.map((l) => TITLE[l]).join(', ')}. Leave "list" empty to search those.` };
+  if (only && !picks.length) return { ...base, lists_searched: [], list_dates: {}, status: 'undetermined', listed: null, matched: null, lists: [], matches: [], match_score: null, answer: `Not checked: the list you named is not held here, so this is no clearance. This service holds ${all.map((l) => TITLE[l]).join(', ')}. Leave "list" empty to search those.` };
   // An odd name can have the form of an address. If a list has it as a name, the name counts.
   const named = wallet === 'yes' && words(text).length > 0 && find(text, lists).some((h) => h.level === 'same' && shown.includes(h.entry.l));
   if (wallet !== 'no') {
@@ -178,24 +202,29 @@ export function sanctions(q: { name: string; list: string; question?: string }, 
   if (!strong.length && /\p{L}/u.test(text) && !/\p{Script=Latin}/u.test(text)) return { ...base, status: 'undetermined', listed: null, matched: null, lists: [], matches: [], match_score: null, answer: 'Not checked: most names on the lists are in Latin letters, and this name is in another script. Send the usual Latin spelling. One name can have several, so try each.' };
   const sure = strong.filter((h) => h.level === 'same');
   // When it is not clear that this is the same name, the birth date of the other person is left out.
-  const matches = strong.slice(0, 8).map((h) => ({ ...row(h.entry, h.name, h.level), ...(h.level === 'same' || h.score >= 0.85 || h.usual ? {} : { birth: null }) }));
-  const one = (h: Hit) => `${clean(h.entry.n[0]!, 80)}${h.name !== h.entry.n[0] ? ` (also "${clean(h.name, 60)}")` : ''}, ${/^[ao]/.test(KIND[h.entry.t]) ? 'an' : 'a'} ${KIND[h.entry.t]} on ${TITLE[h.entry.l]}${h.entry.g ? ` under ${h.entry.g}` : ''}${h.entry.b && (h.level === 'same' || h.score >= 0.85 || h.usual) ? `, born ${h.entry.b}` : ''}`;
-  const best = (sure.length ? sure : [...strong].sort((a, b) => Number(b.usual) - Number(a.usual)))[0];
+  const matches = strong.slice(0, 8).map((h) => ({ ...row(h.entry, h.name, h.level), ...(!h.weak && (h.level === 'same' || h.score >= 0.85 || h.usual) ? {} : { birth: null }) }));
+  const one = (h: Hit) => `${clean(h.entry.n[0]!, 80)}${h.name !== h.entry.n[0] ? ` (also "${clean(h.name, 60)}")` : ''}, ${/^[ao]/.test(KIND[h.entry.t]) ? 'an' : 'a'} ${KIND[h.entry.t]} on ${TITLE[h.entry.l]}${h.entry.g ? ` under ${h.entry.g}` : ''}${h.entry.b && !h.weak && (h.level === 'same' || h.score >= 0.85 || h.usual) ? `, born ${h.entry.b}` : ''}`;
+  const best = (sure.length ? sure : [...strong].sort((a, b) => Number(!!a.weak) - Number(!!b.weak) || Number(b.usual) - Number(a.usual)))[0];
   if (best) {
-    const firm = strong.filter((h) => h.level === 'same' || h.score >= 0.85 || h.usual), seen = [...new Set((firm.length ? firm : strong).map((h) => h.entry.l))];
+    const firm = strong.filter((h) => !h.weak && (h.level === 'same' || h.score >= 0.85 || h.usual)), seen = [...new Set((firm.length ? firm : strong).map((h) => h.entry.l))];
     const people = best.entry.t === 'p';
     // "Maria Garcia" is a part of "GAXIOLA GARCIA, Maria Elena", and of many names that are on no list.
-    const loose = !sure.length && best.score < 0.85 && !strong.some((h) => h.usual);
+    const weak = best.weak, loose = !!weak || (!sure.length && best.score < 0.85 && !strong.some((h) => h.usual));
     const exact = [...new Set(sure.map((h) => h.entry.l))], almost = seen.filter((l) => !exact.includes(l)), names = (l: Entry['l'][]) => l.map((x) => TITLE[x]).join(', ').replace(/, ([^,]+)$/, ' and $1');
     const where = names(seen), have = seen.length > 1 ? 'have' : 'has';
-    const lead = loose ? `Not clear: ${where} ${have} a longer name that contains "${asked}", but nothing shows that it is the same one.`
+    const lead = weak ? `No exact entry: "${asked}" itself is on none of ${names(shown)}. The nearest name on ${where} is written with "${weak[1]}" where you wrote "${weak[0]}", and it has more words, so it reads as another name. This is no clearance and no match: compare the birth date and the nationality before you decide.`
+      : loose ? `Not clear: ${where} ${have} a longer name that contains "${asked}", but nothing shows that it is the same one.`
       : sure.length ? `Yes, "${asked}" is on ${names(exact)}.${almost.length ? ` ${names(almost)[0]!.toUpperCase()}${names(almost).slice(1)} ${almost.length > 1 ? 'have' : 'has'} a name in another spelling or a longer form.` : ''}` : `Yes, "${asked}" matches a name on ${where} in another spelling or a longer form.`;
-    return { ...base, status: only ? 'undetermined' : sure.length ? 'name_listed' : 'similar_name_listed', listed: sure.length && !unsure ? true : null, matched: only || loose ? null : true, identity_confirmed: false, lists: seen.map((l) => NAME[l]), matches, match_score: only ? null : sure.length ? 1 : Math.round(best.score * 100) / 100,
+    return { ...base, status: only ? 'undetermined' : sure.length ? 'name_listed' : 'similar_name_listed', listed: sure.length && !unsure ? true : null, matched: only || loose ? null : true, ...(weak ? { match_level: 'weak_likeness' } : {}), identity_confirmed: false, lists: seen.map((l) => NAME[l]), matches, match_score: only ? null : sure.length ? 1 : Math.round((weak ? Math.min(best.score, 0.5) : best.score) * 100) / 100,
       limits: `${people ? 'Many people share a name. Compare the birth date and the nationality.' : 'Compare the country and the registration number.'} Searched: ${dates}.${missing}${narrow}`,
-      answer: `${aside}${lead} The entry is ${one(best)}.${strong.length > 1 ? ` ${strong.length} entries match in all.` : ''}${people && !loose ? ' The name matches; compare the birth date to be sure of the person.' : ''}${seen.every((l) => l === 'OFAC-other') ? " OFAC's non-SDN lists restrict some dealings only. They are not a full block." : ''}${old}${gap}` };
+      answer: `${aside}${lead} The ${weak ? 'nearest ' : ''}entry is ${one(best)}.${strong.length > 1 ? ` ${strong.length} entries ${weak ? 'are alike' : 'match'} in all.` : ''}${people && !loose ? ' A name match alone does not show that it is the same person: compare the birth date, the nationality and a document number.' : ''}${seen.every((l) => l === 'OFAC-other') ? " OFAC's non-SDN lists restrict some dealings only. They are not a full block." : ''}${old}${gap} Searched: ${dates}.` };
   }
+  // Asked for one list only: a name that another list here has is said, so that a "No" for one list is not read as a clearance.
+  const beside = picks.length ? find(text, lists).filter((h) => !shown.includes(h.entry.l) && h.level !== 'partial' && !h.weak) : [];
+  const also = beside.length ? ` You asked for ${shown.length > 1 ? 'these lists' : 'this list'} only. Another list that we hold does have ${beside[0]!.level === 'same' ? 'this name' : 'a name like it'}: ${clean(beside[0]!.entry.n[0]!, 80)} on ${[...new Set(beside.map((h) => TITLE[h.entry.l]))].join(', ')}.` : '';
   const partial = hits.slice(0, 3).map((h) => ({ list: NAME[h.entry.l], id: h.entry.i, name: clean(h.name, 100) })); // no birth date: this is another person
   return { ...base, status: unsure ? 'undetermined' : 'no_match', listed: unsure ? null : false, matched: unsure ? null : false, lists: [], matches, partly_alike: partial, match_score: unsure ? null : 0,
+    ...(beside.length ? { on_other_lists: beside.slice(0, 5).map((h) => row(h.entry, h.name, h.level)) } : {}),
     limits: `A company can be blocked without being named, because a listed person owns half of it. Searched: ${dates}.${missing}${narrow}`,
-    answer: `${aside || (unsure ? 'Not clear: ' : 'No: ')}"${asked}" does not match any entry on ${shown.map((l) => TITLE[l]).join(', ').replace(/, ([^,]+)$/, ' or $1')}.${old}${gap} This covers names only, not companies that a listed person owns.` };
+    answer: `${aside || (unsure ? 'Not clear: ' : 'No: ')}"${asked}" does not match any entry on ${shown.map((l) => TITLE[l]).join(', ').replace(/, ([^,]+)$/, ' or $1')}.${also}${old}${gap} This covers names only, not companies that a listed person owns. Searched: ${dates}.` };
 }

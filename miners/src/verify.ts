@@ -1,7 +1,7 @@
 import { formatUnits, isAddressEqual, parseEventLogs, erc20Abi, TransactionNotFoundError, TransactionReceiptNotFoundError, zeroAddress } from 'viem';
 import { EVM, EVM_ADDRESS, findTonAddress, resolveChain } from './chains';
 import { InputError } from './errors';
-import { evm, readErc20, type Hex } from './evm';
+import { evm, nodeOf, readErc20, type Hex } from './evm';
 import { tonLanding, type Transfer, type Verdict } from './landing';
 import { parseTonAddress } from './ton';
 import { isKnownToken, tokenBySymbol } from './tokens';
@@ -150,7 +150,7 @@ export async function verify(q: Claim, read?: Found & { source: string }): Promi
 
   const client = evm(chain);
   const id = `0x${hash}` as Hex;
-  let source = read?.source ?? `${chain} JSON-RPC via PublicNode`;
+  let source = read?.source ?? `${chain} JSON-RPC via ${nodeOf(chain)}`;
   let refused: unknown = null; // some nodes answer 403 for old data
   let found: Found = read ?? await lookup(client, id).catch((e) => {
     refused = e;

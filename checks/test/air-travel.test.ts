@@ -51,7 +51,7 @@ describe('air', () => {
   });
   it('estimates from at least 3 outdoor sensors that weigh dust', async () => {
     web([['sensor.community', [sensor(1, 10), sensor(1, 10), sensor(2, 500, { indoor: 1 }), sensor(3, 90000, {}, 'PPD42NS'), sensor(4, 20)]]]);
-    expect((await air({ location: 'Tokyo' }, cities, NOW)).status).toBe('no_reading');
+    expect(await air({ location: 'Tokyo' }, cities, NOW)).toMatchObject({ status: 'few_sensors', stations: 2 }); // a weak estimate, and it says so
     web([['sensor.community', [sensor(1, 10), sensor(4, 20), sensor(5, 30)]]]);
     expect(await air({ location: 'Tokyo' }, cities, NOW)).toMatchObject({ status: 'estimated', pm25_ug_m3: 20, pm10_ug_m3: 40, stations: 3, main_pollutant: 'PM2.5', aqi: 71 });
   });

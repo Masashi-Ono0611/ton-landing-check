@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try all miners · False Green and TON</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#d5d5d0, #3a3a38); --soft: light-dark(#5c5c57, #a5a5a0); --box: light-dark(#fff, #1d1d1b); --bad: light-dark(#a02718, #f08a7a); }
+  html, body { overflow-x: clip; }
+  body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: light-dark(#fafaf7, #141413); color: light-dark(#1b1b19, #ecece6); }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 16px 80px; }
+  h1 { font-size: 24px; margin: 0 0 8px; text-wrap: balance; } p { margin: 0 0 12px; max-width: 68ch; }
+  a { color: inherit; } .soft { color: var(--soft); }
+  #find { width: 100%; box-sizing: border-box; margin: 16px 0 4px; }
+  input, textarea, button { font: inherit; color: inherit; background: var(--box); border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 68px; resize: vertical; }
+  button { cursor: pointer; min-height: 48px; padding: 8px 20px; font-weight: 600; } button:hover { border-color: currentColor; } button:active { background: var(--line); } button:disabled { cursor: not-allowed; color: var(--soft); background: var(--line); border-color: var(--line); }
+  :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+  article { border-top: 1px solid var(--line); padding: 20px 0; } article[hidden] { display: none; }
+  h2 { font-size: 15px; margin: 0 0 8px; overflow-wrap: anywhere; } h2 span { font-weight: 400; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+  .out { margin-top: 12px; white-space: pre-wrap; overflow-wrap: anywhere; } .bad { color: var(--bad); }
+  pre { font: 12px/1.45 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; border: 1px solid var(--line); padding: 12px; border-radius: 4px; }
+  summary { cursor: pointer; padding: 8px 0; }
+</style>
+<main>
+  <h1>Try every miner</h1>
+  <p>Each box below is one registered miner. Change the question, press Run, and you see the live reply and how long it took. No key, no wallet and no payment is needed here: this page calls the services directly, not through Telegraph.</p>
+  <p class="soft">Please write your own questions. The examples are only a start. <a href="https://github.com/Masashi-Ono0611/ton-landing-check">Source code and limits</a></p>
+  <label for="find">Find a miner by its number, its intent or its path</label>
+  <input id="find" type="search" autocomplete="off">
+  <p id="count" class="soft" role="status">Loading the list.</p>
+  <div id="list"></div>
+</main>
+<script>
+const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const list = document.getElementById('list'), find = document.getElementById('find'), count = document.getElementById('count');
+async function run(m, box, go, out) {
+  go.disabled = true; out.replaceChildren(make('p', { className: 'soft', textContent: 'Waiting for the reply.' }));
+  const url = `${m.url}?${new URLSearchParams({ question: box.value })}`, t = performance.now();
+  try {
+    const r = await fetch(url), text = await r.text(), ms = Math.round(performance.now() - t); let body = text; try { body = JSON.parse(text); } catch { /* shown as it came */ }
+    const say = typeof body === 'string' ? body : body.answer ?? body.error ?? 'No sentence in this reply. See the fields.';
+    const open = make('a', { href: url, target: '_blank', rel: 'noopener', textContent: 'Open this call' });
+    out.replaceChildren(make('div', { className: r.ok ? 'out' : 'out bad', textContent: say }), make('p', { className: 'soft' }, `HTTP ${r.status}, ${(ms / 1000).toFixed(1)} s. `, open),
+      make('details', {}, make('summary', { textContent: 'Full reply' }), make('pre', { textContent: typeof body === 'string' ? body : JSON.stringify(body, null, 2) })));
+  } catch (e) { out.replaceChildren(make('div', { className: 'out bad', textContent: `No reply: ${e.message}. Press Run to try again.` })); }
+  go.disabled = false;
+}
+fetch('/try.json').then((r) => r.json()).then((all) => {
+  const rows = all.map((m) => {
+    const box = make('textarea', { value: m.question, id: `q${m.id}` }), go = make('button', { textContent: 'Run' }), out = make('div', { ariaLive: 'polite' });
+    go.setAttribute('aria-label', `Run miner ${m.id}`); box.setAttribute('aria-label', `Question for ${m.intent}`); go.onclick = () => run(m, box, go, out);
+    const at = make('article', {}, make('h2', {}, `${m.id} · ${m.intent} `, make('span', { className: 'soft', textContent: new URL(m.url).pathname })), box,
+      make('div', { className: 'row' }, go, make('a', { className: 'soft', href: `https://devnode.telegraphprotocol.com/api/miners/${m.id}`, target: '_blank', rel: 'noopener', textContent: 'Record on the network' })), out);
+    return { at, key: `${m.id} ${m.intent} ${m.url}`.toLowerCase().replace(/_/g, ' ') };
+  });
+  list.append(...rows.map((r) => r.at));
+  const show = () => { const w = find.value.toLowerCase().replace(/_/g, ' ').trim(); let n = 0; for (const r of rows) { r.at.hidden = !!w && !r.key.includes(w); if (!r.at.hidden) n++; } count.textContent = n ? `${n} of ${rows.length} miners` : 'No miner has this in its name. Try a shorter word.'; };
+  find.oninput = show; show();
+}).catch(() => { count.textContent = 'The list could not be loaded. Load the page again.'; });
+</script>
+</html>
