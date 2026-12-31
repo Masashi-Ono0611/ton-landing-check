@@ -28,6 +28,11 @@ describe('/lock, wider questions', () => {
   it('reads hours with am and pm, hours with minutes, and one ticket', () => {
     expect(at('Connection on one ticket from 12:50 PM to 1:10 PM.')).toMatchObject({ minutes_between: 20, status: 'not_enough_time' }); expect(at('Connection on one ticket, 1 hour 30 minutes.')).toMatchObject({ minutes_between: 90, status: 'covered', locked: true });
     const a = at('Flight to train connection at FCO on one ticket, 180 minutes.'); expect(a).toMatchObject({ locked: true }); expect(a.answer).not.toContain('separate contracts'); expect(at('What does BA mean by HK?').answer).toContain('HK (holding confirmed)');
+    // A hold that "lasts" some hours from a given start has an end. The length of a flight is not the length of a hold.
+    expect(lock({ question: 'My hold was made on 30 December 2026 at 18:00 UTC and lasts 72 hours. Until when is it valid?' }, Date.UTC(2026, 11, 31, 4))).toMatchObject({ status: 'held', locked: true, expires_at: '2027-01-02T18:00:00.000Z' });
+    expect(lock({ question: 'The hold was placed on 28 December 2026 at 09:00 UTC and lasts 48 hours. Is it valid?' }, Date.UTC(2026, 11, 31, 4))).toMatchObject({ status: 'expired', locked: false, expires_at: '2026-12-30T09:00:00.000Z' });
+    expect(at('My hold was made 4 hours ago and lasts 24 hours, but the tour lasts 2 hours.')).toMatchObject({ status: 'held' }); expect(at('My hold was made 4 hours ago and does not last 24 hours.').status).not.toBe('held');
+    expect(at('My fare lock lasts 24 hours. Is it valid?')).toMatchObject({ status: 'not_known', expires_at: null }); expect(String(at('I hold a seat on a flight that lasts 3 hours. Is the fare locked?').answer)).not.toMatch(/3 hours/);
     expect(lock({ question: 'Fare held until 10:00 JST.' }, Date.UTC(2026, 11, 30, 16))).toMatchObject({ status: 'held', expires_at: '2026-12-31T01:00:00.000Z' });
   });
   it('takes an hour without a day as the day of the question', () => { expect(at('Status: HELD, place reserved at $389 until 18:00 GMT.')).toMatchObject({ status: 'held', locked: true, expires_at: '2026-12-30T18:00:00.000Z' }); expect(at('EZG6CQ. Valid or lapsed?')).toMatchObject({ status: 'not_known', route: 'EZG6CQ' }); });
