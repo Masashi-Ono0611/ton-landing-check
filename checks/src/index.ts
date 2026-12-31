@@ -1,3 +1,4 @@
+import { cannot } from './cannot.ts';
 import { add, metered, type Sums } from './budget.ts';
 import { modelFacts, modelIn } from './models.ts';
 import { termVector, vectors, numeric, reshaped } from './compare.ts';
@@ -49,7 +50,7 @@ import { packages } from './packages.ts';
 import { fixes, github, patch } from './patch.ts';
 import { ports } from './ports.ts';
 import { hash } from './hash.ts';
-import { joined, lead, pair, sides, coinsOf } from './pairs.ts';
+import { joined, lead, pair, sides, coinsOf, sooner } from './pairs.ts';
 import { parcel, prefixAsked } from './parcel.ts';
 import { original } from './original.ts';
 import { sla } from './sla.ts';
@@ -80,7 +81,7 @@ import { hoursFor, keyOf, memo, type Store } from './memo.ts';
 import { caption, embed, picture, speech } from './senses.ts';
 import { satellite } from './satellite.ts';
 import { signup } from './signup.ts';
-import { sharesIn, stock } from './stock.ts';
+import { sharesIn, stock, otherShare } from './stock.ts';
 import { wash } from './wash.ts';
 import { code, task } from './made.ts';
 import { synthesis } from './synthesis.ts';
@@ -210,7 +211,7 @@ const SUBGROUP = /\b(?:youth|young|old|elderly|aged?|wom[ae]n|m[ae]n|female|male
 /** A group of countries has figures of its own at the World Bank. */
 const groupIn = (s: string): string | null => (/\beuro[ -]?(?:area|zone)\b/i.test(s) ? 'Euro area' : /\bEuropean Union\b|\bEU\b/.test(s) ? 'European Union' : /\bOECD\b/.test(s) ? 'OECD members' : /\b(?:the|whole|entire) world\b|\bworldwide\b|\bglobal\b/i.test(s) ? 'World' : null);
 /** "Which is more severe, CVE-A or CVE-B?" asks for both. */
-export const twoCves = (s: string): string[] => { const all = [...new Set((s.match(/\bCVE-\d{4}-\d{4,7}\b/gi) ?? []).map((x) => x.toUpperCase()))]; return all.length === 2 && /\b(?:which|compar\w*|more|less|higher|lower|worse|versus|vs)\b/i.test(s) ? all : []; };
+export const twoCves = (s: string): string[] => { const all = [...new Set((s.match(/\bCVE-\d{4}-\d{4,7}\b/gi) ?? []).map((x) => x.toUpperCase()))]; return all.length === 2 && /\b(?:which|compar\w*|more|less|higher|lower|worse|versus|vs|both|scores|severities|are)\b/i.test(s) ? all : []; };
 /** "Was it warmer in Madrid or in Rome on 15 August 2023?" */
 export const twoTowns = (s: string): { towns: [string, string]; low: boolean } | null => { const N = String.raw`(\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’-]+){0,2})`, m = new RegExp(String.raw`\b(warmer|hotter|colder|cooler)\b[^.?!]{0,30}?(?:\bin\s+|,\s*)${N},?\s+(?:or|than)\s+(?:in\s+)?${N}(?=\s+(?:on|in|during)\b|[?,.])`, 'u').exec(s); return m ? { towns: [m[2]!, m[3]!], low: /colder|cooler/.test(m[1]!) } : null; };
 /** The Luhn sum of any number, when the question names that check. */
@@ -426,11 +427,13 @@ export class Checker {
     const p = pair(pathname, s); if (!p || set.some(([k, v]) => k !== p[0].field || !s.toLowerCase().includes(v.trim().toLowerCase()))) return null;
     const [x, y] = await Promise.all(p.map((h) => ask({ [h.field]: h.value, question: h.question }))), names: [string, string] = [p[0].name, p[1].name];
     if (x!.status === 'two_answers' || y!.status === 'two_answers') return null;
+    if (pathname === '/cert') return joined(names, x!, y!, sooner(s, names, x!.valid_to, y!.valid_to));
     return joined(names, x!, y!, pathname === '/price' && typeof x!.price_usd === 'number' && typeof y!.price_usd === 'number' ? lead(s, names, x!.price_usd, y!.price_usd, 'higher', (n) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`) : '');
   }
 
   /** The full question can hold facts that no field holds. Then the answer starts with what follows from them, and our own finding comes after it. */
   private async check(pathname: string, q: URLSearchParams): Promise<Answer> {
+    const not = cannot(pathname, [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].join(' '), Date.now(), q.get('amount') ?? ''); if (not) return not;
     const both = await this.both(pathname, q); if (both) return both;
     q = await filled(pathname, q, this.ask);
     // Some checks have one field for everything. A full sentence in it is the question.
@@ -563,7 +566,7 @@ export class Checker {
       const w = get('question') || get('ticker'), names = sharesIn(w) as [string, string], [x, y] = await Promise.all(names.map((ticker) => stock({ ticker }, readFeed(this.open))));
       a = joined(names, x!, y!, typeof x!.price_usd === 'number' && typeof y!.price_usd === 'number' ? lead(w, names, x!.price_usd, y!.price_usd, 'higher per share', (n) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`) : '');
     }
-    else if (pathname === '/stock') { a = await stock({ ticker: get('ticker') }, readFeed(this.open)); const w = a.status === 'ok' ? worth(get('question'), String(a.ticker), true) : null; if (w) a = await this.sum(a, w, String(a.ticker), 'shares'); else a = against(get('question'), a, a.price_usd, ' dollars'); }
+    else if (pathname === '/stock') { a = await stock({ ticker: get('ticker') }, readFeed(this.open)); const w = a.status === 'ok' ? worth(get('question'), String(a.ticker), true) : null; if (w) a = await this.sum(a, w, String(a.ticker), 'shares'); else a = against(get('question'), a, a.price_usd, ' dollars'); const odd = a.status === 'ok' ? otherShare(get('question'), String(a.ticker)) : null; if (odd) a = { ...a, answer: `${a.answer} "${odd}" is not a share that we can read, so there is no price for it.` }; }
     else if (pathname === '/fx') { const p = !get('from_currency') || !get('to_currency') ? pairOf(get('question')) : null; a = await fx(p ? { ...p, amount: get('amount') || p.amount } : { from_currency: get('from_currency'), to_currency: get('to_currency'), amount: get('amount') }, sources(this.open)); a = rateSaid(get('question'), a); }
     else if (pathname === '/macro') {
       // "In 2013, and how does it compare with 2007?" asks for two years.

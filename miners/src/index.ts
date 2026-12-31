@@ -13,7 +13,7 @@ import { validator } from './validator';
 import { front } from '../../checks/src/front';
 import { tidied } from '../../checks/src/tidy';
 import { crossing } from './crossing';
-import { wrongLength, emptySaid, noSwap, rateSaid, stated, claims, enough, halving, limit } from './limit';
+import { wrongLength, shortAddress, emptySaid, noSwap, rateSaid, stated, claims, enough, halving, limit } from './limit';
 import { profit } from './profit';
 import { conflicts, verify } from './verify';
 import { chainsIn, EVM, farChain, findTonAddress, resolveChain } from './chains';
@@ -62,6 +62,7 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
   },
   '/signed': async (q) => { const a = await signed({ document: q.get('document') ?? '', signature: q.get('signature') ?? '', signer: q.get('signer') ?? '', domain: (q.get('domain') ?? '').trim(), timestamp: (q.get('timestamp') ?? '').trim(), checksum: q.get('checksum') ?? '' }); return { ...a, authentic: a.genuine ?? null, ...inWords(a.status, a.genuine, 'Likely forged'), ...(String(a.status).startsWith('genuine_') ? { verdict: 'Likely authentic' } : {}), evidence: a.answer }; },
   '/balance': async (q) => {
+    const off = q.get('address')?.trim() ? null : shortAddress(q.get('question') ?? ''); if (off) return off;
     const pair = await twoHolders(q); if (pair) return pair;
     const token = q.get('token') ?? '', s = q.get('question') ?? '', coinless = s.replace(/(?<!\b(?:on|and|or|the)\s)\b(?:ETH|POL|BNB|AVAX)\b(?!\s+(?:chain|mainnet|network))/g, ' ').replace(/\bETH(?=\s+and\b)|(?<=\b(?:USDC|USDT|DAI|WETH)\s+(?:and|or)\s+)ETH\b/g, ' '), places = chainsIn(coinless), address = q.get('address') ?? '', evm = /^0x[0-9a-f]{40}$/i.test(address.trim()), other = evm && places.length < 2 && places[0] !== 'ton' ? [...new Set((s.match(/\b(?:USDC|USDT|DAI|WETH|ETH)\b/g) ?? []))] : [];
     // "How much USDC, and how much DAI?" asks for two balances.
@@ -92,6 +93,7 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
   '/validator': async (q) => {
     // Each validator gets the next number in a list of a few million. A longer number stands for none.
     const put = (q.get('validator') ?? q.get('validator_index') ?? '').trim(), far = /^[1-9]\d{8,29}$/.test(put) ? put : !put && /\bvalidator\s*(?:index|number|no\.?|#)?\s*#?([1-9]\d{8,29})\b/i.exec(q.get('question') ?? '')?.[1]; if (far && !/\b(?:TON|gram|toncoin)\b/i.test(`${q.get('chain') ?? ''} ${q.get('question') ?? ''}`)) return { chain: 'ethereum', validator: null, status: 'not_found', active: false, source: 'the length of the validator index', as_of: new Date().toISOString(), answer: `There is no Ethereum validator with the number ${far}. The numbers are given out one after the other, and the list has a few million entries, so a number of ${far.length} digits stands for none. Check the number again, or send the public key of the validator (0x and 96 signs).` };
+    if (!put && /\bhow many\b[^?]{0,60}\bvalidators\b/i.test(q.get('question') ?? '')) return { validator: null, status: 'not_covered', source: 'none', as_of: new Date().toISOString(), answer: 'We do not count the validators of a network. We read one validator at a time: its state, its balance, and whether it was slashed. For the total, look at an explorer of the beacon chain, such as beaconcha.in. For one validator, send its number or its public key.' };
     return validator({ validator: q.get('validator_index') ?? q.get('validator') ?? '', chain: q.get('chain') });
   },
   '/dns': async (q) => {

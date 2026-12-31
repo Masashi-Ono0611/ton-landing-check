@@ -84,6 +84,8 @@ function strangers(text: string): string[] {
 const PAST = /\b(?:yesterday|last (?:week|month|year|(?:mon|tues|wednes|thurs|fri|satur|sun)day)|historical|(?:19|20)\d\d-\d\d-\d\d|(?:on|in) (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*)\b/i;
 const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+/** "the prices of AAPL and of ZZZZ": the code beside the one that we know. */
+export const otherShare = (s: string, known: string): string | null => { const m = /\b([A-Z]{1,5})\s*(?:,\s*)?(?:and|&)\s+(?:of\s+|for\s+)?([A-Z]{2,5})(?=\s*(?:[?.,]|$|shares?\b|stocks?\b|now\b|today\b))/.exec(s); const x = m ? [m[1]!, m[2]!].filter((t) => t !== known) : []; return m && x.length === 1 && x[0]!.length > 1 && !SHARES[x[0]!] && !/^(?:US|USD|USA|NYSE|ETF|PE|EPS|CEO|IPO|AI)$/.test(x[0]!) ? x[0]! : null; };
 export const sharesIn = (s: string): string[] => shares(clean(s, 300));
 export async function stock(q: { ticker: string }, read: ReadFeed = readFeed(), now = Date.now()): Promise<Answer> {
   const text = clean(q.ticker, 300), as_of = new Date(now).toISOString(), s = session(now);

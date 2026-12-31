@@ -167,6 +167,8 @@ export async function game(q: { game: string }, now = Date.now(), files: Files =
     const p = (await texts({ titles: cup === 'UEFA Euro' ? `UEFA Euro ${end} final` : `${end} ${cup} final`, redirects: '1' }))[0], f = p && / final$/i.test(p.title) && (p.title.startsWith(end) || p.title === `UEFA Euro ${end} final`) ? final(p.title, p.text) : null;
     if (f && f.day <= today && t.every((x) => isTeam(f.home, x) || isTeam(f.away, x))) return give(f, [wikiUrl(p!.title)], '', `The page of this final holds the result: ${wikiUrl(p!.title)} .`);
   }
+  // The final of a year that has not begun yet.
+  if (cup && end && +end > new Date(now).getUTCFullYear() && !t.length && !nationsIn(text).length && /\b(?:final|won|win|winner|champions?)\b/i.test(text)) return { ...none, status: 'not_played', source: 'the calendar', sources: [], as_of, answer: `Not played yet: the question is about ${end}, and today is ${today}. The final of the ${cup === 'UEFA Euro' ? `UEFA Euro ${end}` : `${end} ${cup}`} has no winner and no score.` };
   // "Super Bowl LVIII, Chiefs v 49ers": the number names the page, and the season pages of the teams can miss the game.
   const bowl = /\bsuper bowl\s+([IVXL]{1,8}|\d{1,2})\b/i.exec(text)?.[1];
   if (bowl) {
