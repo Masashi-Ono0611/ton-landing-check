@@ -40,6 +40,6 @@ export async function until<T>(end: number, what: string, work: Promise<T>): Pro
   const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new UpstreamError(`${what}: no reply in time`)), Math.max(0, end - Date.now())); });
   try { return await Promise.race([work, late]); } finally { clearTimeout(timer); }
 }
-export const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[ßẞ]/g, 'ss').replace(/[øØ]/g, 'o').replace(/[łŁ]/g, 'l').replace(/[đĐ]/g, 'd').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[ßẞ]/g, 'ss').replace(/[æÆ]/g, 'ae').replace(/[øØ]/g, 'o').replace(/[łŁ]/g, 'l').replace(/[đĐ]/g, 'd').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 export const round = (n: number, d = 1) => Number(n.toFixed(d));
 export const list = (a: string[], word = 'and') => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} ${word} ${a.at(-1)}`;

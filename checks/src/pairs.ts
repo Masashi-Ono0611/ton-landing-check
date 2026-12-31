@@ -1,0 +1,55 @@
+import type { Answer } from './errors.ts';
+
+/*
+ * Two things in one question: "Are 8.8.8.8 and 185.220.101.1 on a blocklist?"
+ * Each one is asked by itself, in the words of the question, and both answers stand with their names. One answer for two things misleads.
+ */
+export type Half = { name: string; field: string; value: string; question: string };
+type Item = { text: string; at: number; value: string };
+const JOIN = String.raw`\s*(?:,\s*(?:and|or)?|and also|and|or|vs\.?|versus|against|than|with|&)\s+(?:(?:is|are|was|were|does|do|of|for|in|on|at|to|by|the|that|about)\s+){0,3}`;
+/** The question with one of the two taken out. Null when no plain "and" or "or" stands between them. */
+export function halves(s: string, a: Item, b: Item, field: string): [Half, Half] | null {
+  const m = new RegExp(`^(${JOIN})(?:(?:block|validator|token|version|company|site)\\s+(?:number\\s+)?#?)?$`, 'i').exec(s.slice(a.at + a.text.length, b.at)); if (!m) return null;
+  const end = b.at + b.text.length, tail = (x: string) => x.replace(/\s+/g, ' ').replace(/\b(?:both|respectively|each)\b\s*/gi, '').replace(/\s+([?.,])/g, '$1').trim();
+  return [{ name: a.text, field, value: a.value, question: tail(s.slice(0, a.at + a.text.length) + s.slice(end)) }, { name: b.text, field, value: b.value, question: tail(s.slice(0, a.at) + s.slice(b.at)) }];
+}
+/** All different matches of a form, in the order of the text. */
+export function items(s: string, form: RegExp, value: (m: RegExpMatchArray) => string | null = (m) => m[0]): Item[] {
+  const seen = new Set<string>(), out: Item[] = []; for (const m of s.matchAll(form)) { const v = value(m); if (!v || seen.has(v.toLowerCase())) continue; seen.add(v.toLowerCase()); out.push({ text: m[0], at: m.index!, value: v }); } return out;
+}
+export const COMPARES = /\b(?:which|who|more|less|larger|smaller|bigger|higher|lower|better|worse|cheaper|compar\w*|versus|vs|difference|by how much)\b/i;
+/** Which one is ahead, when both have the figure. */
+export function lead(s: string, names: [string, string], x: number, y: number, word: string, show: (n: number) => string, low = false): string {
+  if (!COMPARES.test(s)) return ''; if (x === y) return `Equal: both stand at ${show(x)}. `; const a = low ? x < y : x > y;
+  return `${a ? names[0] : names[1]} is ${word}: ${show(a ? x : y)} against ${show(a ? y : x)} for ${a ? names[1] : names[0]}. `;
+}
+
+const HOST = /(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|io|dev|app|ai|co|gov|edu|xyz|info|me|jp|uk|de|fr|eu|us|ca|ch|nl|ton)(?:\.[a-z]{2})?(?![\w-])/gi;
+const COINS: Record<string, string> = { bitcoin: 'BTC', btc: 'BTC', ether: 'ETH', ethereum: 'ETH', eth: 'ETH', solana: 'SOL', sol: 'SOL', toncoin: 'TON', ton: 'TON', dogecoin: 'DOGE', doge: 'DOGE', xrp: 'XRP', ripple: 'XRP', bnb: 'BNB', cardano: 'ADA', ada: 'ADA', litecoin: 'LTC', ltc: 'LTC', chainlink: 'LINK', link: 'LINK', avalanche: 'AVAX', avax: 'AVAX', polkadot: 'DOT', dot: 'DOT' };
+/** The two things of a question, by the form that each check knows. Three things are left to the check itself. */
+export function pair(path: string, s: string): [Half, Half] | null {
+  if (!s || s.length > 600) return null;
+  const two = (l: Item[], field: string) => (l.length === 2 ? halves(s, l[0]!, l[1]!, field) : null);
+  if (path === '/ip' || path === '/geo') return two(items(s, /(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.]\w)/g), 'ip');
+  if (path === '/hash') return two(items(s, /\b(?:[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})\b/gi), 'indicator') ?? twice(s, items(s, /\b(?:[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})\b/gi), 'indicator');
+  if (path === '/cert') return two(items(s, HOST), 'url');
+  if (path === '/mail') return /@/.test(s) ? null : two(items(s, HOST), 'domain');
+  if (path === '/price') return two(items(s, new RegExp(`\\b(?:one |a |1 )?(${Object.keys(COINS).join('|')})\\b`, 'gi'), (m) => COINS[m[1]!.toLowerCase()]!), 'symbol');
+  if (path === '/registry') { if (!/\b(?:LEIs|codes|numbers|both|companies|identifiers)\b/i.test(s)) return null; const N = String.raw`(\p{Lu}[\p{L}\d&.'-]*(?:\s+\p{Lu}[\p{L}\d&.'-]*){0,4})`, m = new RegExp(String.raw`\b(?:of|for|are)\s+${N}\s+and\s+(?:of\s+|for\s+)?${N}\s*(?=\?|$|\.$|,)`, 'u').exec(s); if (!m) return null; const at = s.indexOf(m[1]!, m.index), to = s.indexOf(m[2]!, at + m[1]!.length); return halves(s, { text: m[1]!, at, value: m[1]! }, { text: m[2]!, at: to, value: m[2]! }, 'company'); }
+  if (path === '/packages') { const eco = /\b(npm|pypi|pip|cargo|crates\.io|rubygems|maven|go|nuget|packagist|composer)\b/i.exec(s)?.[1]; return eco ? two(items(s, /(?<![\w@/.-])@?[a-z][\w./-]*[@ ]v?\d+(?:\.\d+)+[\w.-]*(?<!\.)/gi).map((x) => ({ ...x, value: '' })), 'target') : null; }
+  if (path === '/game') return two(items(s, /\bSuper Bowl (?:[IVXL]+|\d{1,2}|(?:19|20)\d\d)\b/g).map((x) => ({ ...x, value: '' })), 'game');
+  return null;
+}
+/** Two items of a code each, with words between: "is the MD5 aaa known, and is the SHA-1 bbb known?" */
+function twice(s: string, l: Item[], field: string): [Half, Half] | null { return l.length === 2 ? (l.map((x) => ({ name: x.text, field, value: x.value, question: '' })) as [Half, Half]) : null; }
+/** "Site A ... Site B ...": each has its own sentences, and the last one asks for both. */
+export function sides(s: string): { names: [string, string]; texts: [string, string]; ask: string } | null {
+  const all = [...s.matchAll(/\b(Service|Site|Provider|Host|Vendor|Facility|Building|Plant|Server|Plan) ([A-Z]|\d)\b/g)], names = [...new Set(all.map((m) => m[0]))]; if (names.length !== 2) return null;
+  const parts = s.match(/[^.?!;]+(?:\.\d[^.?!;]*)*[.?!;]?/g) ?? [], got: [string[], string[]] = [[], []], ask: string[] = []; let on = -1;
+  for (const p of parts) { const here = names.map((n) => p.includes(n)); if (/\?\s*$/.test(p)) { ask.push(p.trim()); continue; } if (here[0] && here[1]) return null; on = here[0] ? 0 : here[1] ? 1 : on; if (on < 0) return null; got[on]!.push(p.trim()); }
+  return got[0].length && got[1].length && got.every((g) => /\d/.test(g.join(' '))) ? { names: names as [string, string], texts: [got[0].join(' '), got[1].join(' ')], ask: ask.join(' ') } : null;
+}
+/** Both answers with their names. The fields of each stay apart, so that no field of one is read as the field of both. */
+export function joined(names: [string, string], x: Answer, y: Answer, first = ''): Answer {
+  return { status: 'two_answers', results: [{ subject: names[0], ...x }, { subject: names[1], ...y }], source: x.source === y.source ? x.source : [x.source, y.source].filter(Boolean).join('; '), as_of: x.as_of ?? y.as_of ?? new Date().toISOString(), answer: `${first}${names[0]}: ${x.answer} ${names[1]}: ${y.answer}` };
+}

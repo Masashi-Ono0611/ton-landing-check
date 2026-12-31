@@ -53,3 +53,16 @@ export function enough<T extends object>(asked: string, a: T): T {
   const have = Number(out[1]!.replace(/,/g, '')), want = Number(m[0]![1]!.replace(/,/g, '')), yes = /^more/i.test(m[0]![0]) ? have > want : have >= want;
   return { ...a, enough: yes, answer: `${yes ? 'Yes' : 'No'}, by the quote of now: ${out[1]} ${out[2]} against the ${m[0]![1]} ${out[2]} that you ask for. The rate can move before your trade. ${text}` };
 }
+
+/** "Is it right that the total supply of UNI is 21 million?": a plain yes or no before the figure. */
+export function stated<T extends object>(asked: string, field: string, what: string, a: T): T {
+  const have = (a as Record<string, unknown>)[field], m = /^\s*(?:is|was|are|does|do|did|can|so)\b/i.test(asked) ? [...asked.matchAll(/\b(?:is|was|of|at|equals?|exactly|only|be|has|have)\s+(?:only\s+|exactly\s+|about\s+|around\s+)?(\d[\d,]*(?:\.\d+)?)(?:\s*(thousand|million|billion|trillion))?(?![\w%]|[.,]\d)(?!\s*(?:%|per ?cent|dollars?|usd|days?|hours?|holders?|years?))/gi)] : [];
+  if (m.length !== 1 || typeof have !== 'number' || !Number.isFinite(have) || /,\d{1,2}(?!\d)/.test(m[0]![1]!)) return a;
+  const v = Number(m[0]![1]!.replace(/,/g, '')) * (SIZE[m[0]![2]?.toLowerCase() ?? ''] ?? 1), exact = /\b(?:exactly|precisely)\b/i.test(asked), ok = exact ? v === have : Math.abs(v - have) <= Math.abs(have) * 0.005;
+  return { ...a, stated: v, stated_is_right: ok, answer: `${ok ? 'Yes' : 'No'}: the ${what} is ${ok ? (v === have ? '' : 'about ') : 'not '}${v.toLocaleString('en-US')}${ok ? '' : ` but ${have.toLocaleString('en-US')}`}. ${(a as Record<string, unknown>).answer}` };
+}
+/** "Which token was swapped in it?" when the transaction holds no contract call at all. */
+export function noSwap<T extends object>(asked: string, a: T): T {
+  const r = a as Record<string, unknown>; if (!/\b(?:swap\w*|uniswap|dex|traded|NFT|mint\w*|token)\b/i.test(asked) || !/\bgas used 21000\b/.test(String(r.answer)) || !/\b0 events logged\b/.test(String(r.answer)) || r.tx_status !== 'succeeded') return a;
+  return { ...a, answer: `No token was swapped, traded or moved in it: it is a plain transfer of ${r.amount ?? r.value_eth} ${r.token ?? 'coins of the chain'}, with 21000 gas and no events. ${r.answer}` };
+}
