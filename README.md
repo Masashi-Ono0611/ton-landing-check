@@ -32,19 +32,19 @@ The other half is **False Green**: a green light that proves less than it seems.
 curl "https://false-green.ton-direct-miners.workers.dev/health?url=https%3A%2F%2Fen.wikipedia.org%2Fw%2Fapi.php%3Faction%3Dnothing%26format%3Djson"
 ```
 
-**Ask any of the 107 services** on [one page](https://false-green.ton-direct-miners.workers.dev/). Each has an example, and you can type your own question.
+**Ask 107 of the 109 services** on [one page](https://false-green.ton-direct-miners.workers.dev/). The two newest, `/event` and `/picture`, join it with the next release. Each has an example, and you can type your own question.
 
 ## State on 31 December 2026
 
-107 of our miners are switched on in the network, each for a different question. No question has two miners. The two tables with all of them are in [miners/README.md](miners/README.md) and [checks/README.md](checks/README.md).
+109 of our miners are switched on in the network, each for a different question. No question has two miners. The two tables with all of them are in [miners/README.md](miners/README.md) and [checks/README.md](checks/README.md).
 
-100 of them passed the graded check of the network, with 359 right answers to 429 graded questions. Two more passed a check that only looks if the service answers. For the other five the network could not grade any question, so they have no result.
+101 of them passed the graded check of the network, with 362 right answers to 434 graded questions. Two more passed a check that only looks if the service answers. For the other six the network could not grade any question, so they have no result.
 
 Many did not pass at first, and we do not hide it:
 
 | What failed | What happened then |
 |---|---|
-| Finding the best swap route | Never passed. The questions of the test were about other things than our answers. We stopped work on it, and it is not among the 107 |
+| Finding the best swap route | Never passed. The questions of the test were about other things than our answers. We stopped work on it, and it is not among the 109 |
 | Sanctions names | Failed three times, then passed 5 of 5 on 30 December |
 | Yields, invoice check, weather forecast, past weather, classes of text, duties in a contract, place of an IP address | Failed at least once. We corrected or replaced them, and they passed later |
 
@@ -54,7 +54,7 @@ The service runs on Cloudflare Workers. It is registered on the Telegraph test n
 
 ## A harder test, and we failed much of it
 
-On 31 December we let another AI write 107 new questions, one for each miner. It got the description of each service and our older test questions, and it had to choose other subjects. Our services had never seen the new questions. The same AI model graded the answers in a second step.
+On 31 December we let another AI write 107 new questions, one for each of the 107 miners that were active then. It got the description of each service and our older test questions, and it had to choose other subjects. Our services had never seen the new questions. The same AI model graded the answers in a second step.
 
 | Result | Questions |
 |---|---|
