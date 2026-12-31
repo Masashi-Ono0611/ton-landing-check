@@ -40,7 +40,7 @@ const TWO: Record<string, string> = { korea: 'South Korea or North Korea', congo
 
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
 const NAMES: [string, string][] = [...PLACES.map((p): [string, string] => [plain(p.name), p.iso3]), ...Object.entries(ALIAS), ...Object.keys(TWO).map((k): [string, string] => [k, k])].sort((a, b) => b[0].length - a[0].length);
-type Indicator = { id: string; name: string; ask: RegExp; note: string; /** Percent when it is not given. */ unit?: 'USD' | 'people' };
+type Indicator = { id: string; name: string; ask: RegExp; note: string; /** Percent when it is not given. */ unit?: 'USD' | 'people' | 'years' | 'births per woman' };
 export const INDICATORS: Indicator[] = [
   { id: 'SL.UEM.TOTL.ZS', name: 'unemployment rate', ask: /(total )?unemployment(, total)?( rate)?( ?\((% of total labou?r force|%)\))?( ?\(model+ed ilo estimate\))?|jobless rate|sl\.uem\.totl\.zs/g, note: 'It is an estimate from a model of the ILO for the whole year, so it differs from the monthly national figure in the news.' },
   { id: 'FP.CPI.TOTL.ZG', name: 'inflation rate', ask: /(consumer[- ]prices? |cpi |annual |yearly )*inflation( rate)?(, consumer prices)?( ?\((annual )?%\))?|fp\.cpi\.totl\.zg/g, note: 'It is the average change of consumer prices over the whole year, so it differs from the monthly figure in the news.' },
@@ -50,6 +50,8 @@ export const INDICATORS: Indicator[] = [
   { id: 'BN.CAB.XOKA.GD.ZS', name: 'current account balance as a share of GDP', ask: /current account( balance)?( ?\(% of gdp\)| to gdp( ratio)?| as (a )?(%|percent|percentage|share) of gdp)|bn\.cab\.xoka\.gd\.zs/g, note: 'A minus means that more money went out than came in.' },
   { id: 'NY.GDP.MKTP.CD', name: 'GDP', unit: 'USD', ask: /(nominal |total )*(gdp|gross domestic product)( ?\((nominal|(current )?(us ?\$|usd))\))?|ny\.gdp\.mktp\.cd/g, note: 'It is in US dollars of that year (nominal), so the exchange rate changes it too. Statistics offices still revise such figures later.' },
   { id: 'SP.POP.TOTL', name: 'population', unit: 'people', ask: /(total )?population( size|, total)?|number of (people|inhabitants)|sp\.pop\.totl/g, note: 'It is an estimate for the middle of the year.' },
+  { id: 'SP.DYN.LE00.IN', name: 'life expectancy at birth', unit: 'years', ask: /(average )?life expectancy( at birth)?(, total)?( ?\(years\))?|sp\.dyn\.le00\.in/g, note: 'It is for women and men together: the years that a child born then would live if the death rates of that year stayed the same.' },
+  { id: 'SP.DYN.TFRT.IN', name: 'fertility rate', unit: 'births per woman', ask: /(total )?fertility( rate)?(, total)?( ?\(births per woman\))?|births per woman|children per woman|sp\.dyn\.tfrt\.in/g, note: 'About 2.1 keeps a population stable without migration.' },
 ];
 const ASK = `${COMMON} was were rate annual yearly data figure how much percent percentage % on did have has newest observed actual official historical`;
 
@@ -122,7 +124,7 @@ export async function macro(q: { indicator: string; country: string; year: strin
   if (latest && year !== undefined && year !== newest?.year) throw new InputError('The question asks for the latest figure and also names another year. Ask about one at a time.');
   const hit = year === undefined ? newest : s.values.find((v) => v.year === year);
   const near = hit || year === undefined ? undefined : [...s.values].sort((a, b) => Math.abs(a.year - year) - Math.abs(b.year - year))[0];
-  const round = (n: number) => Number(n.toFixed(3)), pct = (n: number) => (!ind.unit ? `${round(n)}%` : ind.unit === 'people' ? `${Math.round(n).toLocaleString('en-US')} people` : Math.abs(n) >= 1e12 ? `$${(n / 1e12).toFixed(3)} trillion` : Math.abs(n) >= 1e9 ? `$${(n / 1e9).toFixed(2)} billion` : Math.abs(n) >= 1e6 ? `$${(n / 1e6).toFixed(2)} million` : `$${Math.round(n).toLocaleString('en-US')}`);
+  const round = (n: number) => Number(n.toFixed(3)), pct = (n: number) => (!ind.unit ? `${round(n)}%` : ind.unit === 'people' ? `${Math.round(n).toLocaleString('en-US')} people` : ind.unit !== 'USD' ? `${Number(n.toFixed(2))} ${ind.unit}` : Math.abs(n) >= 1e12 ? `$${(n / 1e12).toFixed(3)} trillion` : Math.abs(n) >= 1e9 ? `$${(n / 1e9).toFixed(2)} billion` : Math.abs(n) >= 1e6 ? `$${(n / 1e6).toFixed(2)} million` : `$${Math.round(n).toLocaleString('en-US')}`);
   const out = { ...head, country: place.name, country_code: place.iso3, is_group: place.group, year: year ?? hit?.year ?? null, latest_year: newest?.year ?? null, is_estimate: ['SL.UEM.TOTL.ZS', 'SP.POP.TOTL'].includes(ind.id), data_updated: s.updated || null, read: s.copy ? 'our copy of the World Bank data' : 'live', source: `World Bank, ${ind.id}, CC BY 4.0, https://data.worldbank.org/indicator/${ind.id}` };
   const copied = s.copy ? ` The live source did not answer in time, so this comes from our copy of its data of ${s.updated}.` : '';
   const group = place.group ? ` ${place.name} is a group of countries, so this is a combined figure, not that of any one country.` : '';

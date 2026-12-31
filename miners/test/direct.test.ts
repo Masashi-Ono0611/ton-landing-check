@@ -15,4 +15,8 @@ describe('the direct answer', () => {
     const a = { hashprice_usd_per_ph_day: 24.77, answer: '1 PH/s of Bitcoin mining earns about $24.77.' };
     expect(overLine('How many US dollars a day does 1 PH/s earn, and is it above 40?', a).answer).toMatch(/^No, it is not above \$40/); expect(overLine('How many US dollars does 1 PH/s earn after a cost of 40?', a)).toEqual(a);
   });
+  it('names what is short, and the pool against a limit', () => {
+    expect(direct('/verify', 'Did it pay at least 5 USDC? If not, how much short?', { status: 'mismatch', mismatches: ['amount is 4.133812, not 5'], answer: 'Not verified.' })).toMatchObject({ shortfall: 0.866188 });
+    expect(direct('/liquidity', 'is it over 500 million?', { liquidity_usd: 59_348_376, answer: 'The pool holds about $59,348,376.' }).answer).toMatch(/^No, it is not over \$500,000,000/); expect(direct('/liquidity', 'Is the pool liquidity over $1,500.50?', { liquidity_usd: 100, answer: 'x' }).answer).toMatch(/^No/); expect(direct('/liquidity', 'is it over 1%?', { liquidity_usd: 5, answer: 'x' })).toEqual({ liquidity_usd: 5, answer: 'x' });
+  });
 });

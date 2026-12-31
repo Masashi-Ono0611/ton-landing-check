@@ -2,7 +2,7 @@ import { InputError, clean, type Answer } from './errors.ts';
 import { grabJson, grabWiki, list } from './get.ts';
 import { look, parent, type Look } from './mail.ts';
 import { countryOf } from './place.ts';
-import { address, companies, core, type Lei } from './registry.ts';
+import { address, companies, core, registry, type Lei } from './registry.ts';
 
 /* A company profile from two open registers: Wikidata and GLEIF, both CC0. Each value has its date, and what is not there stays empty. */
 type Snak = { datavalue?: { value?: unknown } };
@@ -57,7 +57,8 @@ export async function profile(q: { company: string }, ask: Look = look): Promise
   const links = (i: Item) => Object.keys(i.sitelinks ?? {}).length, gone = (i: Item) => !!i.claims?.P576;
   // A planet or a fruit has such a claim by chance. A head office, an LEI, a stock exchange, staff, a chief or a legal form make a firm.
   const firms = fit.filter((x) => weight(x.item) >= 200 && ['P159', 'P1278', 'P414', 'P1128', 'P169', 'P1454'].some((p) => x.item.claims?.[p]));
-  if (!domain && name && firms.length > 1 && fit[0] === firms[0] && core(name) === name.toLowerCase() && !/\s/.test(name.trim()) && (gone(firms[0]!.item) || links(firms[0]!.item) < 4 * links(firms[1]!.item))) {
+  // Netflix, Inc. and its service Netflix share one web site, so they are one firm for this question.
+  if (!domain && name && firms.length > 1 && fit[0] === firms[0] && core(name) === name.toLowerCase() && !/\s/.test(name.trim()) && !firms.slice(1).every((x) => sites(x.item).some((h) => sites(firms[0]!.item).includes(h))) && (gone(firms[0]!.item) || links(firms[0]!.item) < 4 * links(firms[1]!.item))) {
     const some = firms.slice(0, 5).map(({ id: i, item }) => `${clean(label(item), 80)}${item.descriptions?.en?.value ? ` (${clean(item.descriptions.en.value, 80)}${gone(item) ? ', dissolved' : ''})` : ''} https://www.wikidata.org/wiki/${i}`);
     return { ...base, status: 'several_companies', ...empty, candidates: some, answer: `Not one company: "${name}" alone fits ${firms.length} firms in Wikidata, and we do not pick one. Candidates: ${some.join('; ')}. Give the country, the web domain, a register number or the full legal name, and we fill the profile for that one. No LEI is entered from a bare name.` };
   }
@@ -83,4 +84,16 @@ export async function profile(q: { company: string }, ask: Look = look): Promise
   const old = year && Number(year) < new Date().getUTCFullYear() - 2, open = [!count && 'the number of employees', !fields.length && 'the industry', !ceo && 'the chief executive', !tax && 'a tax number', !e && 'the legal register entry'].filter((x): x is string => !!x);
   return { ...base, status: closed ? 'dissolved' : 'found', company: title, domain: site, employee_count: count, employee_count_year: year, industry: fields.join(', ') || null, headquarters, legal_name: e ? clean(e.legalName.name, 160) : null, registered_address: e ? address(e.legalAddress) : null, registration_id: e?.registeredAs ?? null, lei: e ? lei : null, tax_id: tax, ceo, chair: chairs.join(', ') || null, founders, founded, parent: say(owner), ...extra, not_found: open, sources: [`https://www.wikidata.org/wiki/${hit.id}`, ...(e ? [`https://search.gleif.org/#/record/${lei}`] : [])],
     answer: `${title}${site ? ` (${site})` : ''}${closed ? `, dissolved in ${closed}` : ''}: ${[e && `legal name ${clean(e.legalName.name, 160)}, register number ${e.registeredAs ?? 'not given'}, LEI ${lei}${byName ? ' (found by the name and the country, so check it)' : ''}`, headquarters && `headquarters ${headquarters}`, e && address(e.legalAddress) && `registered address ${address(e.legalAddress)}`, count && `${count.toLocaleString('en-US')} employees (${year ?? 'no date given'}${old ? ', which is old' : ''})`, fields.length && `industry ${list(fields)}`, ceo && `chief executive ${ceo}`, chairs.length && `chair ${list(chairs)}`, tax && `VAT number ${tax}`, (founded || founders.length) && `founded${founded ? ` in ${founded}` : ''}${founders.length ? ` by ${list(founders)}` : ''}`, say(owner) && `owned by ${say(owner)!.replace(/\.$/, '')}`].filter(Boolean).join('; ')}.${open.length ? ` Not in open data, so left empty: ${list(open)}.` : ''}${live} Volunteers write Wikidata, so check the number of employees and the management before a contract.` };
+}
+
+/**
+ * "What is the CIK of Tesla?" A small firm in France is called just TESLA, and the register finds that one first.
+ * A bare name with no country gets the company that the open record knows by it in front, and the namesake behind it.
+ */
+export async function wellKnown(name: string, where: string, a: Answer, find: (q: { company: string }) => Promise<Answer> = profile, read: typeof registry = registry): Promise<Answer> {
+  const bare = name.trim(); if (where || !/^[\p{L}\d&.' -]{2,30}$/u.test(bare) || bare.split(/\s+/).length > 3 || /\d{4}/.test(bare) || /\b(?:inc|corp|corporation|ltd|limited|llc|plc|gmbh|ag|sa|se|nv|bv|co|kk|spa|srl|oy|ab|as)\b\.?$/i.test(bare)) return a;
+  if (!['active', 'inactive', 'several_companies', 'search_incomplete', 'not_in_this_register'].includes(String(a.status))) return a;
+  const p = await find({ company: bare }).catch(() => null), lei = typeof p?.lei === 'string' ? p.lei : null; if (!p || p.status !== 'found' || !lei || a.lei === lei) return a;
+  const b = await read({ company: lei, jurisdiction: '' }).catch(() => null); if (!b || b.lei !== lei) return a;
+  return { ...b, namesakes: a.lei ? [a.lei] : null, answer: `We took the best known company of this name, by Wikidata: ${String(p.company ?? bare)}. ${b.answer} Other companies are called "${bare}" too, so give the country, the state or the LEI if you mean another one.` };
 }

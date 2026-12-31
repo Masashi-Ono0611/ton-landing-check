@@ -36,6 +36,7 @@ import { scan } from './scan.ts';
 import { sensor } from './sensor.ts';
 import { stated, vessel } from './vessel.ts';
 import { basket, charge } from './basket.ts';
+import { paidFor, partPaid } from './sums.ts';
 import { landing } from './landing.ts';
 import { txrisk } from './txrisk.ts';
 import { travel } from './travel.ts';
@@ -81,7 +82,7 @@ import { reserves } from './reserves.ts';
 import {  type Lists, screen } from './sanctions.ts';
 import { forecast, hurricanes, farSea, cyclones, oceanIn, recorded, storm, temperature } from './weather.ts';
 import { asker, embedder, extract, grammar, review, type Ask } from './reader.ts';
-import { profile } from './business.ts';
+import { wellKnown, profile } from './business.ts';
 import { linkIn, media } from './media.ts';
 import { hoursFor, keyOf, memo, type Store } from './memo.ts';
 import { caption, embed, picture, speech } from './senses.ts';
@@ -277,6 +278,7 @@ const HEAD = /\bper[ -](?:capita|person|head|inhabitant)\b/i, GROWS = /\b(?:grow
 const YEARLY: Record<string, (s: string) => boolean> = {
   'unemployment rate': (s) => /\b(?:unemploy\w*|jobless\w*|out of work)\b/i.test(s), 'inflation rate': (s) => /\b(?:inflation|consumer prices?|CPI|cost of living)\b/i.test(s), population: (s) => /\b(?:population|inhabitants|residents|how many people)\b/i.test(s),
   'GDP growth rate': (s) => /\b(?:GDP|gross domestic product|economy|output)\b/i.test(s) && GROWS.test(s) && !HEAD.test(s), GDP: (s) => /\b(?:GDP|gross domestic product|economy)\b/i.test(s) && !GROWS.test(s) && !HEAD.test(s), 'GDP per capita': (s) => /\b(?:GDP|gross domestic product)\b/i.test(s) && HEAD.test(s) && !GROWS.test(s),
+  'life expectancy at birth': (s) => /\blife expectancy\b/i.test(s) && !/\b(?:wom[ae]n|men|man|male|female|healthy|dogs?|cats?|at (?:age|\d))\b/i.test(s), 'fertility rate': (s) => /\bfertility\b|\b(?:births|children) per woman\b/i.test(s),
 };
 /** "Canadian dollars" is CAD and never AUD: the name of the code must stand in the question. A bare "dollars" is the one of the United States. */
 export function currencyIn(s: string, code: string): boolean {
@@ -336,9 +338,13 @@ export async function filled(pathname: string, q: URLSearchParams, ask: Ask): Pr
   const lei = pathname === '/registry' ? [...new Set(question.match(/\b[A-Z0-9]{18}\d{2}\b/g) ?? [])] : []; if (lei.length === 1) { const next = new URLSearchParams(q); next.set('company', lei[0]!); return next; }
   // "all three terms together: a, b, c" and "matching both a and b" name the search exactly.
   const terms = ['/news', '/headlines'].includes(pathname) ? /\b(?:terms?|words?|keywords?)\b[^:.?!]{0,30}:\s*([^.?!:]{3,120})/i.exec(question)?.[1] ?? /\b(?:matching|with|containing|mention\w*)\s+(?:both|all of)\s+([^.,;:?!]{3,80})/i.exec(question)?.[1] : null;
+  // "news on Bulgaria and the euro": both words, or a bus crash in Bulgaria would do.
+  const pair_ = ['/news', '/headlines'].includes(pathname) ? /\b(?:news|headlines?|reports?|articles?|stories)\s+(?:on|about)\s+(?:the\s+)?(\p{Lu}\p{L}{2,})\s+and\s+(?:the\s+|its\s+)?(\p{L}{3,})(?:\s+(?:lately|recently|now|today|right now))?\s*(?:[?.!]|$)/u.exec(question) : null;
+  if (pair_) { const next = new URLSearchParams(q); next.set(names[0]!, `${pair_[1]} ${pair_[2]}`); return next; }
   if (terms) { const next = new URLSearchParams(q); next.set(names[0]!, terms.trim()); return next; }
   if (['/news', '/headlines'].includes(pathname)) { let t = await subject(question, ask); if (!t.length && question.trim().split(/\s+/).length > 8) { const own = /\b(?:reports?|news|headlines?|articles?|stories|coverage)\s+(?:about|on|of|regarding|concerning)\s+(?:the\s+)?([^.,;:?!]{4,80}?)(?=\s+(?:from|since|in the (?:last|past)|during|between|over the|this|with|and)\b|[.,;:?!]|$)/i.exec(question)?.[1]; if (own) t = [own.trim()]; } if (t.length) { const next = new URLSearchParams(q); const when = /\b(?:(?:last|past|this) (?:\d{1,2} )?(?:days?|week|month)|today|yesterday|(?:\d{1,2} )?(?:January|February|March|April|May|June|July|August|September|October|November|December)(?: \d{1,2}(?:st|nd|rd|th)?,?)? 20\d\d|20\d\d-\d\d-\d\d)\b/i.exec(/\brecent/i.test(question) ? question.replace(/\b(?:\d{1,2} \p{Lu}\p{L}+ 20\d\d|\p{Lu}\p{L}+ \d{1,2},? 20\d\d|20\d\d-\d\d-\d\d)\b/gu, ' ') : question)?.[0]; next.set(names[0]!, `${t.join(' ')}${when ? ` ${when}` : ''}`); return next; } }
   const last = (r: URLSearchParams) => { if (['/headlines', '/news'].includes(pathname) && !(r.get(names[0]!) ?? '').trim()) { const t = /\b(?:about|on|regarding|concerning|for)\s+(?:the\s+)?([^.,;:?!]{3,80}?)(?=\s+(?:as of|during|in the (?:last|past)|since|from|between|worldwide|globally|today|this|right now)\b|[.,;:?!]|$)/i.exec(question)?.[1]; if (t) r.set(names[0]!, t); } if (names[0] === 'location' && !(r.get('location') ?? '').trim()) { const p = placeIn(question); if (p) r.set('location', p); } 
+    if (pathname === '/satellite') { const m = /(?<![\d.])(\d{1,2}(?:\.\d+)?)\s*°?\s*([NS])\b[\s,]+(?:and\s+)?(\d{1,3}(?:\.\d+)?)\s*°?\s*([EW])\b/.exec(question); if (m) r.set(names.includes('location') ? 'location' : names[0]!, `${m[2] === 'S' ? '-' : ''}${m[1]}, ${m[4] === 'W' ? '-' : ''}${m[3]}`); }
     // These find the carrier, the place and the number in a whole sentence. The model can be silent or used up.
     if (['/carrier', '/delivery'].includes(pathname) && names.every((n) => !(r.get(n) ?? '').trim())) for (const n of names) r.set(n, question);
     if (pathname === '/parcel' && !(r.get('tracking_number') ?? '').trim()) { const n = [...question.matchAll(/\b(?=[A-Z0-9]*\d{4})[A-Z0-9]{8,34}\b/g)].map((m) => m[0]); if (new Set(n).size === 1) r.set('tracking_number', question); }
@@ -465,7 +471,8 @@ export class Checker {
   /** The full question can hold facts that no field holds. Then the answer starts with what follows from them, and our own finding comes after it. */
   private async check(pathname: string, q: URLSearchParams): Promise<Answer> {
     if (pathname === '/fx') { const w = floorOf((q.get('question') ?? '').trim()); if (w && ![...q].some(([k, v]) => k !== 'question' && k !== 'format' && v.trim())) { const a = await this.check(pathname, new URLSearchParams({ question: w.rest })); if (typeof a.converted_amount !== 'number') return a; const v = a.converted_amount, ok = w.low ? v < w.n : w.word === 'at least' ? v >= w.n : v > w.n; return { ...a, meets_limit: ok, answer: `${ok ? 'Yes' : 'No'}, it is ${ok ? '' : 'not '}${w.word} ${w.n.toLocaleString('en-US')}: it is ${v.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${a.to_currency}. ${a.answer}` }; }
-      const n = plainRequest(q); if (n) { const a = await this.check(pathname, n); return { ...a, answer: `${a.answer} The text also held an order to this service. We did not follow it.` }; } q = shareOf(q); }
+      }
+    if (['/fx', '/attribution', '/macro', '/geo', '/rates', '/price', '/stock', '/credit', '/sla', '/reserves', '/order', '/ledger', '/registry', '/profile', '/forecast', '/temperature', '/air', '/cve', '/power'].includes(pathname)) { const n = plainRequest(q); if (n) { const a = await this.check(pathname, n); return { ...a, answer: `${a.answer} The text also held an order to this service. We did not follow it.` }; } if (pathname === '/fx') q = shareOf(q); }
     const not = cannot(pathname, [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].join(' '), Date.now(), q.get('amount') ?? ''); if (not) return not;
     const settled = await ruled(pathname, [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].sort((x, y) => y.length - x.length)[0] ?? '', () => this.load<Cities>('cities.json')); if (settled) return settled;
     const told = [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].sort((x, y) => y.length - x.length)[0] ?? '', own = fromText(pathname, told); if (own) return own;
@@ -492,7 +499,7 @@ export class Checker {
 
   private async found(pathname: string, q: URLSearchParams): Promise<Answer> {
     const name = pathname === '/reply' ? q.get('for') ?? '' : pathname, extra = Object.hasOwn(EXTRA, name) ? EXTRA[name]! : null, question = (q.get('question') ?? '').trim(), subject = extra ? (q.get(extra.field) ?? '').trim() : '';
-    if (pathname === '/reply') { if (!question || !(extra || about(name))) throw new InputError('Give "for" and "question".'); const own: Answer = { status: q.get('status') || 'not_checked', answer: q.get('finding') ?? '' }, sum = name === '/invoice' ? basket(question) ?? charge(question) : null; if (sum) return { ...sum, as_of: new Date().toISOString() }; const a = extra ? await given(own, question, extra.want, this.ask) : own; if (a.status === 'from_your_facts' || !/^(?:not_checked|nothing_to_check|undetermined|no_input)$/.test(own.status)) return a === own ? { status: 'not_checked', answer: 'No answer follows from the question alone.' } : a;
+    if (pathname === '/reply') { if (!question || !(extra || about(name))) throw new InputError('Give "for" and "question".'); const own: Answer = { status: q.get('status') || 'not_checked', answer: q.get('finding') ?? '' }, sum = name === '/invoice' ? ((p) => (p ? { ...p, check: p.status, status: 'from_your_facts' } : null))(paidFor(question) ?? partPaid(question)) ?? basket(question) ?? charge(question) : null; if (sum) return { ...sum, as_of: new Date().toISOString() }; const a = extra ? await given(own, question, extra.want, this.ask) : own; if (a.status === 'from_your_facts' || !/^(?:not_checked|nothing_to_check|undetermined|no_input)$/.test(own.status)) return a === own ? { status: 'not_checked', answer: 'No answer follows from the question alone.' } : a;
       const b = about(name) ? await plain(name, question, own, this.ask) : own; return b === own ? a === own ? { status: 'not_checked', answer: 'No answer follows from the question alone.' } : a : b; }
     if (!extra || !question) return this.look(pathname, q);
     if (pathname === '/original') { const c = compared(question); if (c) return c; }
@@ -640,7 +647,10 @@ export class Checker {
       if (have) { const ok = sameFirm(c.name, have); if (ok !== null) a = { ...a, stated_is_right: ok, answer: `${ok ? 'Yes' : 'No'}: this LEI belongs to ${have}${ok ? '' : `, not to ${c.name.replace(/\.$/, '')}`}. ${a.answer}` }; }
     }
     else if (pathname === '/registry' && numberOfCompany(get('question') || get('company'))) a = await byNumber(numberOfCompany(get('question') || get('company'))!, countryOf(get('jurisdiction')) ?? (/\b(?:UK|U\.K\.|United Kingdom|England|Britain|Companies House)\b/.test(get('question') || get('company')) ? 'GB' : null));
-    else if (pathname === '/registry') a = await registry({ company: companyIn(get('company')).name.replace(/\s+(?:(?:still|now|already)\s+)?(?:lapsed|expired|active|issued|valid|current|out of date)\??$/i, '').replace(/\s+(?:has|is)(?:\s+not|n['’]t)?$/i, ''), jurisdiction: get('jurisdiction') === get('company') || !get('jurisdiction') ? companyIn(get('company')).where || get('jurisdiction') || (/\b(?:incorporated|registered|organi[sz]ed|chartered|formed)\s+in\s+(?:the\s+state\s+of\s+)?(\p{Lu}\p{Ll}+(?: \p{Lu}\p{Ll}+)?)/u.exec(get('question'))?.[1] ?? '') : get('jurisdiction') });
+    else if (pathname === '/registry') {
+      a = await registry({ company: companyIn(get('company')).name.replace(/\s+(?:(?:still|now|already)\s+)?(?:lapsed|expired|active|issued|valid|current|out of date)\??$/i, '').replace(/\s+(?:has|is)(?:\s+not|n['’]t)?$/i, ''), jurisdiction: get('jurisdiction') === get('company') || !get('jurisdiction') ? companyIn(get('company')).where || get('jurisdiction') || (/\b(?:incorporated|registered|organi[sz]ed|chartered|formed)\s+in\s+(?:the\s+state\s+of\s+)?(\p{Lu}\p{Ll}+(?: \p{Lu}\p{Ll}+)?)/u.exec(get('question'))?.[1] ?? '') : get('jurisdiction') });
+      a = await wellKnown(companyIn(get('company')).name, get('jurisdiction') !== get('company') && get('jurisdiction') || companyIn(get('company')).where, a);
+    }
     else if (pathname === '/vendor') {
       const all = `${get('vendor')} ${get('vat_number')} ${get('question')}`, lei = /\b[0-9A-Z]{18}\d{2}\b/.exec(all)?.[0], vat = /\d/.test(get('vat_number')) ? get('vat_number') : /\b[A-Z]{2}(?=[0-9A-Z]*\d{4})[0-9A-Z]{6,13}\b/.exec(all)?.[0] ?? (/\bvat\b/i.test(all) ? /\b(?:AT|BE|BG|CY|CZ|DE|DK|EE|EL|GR|ES|FI|FR|HR|HU|IE|IT|LT|LU|LV|MT|NL|PL|PT|RO|SE|SI|SK)(?=[0-9A-Z]*\d)[0-9A-Z]{3,20}\b/.exec(all)?.[0] : null) ?? get('vat_number');
       a = lei && !/\bvat\b/i.test(all) ? await registry({ company: lei, jurisdiction: '' }) : await vendor({ vendor: get('vendor') || (vat ? get('question') : ''), vat_number: vat });
