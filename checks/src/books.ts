@@ -28,7 +28,8 @@ const PRICED = new RegExp(`(?:(${CUR}\\s?(?:${D}))\\s+for\\s+)?(\\d[\\d,]*(?:\\.
 /** Reads one paper: "10 x Widget @ 25.00 = 250.00; subtotal 250; tax 8%; total 270", or a table with | between the cells. */
 export function read(text: string): Paper {
   // "100 + 18% GST (18) = 118" is a net amount, its tax and a total.
-  const t = west(text).replace(/(\d\s+[A-Za-z][^,;|@\n\d.]{1,60}),\s*(?:(?:model|type|article|art\.|sku|ref\.?|part|size|colou?r|in)\s+[\w-]{1,24}),?\s+(?=(?:at|@|for)\s)/gi, '$1 ').replace(/[–—−]/g, '-').replace(/[×✕]/g, 'x').replace(/\b(?:(?:have|has|had|were|was|only)\s+)?(?:arrived|came in|turned up)\b/gi, 'received')
+  // "10 M8 x 40 mm bolts" and "20 boards 50 x 100 mm": a size is no quantity and no price.
+  const t = west(text).replace(/\bM\d{1,2}(?:\.\d+)?\s*[x×]\s*\d+(?:[.,]\d+)?(?:\s*(?:mm|cm))?\b/g, ' ').replace(/(?<=(?<![\d.,])\d{1,6}\s+(?:[A-Za-z-]+\s+){0,4})\d+(?:\.\d+)?\s*[x×]\s*\d+(?:\.\d+)?(?:\s*[x×]\s*\d+(?:\.\d+)?)?\s*(?:mm|cm|inch(?:es)?|ft)\b/gi, ' ').replace(/(\d\s+[A-Za-z][^,;|@\n\d.]{1,60}),\s*(?:(?:model|type|article|art\.|sku|ref\.?|part|size|colou?r|in)\s+[\w-]{1,24}),?\s+(?=(?:at|@|for)\s)/gi, '$1 ').replace(/[–—−]/g, '-').replace(/[×✕]/g, 'x').replace(/\b(?:(?:have|has|had|were|was|only)\s+)?(?:arrived|came in|turned up)\b/gi, 'received')
     // "$6,480.00 for 80 units @ $75.00 + 8% VAT" and "80 units @ $75.00 + 8% VAT = $6,480.00": the tax belongs to the line and not to the price of one.
     .replace(PRICED, (_, first, line, rate, kind, last) => `${line}; ${kind} ${rate}%${first ?? last ? `; total ${first ?? last}` : ''}`)
     // In "24 x coffee beans, 1 kg at 14.11" the kilogram is the size of a pack, and 24 is the quantity.

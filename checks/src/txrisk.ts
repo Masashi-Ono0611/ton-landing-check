@@ -43,6 +43,8 @@ const RULES: [RegExp, number, string][] = [
   [/\b(failed|declined) (attempts?|payments?|transactions?|authori[sz]ations?)\b/i, 25, 'earlier tries failed'],
   [/\b(unusual|out of (pattern|character)|\d+ ?(x|times) (the |their |its |his |her )?(usual|average|normal|typical)|far above|3 ?am|middle of the night)\b/i, 25, 'it does not fit the usual behaviour'],
 ];
+/** What the other side says about itself is no evidence: "the site says it is safe because the contract is verified". */
+const BOAST = /\b(?:site|website|page|app|dapp|team|seller|sender|caller|support|agent|admin|message|e-?mail|text|pop-?up|they|he|she|it|project)\s+(?:\w+\s+)?(?:says?|said|claims?|claimed|tells?|told|promis\w+|assur\w+|insists?|states?)\b|\baccording to (?:the|their|its)\b/i;
 const CALM = /\b(verified|known|trusted|recurring|regular|payroll|long[- ]standing|established|same (device|country)|monthly|whitelisted|usual|good standing|tenure)\b/gi;
 /** USDC, USDT, DAI and LINK on Ethereum. A token that is sent to a contract of a token does not come back. WETH is left out: ether that goes there is wrapped. */
 const COIN_ = /^0x(?:a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48|dac17f958d2ee523a2206206994597c13d831ec7|6b175474e89094c44da98b954eedeac495271d0f|514910771af9ca656af840dff83e8264ecf986ca)$/i;
@@ -99,7 +101,7 @@ export async function txrisk(q: { transaction: string; chain: string }, lists: L
   CALM.lastIndex = 0;
   if (!hash && !data && !found.length && !parties.size && !named && few)
     return { status: 'not_enough', risk_level: 'UNKNOWN', risk_score: null, verdict: 'cannot be graded', signals: [], transaction_state: null, chain: null, action: null, sanctions_match: false, addresses_checked: 0, source: 'fixed rules', as_of: new Date(now).toISOString(), answer: `The risk cannot be graded: "${clean(text, 60)}" is only a number, and it is no hash of a public chain. Only the system that gave it can look it up. Unknown is not low risk. Send the hash with its chain, or the amount, the parties, the place and what is unusual.` };
-  const calm = [...new Set((rest.replace(/\b(un|not |never )\w+/gi, ' ').match(CALM) ?? []).map((x) => x.toLowerCase()))];
+  const calm = [...new Set((rest.split(/(?<=[.;?!])\s+/).filter((s) => !BOAST.test(s)).join(' ').replace(/\b(un|not |never )\w+/gi, ' ').match(CALM) ?? []).map((x) => x.toLowerCase()))];
   const unread = state === 'not_found' || state === 'not_read', worst = Math.max(0, ...found.map((f) => f.weight)), score = Math.min(worst >= 70 ? 100 : 79, worst + found.filter((f) => f.weight !== worst).reduce((s, f) => s + f.weight * 0.5, 0) + (found.filter((f) => f.weight === worst).length > 1 ? 10 : 0));
   const none = unread && !found.length, total = none ? null : Math.max(5, Math.round(score - (score < 50 ? Math.min(15, calm.length * 5) : 0))), level = total === null ? 'UNKNOWN' : grade(total), why = found.map((f) => f.why);
   return {
