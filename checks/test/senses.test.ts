@@ -1,6 +1,6 @@
 import { original } from '../src/media.ts';
 import { describe, expect, it } from 'vitest';
-import { caption, embed, speech, texts } from '../src/senses.ts';
+import { caption, copyOf, embed, speech, texts } from '../src/senses.ts';
 const u = 'https://example.com/a', ascii = (s: string) => new TextEncoder().encode(s), says = (r: unknown) => ({ run: async () => r }), spent = { run: async () => { throw new Error('4006: you have used up your daily free allocation of 10,000 neurons'); } };
 const file = (bytes: Uint8Array, cut = false) => async () => ({ bytes, type: 'x/y', cut }), png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 5, 0, 0, 0, 4, 8, 2, 0, 0, 0, 0, 0, 0, 0]), wav = ascii('RIFF1234WAVEfmt data');
 describe('/speech', () => {
@@ -23,6 +23,12 @@ describe('/caption', () => {
   });
 });
 describe('/embed', () => {
+  it('knows the smaller copy of a large picture', () => {
+    const small = 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/a8/Tour.jpg/1280px-Tour.jpg';
+    expect(copyOf('https://upload.wikimedia.org/wikipedia/commons/a/a8/Tour.jpg')).toBe(small); expect(copyOf('https://upload.wikimedia.org/wikipedia/commons/thumb/a/a8/Tour.jpg/4000px-Tour.jpg?x=1')).toBe(small);
+    expect(copyOf('https://commons.wikimedia.org/wiki/File:Tour.jpg')).toBe('https://commons.wikimedia.org/wiki/Special:FilePath/Tour.jpg?width=1280');
+    expect(copyOf('https://images-assets.nasa.gov/image/PIA1/PIA1~orig.png')).toBe('https://images-assets.nasa.gov/image/PIA1/PIA1~medium.jpg'); expect(copyOf('https://example.com/a.jpg')).toBeNull();
+  });
   it('finds the text in the request', () => {
     expect(texts('Generate an embedding for: "The quick brown fox"')).toEqual(['The quick brown fox']); expect(texts('Embed "a" and "b"')).toEqual(['a', 'b']); expect(texts('Embed these ["x","y"]')).toEqual(['x', 'y']);
     expect(texts('Create a vector embedding for this text: Cats sleep a lot')).toEqual(['Cats sleep a lot']); expect(texts('Embeddings for ["cat","dog"]')).toEqual(['cat', 'dog']); expect(texts('The array ["a"] is valid')).toEqual(['The array ["a"] is valid']); expect(texts('The cat said "hi" to me')).toEqual(['The cat said "hi" to me']);
