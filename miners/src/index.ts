@@ -5,6 +5,7 @@ import { filled } from './filled';
 import { authentic, codeIn, unproven } from './authentic';
 import { InputError, UpstreamError } from './errors';
 import { hashprice } from './hashprice';
+import { first, helped, verdictOn } from './said';
 import { invoice } from './invoice';
 import { dns } from './names';
 import { lookupTx } from './lookup';
@@ -236,13 +237,14 @@ export class Reader {
         return json(joined(names, x!, y!, same || (both ? url.pathname === '/hashprice' && x![key!] !== y![key!] && !/\bhashprice\b/i.test(asked) ? `The block subsidy is ${show(x![key!] as number)} BTC at block ${p[0].value} and ${show(y![key!] as number)} BTC at block ${p[1].value}. ` : lead(asked, names, x![key!] as number, y![key!] as number, 'larger', show) : '')));
       }
       const more = p || set.length ? null : several(url.pathname, asked.trim()); if (more) return json(all(more, await Promise.all(more.map((x) => answer(new URLSearchParams(x.params)).catch((e): Answer => { if (e instanceof InputError || e instanceof UpstreamError) return { status: 'not_checked', source: 'none', as_of: new Date().toISOString(), answer: 'Not checked: no usable answer for this one.' }; throw e; }))), url.pathname));
-      const last = await answer(filled(url.pathname, url.searchParams)); return json(url.pathname === '/gas' ? batch(asked, last) : direct(url.pathname, asked, last));
+      const own = first(url.pathname, asked.trim()); if (own) return json(own as Answer);
+      const last = await answer(filled(url.pathname, url.searchParams)), led = url.pathname === '/gas' ? batch(asked, last) : direct(url.pathname, asked, last); return json((verdictOn(url.pathname, asked, led) as Answer | null) ?? led);
     } catch (e) {
       if (e instanceof InputError) {
         // Only the shape of each value: a for letters, 0 for digits, and the length. The message can repeat a value, so it stays out.
         console.log(JSON.stringify({ refused: new URL(req.url).pathname, shape: Object.fromEntries([...new URL(req.url).searchParams].map(([k, v]) => [KNOWN.has(k) ? k : 'other', `${v.replace(/\p{L}+/gu, 'a').replace(/\d+/g, '0').replace(/[^a0 .,:;/?#=_-]/g, '~').slice(0, 700)} (${v.length})`])) }));
         // A caller that sent a value gets a result that says what is missing. Only an empty call is a wrong call.
-        if ([...new URL(req.url).searchParams].some(([k, v]) => v.trim() && KNOWN.has(k))) return json({ status: 'not_checked', checked: false, as_of: new Date().toISOString(), source: 'none', needs: e.message, answer: `Not checked, so this is neither a yes nor a no: we cannot work with this value. ${e.message}` });
+        if ([...new URL(req.url).searchParams].some(([k, v]) => v.trim() && KNOWN.has(k))) return json({ status: 'not_checked', checked: false, as_of: new Date().toISOString(), source: 'none', needs: e.message, answer: `Not checked, so this is neither a yes nor a no: ${helped(new URL(req.url).pathname, new URL(req.url).searchParams.get('question') ?? '') ?? `we cannot work with this value. ${e.message}`}` });
         return json({ error: e.message }, 400);
       }
       console.error(url.pathname, e);
