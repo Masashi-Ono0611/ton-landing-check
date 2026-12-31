@@ -31,7 +31,7 @@ it('does not take a comma between thousands for another number', () => {
 it('answers a question for the scale with the scale', () => {
   const says = (q: string) => String(credit({ question: q }).answer);
   expect(says('What is the range of a FICO Score 8, and is 720 a good score?')).toMatch(/^720 lies in the range "good"/);
-  expect(says('What is a good FICO score?')).toMatch(/^The FICO Score .* 300 to 850/);
+  expect(says('What is a good FICO score?')).toMatch(/^"good" on the FICO Score .* 670 to 739.* 300 to 850/);
   expect(says('Which debt to income limits do mortgage lenders use for a good borrower?')).toMatch(/^Common limits/);
 });
 it('counts a hold from an hour that stands before its day', () => {
