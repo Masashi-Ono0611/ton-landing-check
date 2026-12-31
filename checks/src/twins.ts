@@ -4,7 +4,7 @@ import { clean, type Answer } from './errors.ts';
  * A quotation next to its original, both in one request. Code compares them word by word, so a small word such as "not" cannot get lost.
  */
 const QUOTED = /"([^"]+)"|“([^”]+)”|(?<![\p{L}\p{N}])'((?:[^']|'(?=[\p{L}\p{N}]))+)'(?![\p{L}\p{N}])/gu;
-const words = (s: string) => s.match(/(?:(?<![\p{L}\p{N}])[-−$€£¥]+)?[\p{L}\p{N}]+(?:['’.,:-][\p{L}\p{N}]+)*%?/gu) ?? [];
+const words = (s: string) => s.replace(/(\d)\s+%/g, '$1%').match(/(?:(?<![\p{L}\p{N}])[-−$€£¥]+)?[\p{L}\p{N}]+(?:['’.,:-][\p{L}\p{N}]+)*%?/gu) ?? [];
 
 /** The original and the copy, when a request holds exactly two passages of 4 or more words and says which one is the original. */
 export function twins(s: string): { original: string; copy: string } | null {

@@ -1,5 +1,6 @@
 import { formatUnits, isAddressEqual, parseEventLogs, erc20Abi, TransactionNotFoundError, TransactionReceiptNotFoundError, zeroAddress } from 'viem';
 import { EVM, EVM_ADDRESS, findTonAddress, resolveChain } from './chains';
+import { archives } from './atblock';
 import { InputError } from './errors';
 import { evm, nodeOf, readErc20, type Hex } from './evm';
 import { tonLanding, type Transfer, type Verdict } from './landing';
@@ -225,7 +226,7 @@ export async function verify(q: Claim, read?: Found & { source: string }): Promi
   const state = ok ? 'succeeded' : 'reverted';
   const symbol = EVM[chain].symbol;
   const value = formatUnits(tx.value, 18);
-  const block = await client.getBlock({ blockNumber: receipt.blockNumber }).catch(() => null); // only adds the time and the burned part
+  const block = await client.getBlock({ blockNumber: receipt.blockNumber }).catch(() => oldBlock(chain, receipt.blockNumber)); // only adds the time and the burned part
   const time = block ? new Date(Number(block.timestamp) * 1000).toISOString() : null;
   // Other chains here send the base fee to a treasury or burn by other rules, so only Ethereum's burn is stated.
   const burned = chain === 'ethereum' && block?.baseFeePerGas ? formatUnits(receipt.gasUsed * block.baseFeePerGas + blobFee, 18) : null;
@@ -235,6 +236,16 @@ export async function verify(q: Claim, read?: Found & { source: string }): Promi
     return x !== undefined && isAddressEqual(x as Hex, b as Hex);
   };
   return report(claim, transfers, verdict, same, { tx_hash: id, chain, facts, cut, tx: { from: tx.from, to: tx.to, value, symbol, ok }, signer: tx.from, tx_status: state, confirmations, time, fee_native: fee, fee_burned: burned, gas_used: Number(receipt.gasUsed), ...(cut ? { note: `Only ${MAX_TOKENS} of ${addresses.length} tokens in this transaction were read.` } : {}), block: Number(receipt.blockNumber), source, as_of: new Date().toISOString() });
+}
+
+/** PublicNode drops old blocks too. The archive nodes still have them, so an old payment keeps its date. */
+async function oldBlock(chain: string, n: bigint): Promise<{ timestamp: bigint; baseFeePerGas: bigint | null } | null> {
+  for (const url of archives(chain)) try {
+    const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(4000), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_getBlockByNumber', params: [`0x${n.toString(16)}`, false] }) });
+    const r = (await res.json() as { result?: { number?: string; timestamp?: string; baseFeePerGas?: string } }).result;
+    if (r?.timestamp && r.number && BigInt(r.number) === n) return { timestamp: BigInt(r.timestamp), baseFeePerGas: r.baseFeePerGas ? BigInt(r.baseFeePerGas) : null };
+  } catch { /* the next node */ }
+  return null; // the answer then has no date
 }
 
 function report(claim: Required<Claimed>, transfers: Transfer[], whole: Verdict, same: Same, { facts, cut, tx, ...meta }: { facts?: string; cut?: boolean; tx?: Tx; chain: string; note?: string; signer?: string; [k: string]: unknown }): Answer {
