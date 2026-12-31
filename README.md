@@ -32,9 +32,9 @@ The other half is **False Green**: a green light that proves less than it seems.
 curl "https://false-green.ton-direct-miners.workers.dev/health?url=https%3A%2F%2Fen.wikipedia.org%2Fw%2Fapi.php%3Faction%3Dnothing%26format%3Djson"
 ```
 
-## State on 30 December 2026
+## State on 31 December 2026
 
-50 of our miners are switched on in the network, each for a different question. The two tables with all of them are in [miners/README.md](miners/README.md) and [checks/README.md](checks/README.md).
+107 of our miners are switched on in the network, each for a different question. The two tables with all of them are in [miners/README.md](miners/README.md) and [checks/README.md](checks/README.md).
 
 Some did not pass, and we do not hide them:
 
