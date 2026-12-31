@@ -12,6 +12,10 @@ It started with a payment of 111 GRAM. The websites that people use called it su
 - [What Telegraph answered about TON, before and after we joined](evidence/README.md)
 - [Evaluation rows: questions whose wrong answer sounds sure](evaldata/README.md)
 
+## Watch
+
+[A two-minute video](https://youtu.be/mtjVDr3Uyvc): one real payment, and the sources that do not agree about it.
+
 ## Try it
 
 No key is needed. In a browser: [follow a payment](https://ton-direct-miners.ton-direct-miners.workers.dev/).

@@ -6,7 +6,7 @@ import { attribution } from './attribution.ts';
 import { air } from './air.ts';
 import { tidied } from './tidy.ts';
 import { EXTRA, given, story, WANTS } from './given.ts';
-import { shipment } from './shipment.ts';
+import { repeats, shipment } from './shipment.ts';
 import { ledger, order } from './books.ts';
 import { cert } from './cert.ts';
 import { contract } from './contract.ts';
@@ -274,7 +274,7 @@ export class Checker {
       if (sum) a = { ...a, ...sum, first_finding: a.status, source: `Counted by code from the dates and times of the question${/^(?:published|by_name|place_not_found)$/.test(String(a.status)) ? `. Also: ${a.source}` : ''}`, answer: `${sum.answer} These are the dates and times of your question; we do not see the tracking of the parcel.${/^published$/.test(String(a.status)) ? ` ${a.answer}` : ''}` };
       else a = await given(a, own.join('. '), WANTS.delivery, this.ask);
     } }
-    else if (pathname === '/shipment') { const own = await shipment({ shipment: get('shipment') || get('question') }, await this.load<Cities>('cities.json'), Date.now(), this.open); a = await given(own, full('shipment'), WANTS.shipment, this.ask); if (a !== own) a = { ...a, answer: `${a.answer} Our own estimate, from public data: ${own.answer}` }; }
+    else if (pathname === '/shipment') { const own = await shipment({ shipment: get('shipment') || get('question') }, await this.load<Cities>('cities.json'), Date.now(), this.open); a = await given(own, full('shipment'), WANTS.shipment, this.ask); if (own.read_from_question === 'share' && a.status === 'from_your_facts') { /* the numbers of the question, worked out once, are the whole answer */ } else if (repeats(String(a.answer), Number(own.delay_probability)) /* it only repeats our number */ || a.status === 'facts_not_enough' || /^The (?:text|question)s? (?:does|do) not (?:provide|give|state|contain)\b/i.test(String(a.answer))) a = own; else if (a !== own) a = { ...a, answer: `${a.answer} Our own estimate, from public data: ${own.answer}` }; }
     else if (pathname === '/stock') a = await stock({ ticker: get('ticker') }, readFeed(this.open));
     else if (pathname === '/fx') a = await fx({ from_currency: get('from_currency'), to_currency: get('to_currency'), amount: get('amount') }, sources(this.open));
     else if (pathname === '/macro') a = await withoutMonth(get('indicator'), (indicator) => macro({ indicator, country: get('country'), year: get('year') }, loader(this.open, yearly as unknown as Copy)));

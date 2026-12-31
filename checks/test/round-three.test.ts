@@ -23,7 +23,7 @@ describe('a market of a few minutes', () => {
 });
 describe('more names', () => {
   it('knows the clubs of the first leagues', () => { expect(teamsIn('Mainz vs FC Cologne').map((t) => t.name)).toEqual(['Mainz', 'Köln']); expect(teamsIn('Rangers vs Bruins').map((t) => t.league)).toEqual(['NHL', 'NHL']); });
-  it('knows a sea shipment', () => { for (const q of ['OOLU3749122', 'furniture from overseas', 'Reefer of avocados']) expect(modeOf(q)).toBe('ocean'); expect(modeOf('medication from a pharmacy nearby')).toBe('unknown'); });
+  it('knows a sea shipment', () => { for (const q of ['OOLU3749122', 'furniture from overseas', 'Reefer of avocados']) expect(modeOf(q)).toBe('ocean'); expect(modeOf('medication from a pharmacy nearby')).toBe('local'); expect(modeOf('parcel from overseas to a shop nearby')).toBe('ocean'); expect(modeOf('international parcel to a town nearby')).toBe('parcel'); });
 });
 describe('one factor of a credit score', () => {
   it('answers the weight first', () => { const a = credit({ question: 'What weight does new credit carry in a FICO Score? Cite the benchmark.' }); expect(a.answer).toMatch(/^New credit counts for 10%/); expect(a.answer).not.toMatch(/Fannie/); });

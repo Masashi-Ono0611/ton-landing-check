@@ -1,5 +1,5 @@
 /** Published shares of late arrivals. Every figure was read on its page on 2026-12-30. Where no figure was found, the text says that the start is ours. */
-export type Mode = 'ocean' | 'parcel' | 'air' | 'road' | 'rail' | 'unknown';
+export type Mode = 'ocean' | 'parcel' | 'air' | 'road' | 'rail' | 'local' | 'unknown';
 export type Base = { late: number; what: string; say: string; url: string | null; advice: string; measured: boolean };
 export const MODES: [Mode, RegExp][] = [
   ['ocean', /\b(?:containers?|[A-Z]{3}[UJZ]\d{7}|reefers?|overseas|short[ -]sea|ferr(?:y|ies)|ro-?ro|bulk (?:carrier|grain|vessel)|ocean|sea ?freight|vessels?|(?:by|the|a|this|cargo|container|feeder) ship|sail(?:s|ed|ing)?|FCL|LCL|TEUs?|port of|bill of lading|maersk|MSC|CMA CGM|hapag|cosco|evergreen|ONE line|wan hai|ZIM|HMM|yang ming)\b/i],
@@ -16,6 +16,7 @@ export const BASE: Record<Mode, Base> = {
   air: { late: 0.2, what: 'US flights', say: 'in October 2026, 80% of US passenger flights landed on time. We found no public figure for air cargo, so this stands in for it.', url: FLY, advice: OWN, measured: true },
   road: { late: 0.15, what: 'trucks', say: 'we found no public on-time figure for trucks, so the start of 15% is our own assumption.', url: null, advice: OWN, measured: false },
   rail: { late: 0.25, what: 'rail freight', say: 'we found no public on-time figure for rail freight, so the start of 25% is our own assumption.', url: null, advice: OWN, measured: false },
+  local: { late: 0.1, what: 'a short local delivery', say: 'we found no public on-time figure for local deliveries, so the start of 10% is our own assumption.', url: null, advice: 'Call the shop to hear if it is ready.', measured: false },
   unknown: { late: 0.2, what: 'a shipment of unknown transport', say: 'your text does not say how the goods travel, so the start of 20% is our own assumption.', url: null, advice: 'Say if it goes by ship, air, truck or parcel service, and the number becomes much better: container ships are late about ten times as often as parcels.', measured: false },
 };
 /** The share of one carrier, when the same page gives it. */
@@ -29,11 +30,11 @@ export const HOLIDAYS: { name: string; from: string; to: string; step: number; w
   { name: 'Lunar New Year', from: '2027-02-05', to: '2027-02-28', step: 0.8, why: 'China closes from 5 to 13 February 2027, and factories need time to restart', lands: ['CN', 'HK'], url: 'https://www.news.cn/politics/20261105/f90cd6ad4df94ab4833b141e52ccfc13/c.html' },
 ];
 /** Ferries and short sea lanes: no port change and few calls, so the figure of the big container lines does not fit. */
-export const SHORT_SEA: Base = { late: 0.2, what: 'ferries and short sea ships', say: 'we found no public on-time figure for ferries and short sea ships, so the start of 20% is our own assumption: they run often, on fixed times, with no change of ship.', url: null, advice: 'Ask the ferry line for the next sailing, because a missed one costs hours and not a week.', measured: false };
+export const SHORT_SEA: Base = { late: 0.2, what: 'ferries and short sea ships', say: 'we found no public on-time figure for ferries and short sea ships, so the start of 20% is our own assumption: they run often, on fixed times, with no change of ship.', url: null, advice: 'Ask the ferry line for the next sailing.', measured: false };
 /** What usually makes this kind of transport late. */
 export const CAUSES: Record<Mode, string[]> = {
   ocean: ['queues at the port', 'a missed change of ship', 'customs holds', 'bad weather at sea'], parcel: ['a missed sort or scan', 'bad weather at a hub', 'a wrong address'], air: ['too little cargo space', 'missed connections', 'customs papers'],
-  road: ['traffic and road works', 'waiting time at the dock', 'bad weather'], rail: ['track works', 'waiting time at the terminal', 'lack of trucks for the last part'], unknown: ['the carrier and the lane', 'customs, if it crosses a border', 'the weather'],
+  road: ['traffic and road works', 'waiting time at the dock', 'bad weather'], rail: ['track works', 'waiting time at the terminal', 'lack of trucks for the last part'], local: ['the shop has it out of stock', 'an order or a prescription needs a check', 'no driver is free'], unknown: ['the carrier and the lane', 'customs, if it crosses a border', 'the weather'],
 };
 /** What the kind of goods adds. */
 export const GOODS: [RegExp, string][] = [
