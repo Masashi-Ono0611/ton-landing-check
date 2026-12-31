@@ -52,7 +52,8 @@ export function impact(smallIn: bigint, smallOut: bigint, amountIn: bigint, out:
 export function parseAmount(text: string): { size: string; unit: string } {
   if (text.length > 80) throw new InputError('"amount" is too long to be a trade size.');
   const [, t = '', scale = '', unit = ''] = /^\s*([\d.,]+)\s*(?:(k|m|b|thousand|million|billion)\b)?\s*((?:[A-Za-z₮][A-Za-z₮0]*)?)\s*$/i.exec(text) ?? [];
-  const n = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t) ? t.replace(/,/g, '') : t;
+  // "1,5" and "1.234,50" are the European way to write 1.5 and 1234.50. "1,500" stays one thousand five hundred.
+  const n = /^[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(t) ? t.replace(/,/g, '') : /^(?:\d+|\d{1,3}(?:\.\d{3})+),\d+$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t;
   if (!/^\d+(\.\d+)?$/.test(n) || Number(n) === 0) throw new InputError(`"${text}" is not a trade size.`);
   const zeros = scale ? { t: 3, k: 3, m: 6, b: 9 }[scale[0].toLowerCase()]! : 0;
   const decimals = Math.max(0, (n.split('.')[1]?.length ?? 0) - zeros);

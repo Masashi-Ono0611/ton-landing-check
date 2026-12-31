@@ -36,6 +36,8 @@ export const GROWTH: Growth[] = [
   { name: /\bstakewise\b/i, label: 'StakeWise', symbol: 'osETH', coin: 'ETH', address: '0x2A261e60FB14586B474C208b1B7AC6D0f5000306', fn: 'convertToAssets', minor: true },
   { name: /\b(maple|syrup)\b/i, label: 'Maple', symbol: 'syrupUSDC', coin: 'USD', address: '0x80ac24aA929eaF5013f6436cdA2a7ba190f5Cc0b', fn: 'convertToAssets', minor: true },
   { name: /\b(maple|syrup)\b/i, label: 'Maple', symbol: 'syrupUSDT', coin: 'USD', address: '0x356B8d89c1e1239Cbbb9dE4815c39A1474d5BA7D', fn: 'convertToAssets', minor: true },
+  // The price of USDY comes from the oracle contract of Ondo, which raises it each day.
+  { name: /\bondo\b/i, label: 'Ondo', symbol: 'USDY', coin: 'USD', address: '0xA0219AA5B31e65Bc920B5b6DFb8EdF0988121De0', fn: 'getPrice', bare: true, minor: true },
   { name: /\b(curve|crvusd)\b/i, label: 'Curve savings', symbol: 'scrvUSD', coin: 'USD', address: '0x0655977FEb2f289A4aB78af67BAB0d17aAb84367', fn: 'convertToAssets', minor: true },
 ];
 const BEHIND: Record<string, string[]> = { sUSDe: ['USDE'], sUSDS: ['USDS'], sDAI: ['DAI'], scrvUSD: ['CRVUSD'], syrupUSDC: ['USDC'], syrupUSDT: ['USDT'], sfrxETH: ['FRXETH'], sfrxUSD: ['FRXUSD'], stETH: ['WSTETH'], weETH: ['EETH'], wBETH: ['BETH'] };
@@ -186,6 +188,7 @@ const TONSTAKERS = Address.parse('EQCkWxfyhAkim3g2DjKQQg8T5P4g-Q1-K_jErGcDJZ4i-v
 export const compounded = (perRound: number, seconds: number) => ((1 + perRound) ** (YEAR / seconds) - 1) * 100;
 
 async function ton(protocol: string, asset: string): Promise<Answer> {
+  if (/\bbemo\b|\bst(?:ton|gram)\b/i.test(`${protocol} ${asset}`)) throw new InputError('bemo and its token stTON are not supported here, so we give no rate for them. On TON we read Tonstakers (tsTON) and the reward of validators.');
   if (protocol.trim() && !/\b(ton\s*stakers?|ton|gram|validat\w*|native|elector|staking|stake)\b/i.test(protocol)) throw new InputError(`"${protocol.trim()}" is not supported on TON. Supported: Tonstakers and validator staking.`);
   if (asset.trim() && !/^(ton|gram|toncoin|tston)$/i.test(asset.trim())) throw new InputError(`"${asset.trim()}" is not supported on TON. Supported: GRAM staking.`);
   return withTon(async (node) => {
@@ -228,7 +231,7 @@ export async function yields(q: { protocol: string; asset: string; chain: string
   if (!protocol.trim() && !asset.trim()) throw new InputError('Send "protocol", "asset" or both.');
   if (/\b(?:aave|compound)\s*v?\s*[12]\b/i.test(protocol)) throw new InputError(`"${protocol.trim().slice(0, 40)}" is an older version, and we read only version 3 of Aave and Compound. Their rates are not the same.`);
   const about = `${protocol} ${asset}`;
-  const onTon = /\bton\s*stakers?\b|\b(ton|gram|toncoin|tston)\b/i.test(about) || findTonAddress(asset) !== null;
+  const onTon = /\bton\s*stakers?\b|\bbemo\b|\b(ton|gram|toncoin|tston|stton)\b/i.test(about) || findTonAddress(asset) !== null;
   const chain = resolveChain(q.chain, onTon ? 'ton' : about);
   if (chain === 'ton') return ton(protocol, asset);
   const aave = /\baave\b/i.test(protocol);
@@ -236,6 +239,9 @@ export async function yields(q: { protocol: string; asset: string; chain: string
   const onMorpho = /\bmorpho\b/i.test(protocol);
   const onSpark = /\bspark\s*(lend\b|$)/i.test(protocol) && !/^s?usds$/i.test(asset.trim());
   const named = aave || compound || onMorpho || onSpark;
+  // "Ethena USDY": the token belongs to another issuer. Its rate is still the thing asked for, and the answer names the right issuer.
+  const other = !named && protocol.trim() && asset.trim() && !pickGrowth(protocol, asset, chain).length && GROWTH.some((g) => g.name.test(protocol)) ? GROWTH.find((g) => g.symbol.toUpperCase() === asset.trim().toUpperCase()) : undefined;
+  if (other) { const own = await yields({ ...q, protocol: '' }); return { ...own, answer: `${other.symbol} is a token of ${other.label}, and not of ${protocol.trim().slice(0, 40)}. ${own.answer}` }; }
   const staking = aave || compound || onMorpho ? [] : pickGrowth(protocol, asset, chain);
   if (named && !asset.trim()) throw new InputError('Send the "asset" that is lent, such as USDC.');
   if (protocol.trim() && !named && !staking.length && !EVM_ADDRESS.test(asset)) throw new InputError(`"${protocol.trim()}"${asset.trim() ? ` with ${asset.trim()}` : ''} on ${chain} is not supported. Supported: Aave V3 and Compound V3 on EVM chains, Morpho vaults, SparkLend, ${[...new Set(GROWTH.map((g) => g.label))].join(', ')} on Ethereum, Tonstakers on TON, and any ERC-4626 vault by its address.`);

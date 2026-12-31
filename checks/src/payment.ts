@@ -43,6 +43,7 @@ export function listed(file: string, bin: string): Listed | null {
 const BANK_DIGITS: Record<string, number> = { DE: 8, FR: 5, ES: 4, CH: 5, AT: 5, BE: 3, PL: 8, PT: 4, SE: 3, NO: 4, DK: 4, LU: 3, CZ: 4, SK: 4, HU: 3, GR: 3 };
 export function payment(q: { number: string; institution: string }, known: Listed | null = null): Answer {
   if (!q.number) throw new InputError('Give "number": a card BIN, an IBAN, a BIC or a US routing number.');
+  if (/^\s*0x[0-9a-f]{64}\s*$/i.test(q.number)) throw new InputError('This has the form of the hash of a blockchain transaction, and this service checks the numbers of bank accounts and cards. A private key has the same form: if it is one, send it to nobody. For a transaction, use a service that reads the chain.');
   if (q.number.length > 60) throw new InputError('"number" is too long.');
   const said = q.number.toUpperCase().match(/^\s*(IBAN|BIC|SWIFT|ABA|RTN|BIN)\b[:\s]*/);
   const s = q.number.toUpperCase().slice(said?.[0].length ?? 0).replace(/[\s.-]/g, '');

@@ -57,8 +57,26 @@ One entry for each test, check or measured value that has a result. "before" and
     answer: `${broke.length ? 'Yes, a regression' : verdict === 'unknown' ? 'Not known' : 'No regression found'}. ${summary}${broke.length ? ` The text says: ${broke.slice(0, 4).map((t) => quoted(t.words, 100)).join('; ')}.` : ''}${old.length ? ` Not new, it failed before too: ${names(old.map((t) => t.name))}.` : ''}${open.length ? ` Fails now, and the text does not say how it was before: ${names(open.map((t) => t.name))}.` : ''}${blank.length ? ` Passed before and has no result now: ${names(blank.map((t) => t.name))}.` : ''}` };
 }
 
+/** "120, 118, 122 ms before and 131, 129, 133 ms after": two rows of samples, compared by their means and their own spread. */
+export function samples(text: string): Answer | null {
+  const units = [...text.matchAll(/\d\s*((?:ms|µs|us|s|sec\w*|min\w*|kb|mb|gb)\b|%)/gi)].map((x) => x[1]!.toLowerCase()); if (new Set(units).size > 1) return null;
+  // "0.8%, 0.9%" holds the same row as "0.8, 0.9%".
+  const bare = text.replace(/(?<=\d)\s?(?:%|ms|s|MB|GB|rps|qps|fps)(?=\s*(?:,|and\b|\/)\s*(?:and\s+)?-?\d)/g, (x) => ' '.repeat(x.length));
+  const rows = [...bare.matchAll(/(?<![\w.])-?\d+(?:\.\d+)?(?:\s*(?:,\s*(?:and\s+)?|and\s+|\/\s*)\s*-?\d+(?:\.\d+)?){2,}/g)].map((m) => ({ v: m[0].match(/-?\d+(?:\.\d+)?/g)!.map(Number), at: m.index, end: m.index + m[0].length })); if (rows.length !== 2) return null;
+  const OLD = /\b(?:before|baseline|old|previous(?:ly)?|prior|control|main)\b/i, NEW = /\b(?:after|new|now|current(?:ly)?|candidate|patched|branch)\b/i, gap = text.slice(rows[0]!.end, rows[1]!.at), tail = text.slice(rows[1]!.end, rows[1]!.end + 60), head = text.slice(0, rows[0]!.at), one = (r: RegExp, s: string) => r.test(s);
+  // The label stands behind its row ("... ms before the deploy and ... ms after") or in front of it ("before: ..., after: ...").
+  const front = one(OLD, head) && one(NEW, gap) && !one(NEW, head) ? 1 : one(NEW, head) && one(OLD, gap) && !one(OLD, head) ? -1 : 0, back = one(NEW, tail.split(/[.?!;]/)[0]!) && one(OLD, gap) && !one(NEW, gap) ? 1 : one(OLD, tail.split(/[.?!;]/)[0]!) && one(NEW, gap) && !one(OLD, gap) ? -1 : 0, order = front || back; if (!order || front && back && front !== back) return null;
+  const [b, a] = order === 1 ? [rows[0]!.v, rows[1]!.v] : [rows[1]!.v, rows[0]!.v], mean = (l: number[]) => l.reduce((x, y) => x + y, 0) / l.length, sd = (l: number[]) => { const m = mean(l); return Math.sqrt(l.reduce((x, y) => x + (y - m) ** 2, 0) / (l.length - 1)); }, r2 = (n: number) => Math.round(n * 100) / 100;
+  const up = /\b(?:throughput|accuracy|f1|recall|precision|requests? per second|rps|qps|pass(?:ed)? rate|hit rate|coverage|uptime|fps)\b/i.test(text), down = /\b(?:latency|p\d\d|response times?|durations?|errors?|failures?|memory|cpu|time|loss|size|ms)\b/i.test(text); if (up === down && !(up && /\bms\b/i.test(text) === false && down === false)) return null;
+  const d = Math.abs(mean(a) - mean(b)) < 1e-9 ? 0 : mean(a) - mean(b), se = Math.sqrt(sd(a) ** 2 / a.length + sd(b) ** 2 / b.length), t = se ? Math.abs(d) / se : d ? Infinity : 0, apart = Math.min(...a) > Math.max(...b) || Math.max(...a) < Math.min(...b), clear = t >= 3 && (apart || a.length + b.length >= 16), worse = up ? d < 0 : d > 0, pct = mean(b) ? r2(d / Math.abs(mean(b)) * 100) : null, unit = /\d\s*(%|(?:ms|s|MB|GB|rps|qps|fps)\b)/.exec(text)?.[1] ?? '';
+  const status = !d ? 'no_change' : !clear ? 'not_clear' : worse ? 'regression' : 'improvement', n = (x: number) => `${r2(x)}${unit ? ` ${unit}` : ''}`;
+  return { status, regression_found: status === 'regression' ? true : status === 'not_clear' ? null : false, verdict: status, mean_before: r2(mean(b)), mean_after: r2(mean(a)), change: r2(d), change_percent: pct, failing_tests: [], source: 'The numbers in your question, worked out by code', as_of: new Date().toISOString(), summary: `${n(mean(b))} before, ${n(mean(a))} after`,
+    answer: `${{ regression: 'Yes, a regression', improvement: 'No, it got better', no_change: 'No, the two means are equal', not_clear: 'Not clear from these samples' }[status]}: the mean goes from ${n(mean(b))} to ${n(mean(a))}, ${d >= 0 ? '+' : ''}${n(d)}${pct === null ? '' : ` (${pct >= 0 ? '+' : ''}${pct}%)`}. The samples spread by ${r2(sd(b))} before and ${r2(sd(a))} after (standard deviation, ${b.length} and ${a.length} samples)${apart ? ', and the two rows do not overlap' : ', and the two rows overlap'}. ${status === 'not_clear' ? 'Take more samples before you decide.' : status === 'regression' ? 'It shows that the numbers changed, not that this change is the cause: run both versions again on the same machine.' : ''}`.trim() };
+}
+
 export async function regression(q: { change: string }, ask: Ask, api: Api = github()): Promise<Answer> {
   const text = input(q.change, 'change');
+  const own = samples(text); if (own) return own;
   let t: Target;
   try { t = target(text.slice(0, 600)); } catch (e) { if (e instanceof InputError) return pasted(text, ask); throw e; }
   const { repo } = t, base = { repository: repo, source: 'GitHub API: check runs of the change and of the commits before it', as_of: new Date().toISOString() };

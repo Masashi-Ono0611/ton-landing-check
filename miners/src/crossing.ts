@@ -162,6 +162,19 @@ async function transfer(hash: string, chains: string[], route: [string, string] 
   return out(status, wrong || late ? false : all ? true : null, id, [from, ...to], `${wrong ? `No: this transfer goes from ${from} to ${to.join(' and ')}, not ${route ? `from ${route[0]} to ${route[1]}` : `to ${asked.join(' or ')}`}. ` : late ? `Not yet: sent from ${from}, but not arrived. ` : all ? `Yes: sent from ${from} and arrived. ` : `Sent from ${from}, arrival not confirmed. `}${legs.map((l) => l.text).join('. ')}. The first transaction ${id} succeeded in block ${receipt.blockNumber}.${all && !wrong ? ' This shows that the message was used on the other chain. A receiving contract can still hold the coins or forward them, so check the final address for a large amount.' : ''}`, { messages: legs.map(({ text: _, ...l }) => l) });
 }
 
+/** "Is Ethereum block N final?" */
+async function settled(block: bigint, chains: string[], text: string): Promise<Answer> {
+  const c = chains.find((x) => EVM[x]) ?? (/\b(?:eth|ethereum|mainnet)\b/i.test(text) ? 'ethereum' : null);
+  if (!c) return out('undetermined', null, `block ${block}`, chains, `Not checked: the question names no chain that we read, so we cannot say if its block ${block} is final. We read Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain and Avalanche.`);
+  const client = evm(c);
+  const [last, final, b] = await Promise.all([client.getBlock({ blockTag: 'latest' }), client.getBlock({ blockTag: 'finalized' }), client.getBlock({ blockNumber: block }).catch(() => client === null ? null : evm(c, EVM[c]!.archive).getBlock({ blockNumber: block }).catch(() => null))]);
+  if (!last.number || !final.number) throw new UpstreamError(`${c} head not read`);
+  if (block > last.number) return out('not_found', false, `block ${block}`, [c], `No: ${c} has no block ${block} yet. The latest block is ${last.number}, and the last final one is ${final.number}.`);
+  if (!b) throw new UpstreamError(`${c} block ${block} not read`);
+  const ok = block <= final.number, time = b ? ` It was made at ${new Date(Number(b.timestamp) * 1000).toISOString()} and has the hash ${b.hash}.` : '';
+  return out(ok ? 'final' : 'not_final', ok, `block ${block}`, [c], ok ? `Yes: ${c} block ${block} is final. The last final block is ${final.number}, ${final.number - block} after it.${time}` : `Not yet: ${c} block ${block} exists, but the last final block is ${final.number}, ${block - final.number} before it.${time} It can still be replaced in rare cases.`);
+}
+
 /** A claim such as "the state root of Arbitrum block N is X". */
 async function header(block: bigint, claims: Hex[], text: string, chains: string[]): Promise<Answer> {
   const named = chains.filter((c) => EVM[c]);
@@ -244,6 +257,7 @@ export async function crossing(q: { reference: string; chains: string }): Promis
   const block = /\bblock(?:\s+(?:number|height|no\.?))?\s*#?\s*(\d{1,3}(?:,\d{3})+|\d{1,12})\b/i.exec(text)?.[1]?.replace(/,/g, '');
   if (hashes.length && block) return header(BigInt(block), hashes.slice(0, 3).map((h) => `0x${h}` as Hex), text, chains);
   if (hashes.length && /\b(header|block ?hash|state[- ]?root|receipts?[- ]?(trie )?root)\b/i.test(text) && !/\b(tx|transaction hash)\b/i.test(text)) return byHash(`0x${hashes[0]}` as Hex, text, chains);
+  if (!hashes.length && block && /\bfinal(?:i[sz]ed|ity)?\b/i.test(text) && !/0x[0-9a-f]{40}/i.test(text)) return settled(BigInt(block), chains, text);
   if (hashes.length) return transfer(hashes[0]!, chains, routeIn(q.chains) ?? routeIn(q.reference));
   const list = [...new Set((text.match(/0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g) ?? []).map((a) => a.toLowerCase()))] as Hex[];
   if (list.length) return addresses(list, chains);

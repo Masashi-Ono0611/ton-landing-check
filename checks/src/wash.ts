@@ -62,6 +62,13 @@ async function logs(ask: Node, chain: string, address: string, head: number): Pr
   for (const n of [4000, 800, 90, 15]) { try { const got = await ask<Log[]>(chain, 'eth_getLogs', [{ address, topics: [TRANSFER], fromBlock: `0x${Math.max(0, head - n).toString(16)}`, toBlock: `0x${head.toString(16)}` }]); if (Array.isArray(got) && (got.length >= 40 || n !== 4000)) return { logs: got, from: head - n }; if (Array.isArray(got)) { const wide = await ask<Log[]>(chain, 'eth_getLogs', [{ address, topics: [TRANSFER], fromBlock: `0x${Math.max(0, head - 40000).toString(16)}`, toBlock: `0x${head.toString(16)}` }]).catch(() => null); return Array.isArray(wide) && wide.length >= got.length ? { logs: wide, from: head - 40000 } : { logs: got, from: head - n }; } } catch (e) { last = e; } }
   throw last instanceof Error ? last : new UpstreamError(`${chain}: no logs`);
 }
+/** Signs that a question can describe in words. */
+const PATTERNS: [RegExp, string][] = [
+  [/\b(?:same|only) (?:two|2|few|three|3|pair of) (?:wallets?|addresses|accounts?|traders?)\b|\bbetween (?:only |just )?(?:the same )?(?:two|2) (?:wallets?|addresses|accounts?)\b|\b(?:trad(?:es?|ed|ing)|transactions?|transfers?|volume|swaps?|swapped|sells?|passed|moves?)\b[^.?!;]{0,50}\bbetween (?:only |just )?(?:the same )?(?:three|3|four|4|five|5|a few) (?:wallets?|addresses|accounts?)\b|\bback and forth\b/i, 'the trades go between the same few wallets'],
+  [/\b(?:of|for|at) exactly [$€£]?\s?\d[\d,.]*|\b(?:same|identical|equal) (?:size|amount|quantity|volume)s?\b/i, 'the trades have the same size'],
+  [/\b(?:buys?|bought|sells?|sold)\b[^.?!]{0,60}\b(?:to|from) (?:itself|themselves|himself|herself|their own)\b|\bself[- ]trad\w+|\bboth sides of (?:the|each|every|a|one) (?:trade|deal|swap)s?\b/i, 'one party stands on both sides'],
+  [/\b(?:same|one|common|single) (?:funder|funding (?:source|wallet)|source of funds|owner|person)\b|\bfunded (?:by|from) (?:the same|one)\b/i, 'the wallets have one source or one owner'],
+];
 export async function wash(q: { subject: string }, ask: Node = node, many = codesOf): Promise<Answer> {
   const subject = clean(q.subject, 1500), all = [...new Set((subject.match(/0x[0-9a-f]{40}(?![0-9a-f])/gi) ?? []).map((a) => a.toLowerCase()))], base = { subject: clean(subject, 200), as_of: new Date().toISOString(), source: 'Transfer events of a public node of the chain, counted by code' };
   if (!subject) throw new InputError('Give "subject": the address of a token or a pool, with its chain.');
@@ -75,6 +82,11 @@ export async function wash(q: { subject: string }, ask: Node = node, many = code
   }
   const broken = all.length ? null : /\b0x[0-9a-z]{2,64}\b/i.exec(subject)?.[0];
   if (broken) { const odd = [...new Set(broken.slice(2).toLowerCase().replace(/[0-9a-f]/g, ''))]; return none('not_an_address', `Not checked: "${broken}" is not an address of a contract. An address has 40 signs after 0x, and this has ${broken.length - 2}${odd.length ? `, with ${list(odd.map((x) => `"${x}"`))}, which cannot stand in an address` : ''}. Nothing on a chain can be looked up for it, so we do not call it wash trading or clean. Give the full address of the token or the pool, and its chain.`); }
+  const told = all.length ? [] : /\b(?:not|never|no|without|different|whether|if|how (?:can|do|does|to|would|could|should))\b|n't\b/i.test(subject) ? [] : PATTERNS.filter(([r]) => r.test(subject)).map(([, t]) => t);
+  if (told.length) {
+    const strong = told.length > 1, why = `${strong ? 'Yes, that is the typical pattern of wash trading, by the facts in your question' : 'Suspicious, but one sign alone is not enough, by the facts in your question'}: ${list(told)}. What would settle it: the same person behind the wallets (one source of their first funds, or funds that come back), and trades that leave nobody with a gain or a loss except the fees. An arbitrage bot or a market maker can also trade often, but it does not trade with only one partner at one size. We did not read the trades: with the address of the token or the pool and its chain, we count them.`;
+    return { ...base, source: 'the facts in the question, held against the usual signs', status: 'from_your_facts', verdict: strong ? 'likely_wash_trading' : 'suspicious', wash_volume_pct: null, signals: told, summary: why.split('.')[0]!, answer: why };
+  }
   if (!all.length) return none('address_needed', 'Not checked: we need the contract address of the token or the pool, and its chain. Many tokens have the same name, so we do not guess which one is meant.');
   const bare = subject.replace(/0x[0-9a-f]+/gi, ' '), named = Object.values(CHAINS).some((c) => c.names.some((n) => n !== 'mainnet' && n !== 'op' && ` ${bare.toLowerCase().replace(/[^a-z ]+/g, ' ')} `.includes(` ${n} `))), order = named ? [chainOf(bare)] : ['ethereum', 'base', 'arbitrum', 'bnb chain', 'polygon', 'optimism'];
   const here = await Promise.all(order.map(async (c) => ({ c, code: await ask(c, 'eth_getCode', [all[0], 'latest']).catch(() => undefined) }))), hit = here.find((h) => (h.code ?? '0x').length > 60);

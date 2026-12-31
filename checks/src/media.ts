@@ -31,17 +31,29 @@ export const load: Load = async (url) => {
   return { problem: 'too many redirects' };
 };
 const latin = (b: Uint8Array, a = 0, z = b.length) => { let s = ''; for (let i = a; i < Math.min(z, b.length); i += 8192) s += String.fromCharCode(...b.subarray(i, Math.min(i + 8192, z))); return s; };
-type Facts = { format: string; size: string | null; tags: Record<string, string>; gps: boolean; exif: boolean; c2pa: boolean; ai: string | null; notes: string[]; quality: number | null };
+type Facts = { format: string; size: string | null; tags: Record<string, string>; gps: boolean; at?: string; exif: boolean; c2pa: boolean; ai: string | null; notes: string[]; quality: number | null };
 const TAGS: Record<number, string> = { 0x10f: 'make', 0x110: 'model', 0x131: 'software', 0x132: 'modified', 0x9003: 'taken', 0x9004: 'digitized', 0x13b: 'artist', 0x8298: 'copyright', 0x829a: 'exposure', 0x8827: 'iso', 0xa434: 'lens', 0xa002: 'width', 0xa003: 'height', 0x9010: 'offset' };
 /** The camera block (EXIF), which is a small TIFF file. */
 export function exif(b: Uint8Array, f: Facts) {
   if (b.length < 14) return; const d = new DataView(b.buffer, b.byteOffset, b.byteLength), le = b[0] === 0x49, u16 = (i: number) => (i + 2 <= b.length ? d.getUint16(i, le) : 0), u32 = (i: number) => (i + 4 <= b.length ? d.getUint32(i, le) : 0);
   if (u16(2) !== 42) return; f.exif = true;
+  // Degrees, minutes and seconds stand as three fractions, and N, S, E or W beside them.
+  const spot = (g: number): string | null => {
+    const ref: Record<number, string> = {}, deg: Record<number, number> = {};
+    for (let i = 0, n = Math.min(u16(g), 40); i < n; i++) {
+      const e = g + 2 + i * 12, tag = u16(e), p = u32(e + 8);
+      if ((tag === 1 || tag === 3) && e + 9 <= b.length) ref[tag] = String.fromCharCode(b[e + 8]!);
+      if ((tag === 2 || tag === 4) && u16(e + 2) === 5 && u32(e + 4) === 3) { const v = [0, 8, 16].map((o) => { const y = u32(p + o + 4); return y ? u32(p + o) / y : o === 16 && u32(p + o) === 0 ? 0 : NaN; }); deg[tag] = v[0]! + v[1]! / 60 + v[2]! / 3600; }
+    }
+    const lat = deg[2], lon = deg[4]; if (lat === undefined || lon === undefined || !(lat <= 90) || !(lon <= 180) || !/^[NS]$/.test(ref[1] ?? '') || !/^[EW]$/.test(ref[3] ?? '') || (!lat && !lon)) return null;
+    if (Number.isNaN(lat + lon)) return null;
+    return `${lat.toFixed(5)}° ${ref[1]}, ${lon.toFixed(5)}° ${ref[3]}`;
+  };
   const dir = (at: number, deep: number) => {
     if (deep > 3 || at < 8 || at + 2 > b.length) return;
     for (let i = 0, n = Math.min(u16(at), 200); i < n; i++) {
       const e = at + 2 + i * 12, tag = u16(e), type = u16(e + 2), count = u32(e + 4), name = TAGS[tag];
-      if (tag === 0x8769) dir(u32(e + 8), deep + 1); else if (tag === 0x8825) f.gps = u32(e + 8) > 0 && u16(u32(e + 8)) > 1;
+      if (tag === 0x8769) dir(u32(e + 8), deep + 1); else if (tag === 0x8825) { const g = u32(e + 8); f.gps = g > 0 && u16(g) > 1; if (f.gps) f.at = spot(g) ?? undefined; }
       else if (name && type === 2) { const p = count > 4 ? u32(e + 8) : e + 8, v = clean(latin(b, p, p + Math.min(count, 120)).replace(/\0[\s\S]*$/, ''), 80); if (v) f.tags[name] = v; }
       else if (name && (type === 3 || type === 4)) f.tags[name] = String(type === 3 ? u16(e + 8) : u32(e + 8));
       else if (name && type === 5) { const p = u32(e + 8), y = u32(p + 4); if (y) f.tags[name] = String(Math.round(u32(p) / y * 1e5) / 1e5); }
@@ -130,7 +142,7 @@ export async function media(q: { media_url: string }, get: Load = load): Promise
   const part = got.cut ? ' in the part that we read, the first 3 MB' : '';
   const findings = [
     `format ${f.format}${f.size ? `, ${f.size}` : ''}, ${got.cut ? 'more than ' : ''}${Math.round(got.bytes.length / 1024)} KB`, ...(f.ai ? [`mark of a generator: ${f.ai}`] : []), ...(f.c2pa ? [`content credentials (C2PA) are inside${f.tags.credential_maker ? `, made by ${f.tags.credential_maker}` : ''}${lock?.state === 'intact' ? `${by}. We calculated the hashes and the signature: they fit, so nothing was changed after signing` : lock?.state === 'broken' ? `${by}. We calculated the hashes and the signature: they do not fit, because ${lock.why}` : `; we did not check their signature${lock ? `, because ${lock.why}` : ''}`}`] : [`no content credentials (C2PA)${part}`]),
-    ...(camera ? [`camera ${camera}${f.tags.exposure ? `, exposure ${f.tags.exposure} s` : ''}${f.tags.iso ? `, ISO ${f.tags.iso}` : ''}${f.gps ? ', with a GPS position' : ''}`] : [f.exif ? 'a data block (EXIF), but no camera in it' : `no camera data${part}`]), ...(taken ? [`time in the file ${f.tags.taken ?? f.tags.created}`] : [`no time of capture${part}`]),
+    ...(camera ? [`camera ${camera}${f.tags.exposure ? `, exposure ${f.tags.exposure} s` : ''}${f.tags.iso ? `, ISO ${f.tags.iso}` : ''}${f.gps ? f.at ? `, GPS position ${f.at}` : ', with a GPS position' : ''}`] : [f.exif ? 'a data block (EXIF), but no camera in it' : `no camera data${part}`]), ...(taken ? [`time in the file ${f.tags.taken ?? f.tags.created}`] : [`no time of capture${part}`]),
     ...(soft ? [`last program ${clean(soft, 90)}`] : []), ...(gap ? [`saved again on ${f.tags.modified}, after the capture`] : []), ...(before ? [`the time of the last change, ${f.tags.modified}, is before the time of capture, so one of them is wrong`] : []), ...(sized ? [`the camera data says ${f.tags.width}x${f.tags.height}, but the picture is ${f.size}: cropped or made smaller`] : []), ...(off ? [`the claimed date ${claimed} is not the date in the file, ${taken}`] : claimed && taken ? [`the claimed date fits the date in the file`] : claimed ? [`the claimed date ${claimed} cannot be compared, the file has no date`] : []),
     ...f.notes, ...(f.quality !== null ? [`last JPEG save at about quality ${f.quality}${f.quality < 80 && !camera ? ', as chat and web services do' : ''}`] : []),
   ];

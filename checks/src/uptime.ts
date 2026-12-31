@@ -101,6 +101,8 @@ export function fromNumbers(q: Numbers, now = Date.now()): Answer | null {
 
 const T = String.raw`\d[\d,]*(?:\.\d+)?[\s-]*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|h|days?)(?:(?:\s*,)?\s*(?:and\s+)?\d+(?:\.\d+)?\s*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\b)*`, PCT = String.raw`(\d{1,3}(?:\.\d+)?)\s*(?:%|percent)`, COUNT = String.raw`(\d[\d,]*(?:\.\d+)?(?:\s*(?:thousand|million|billion|k|m|bn)\b)?)`;
 const NINES: Record<string, string> = { two: '99', 2: '99', three: '99.9', 3: '99.9', four: '99.99', 4: '99.99', five: '99.999', 5: '99.999', six: '99.9999', 6: '99.9999' };
+/** The target that a question names, and nothing when it names two. */
+export const targetIn = (q: string): string => { const all = [...q.matchAll(/\b(?:SLA|SLO|target|guarantee[sd]?|promise[sd]?|commit\w*|objective)\b(?:(?!measured|actual|achiev|reached|came|observed|recorded)[^?!%\d]){0,30}(\d{2,3}(?:\.\d+)?)\s?%|\b(?:required|agreed|promised|allowed|contractual)\s+(\d{2,3}(?:\.\d+)?)\s?%(?!\s+of\b)|(\d{2,3}(?:\.\d+)?)\s?%\s*(?:(?:monthly|yearly|annual|uptime|availability)\s+){0,3}(?:SLA|SLO|target|guarantee|commitment|objective)\b|\b(two|three|four|five|six)[\s-]nines\b/gi)].map((m) => m[1] ?? m[2] ?? m[3] ?? NINES[m[4]!.toLowerCase()]!).filter((x) => Number(x) > 50 && Number(x) <= 100), one = [...new Set(all)]; return one.length === 1 ? one[0]! : ''; };
 /** The network has only two fields for this, a service and a period, so the numbers of a question stand inside one of them. */
 export function numbersIn(service: string, period: string, now = Date.now()): Answer | null {
   let t = clean(service === period ? service : `${service}. ${period}`, 600).replace(/\b(two|three|four|five|six|[2-6])[\s-]nines\b/gi, (_, n: string) => `target ${NINES[n.toLowerCase()]}%`);

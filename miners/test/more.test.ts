@@ -51,7 +51,7 @@ describe('routes', () => {
     expect(parseAmount('0.5').size).toBe('0.5');
     expect(['800k', '1m', '1.5M USDC', '2 million', '1.2345k'].map((x) => parseAmount(x).size)).toEqual(['800000', '1000000', '1500000', '2000000', '1234.5']);
     expect(parseAmount('10 MATIC')).toEqual({ size: '10', unit: 'MATIC' });
-    for (const t of ['1,5', '0', '-3', '1e5', 'all', '1.2.3']) expect(() => parseAmount(t)).toThrow(/trade size/);
+    for (const t of ['1,23,4', '0', '-3', '1e5', 'all', '1.2.3']) expect(() => parseAmount(t)).toThrow(/trade size/);
     expect(rawAmount('1.50', 1)).toBe(15n);
     expect(() => rawAmount('0.0000019', 6)).toThrow(/decimals/);
   });

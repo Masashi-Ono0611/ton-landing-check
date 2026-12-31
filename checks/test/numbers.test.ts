@@ -120,8 +120,8 @@ describe('fx', () => {
     expect(JSON.stringify(a)).not.toMatch(/eve\b/i);
   });
   it('reads amounts one way only', async () => {
-    for (const [t, n] of [['100', 100], ['1,234.56', 1234.56], ['5 million', 5e6], ['2.5k', 2500], ['1e3', 1000]] as const) expect(said('amount', t).amount, t).toBe(n);
-    for (const a of ['1,5', '1.000,50', '.5', '1 000', '100-200', '5%', 'a hundred', 'abc', '1e16', 'NaN', 'Infinity']) await expect(ask('USD', 'EUR', a), a).rejects.toThrow();
+    for (const [t, n] of [['100', 100], ['1,234.56', 1234.56], ['1.000,50', 1000.5], ['5 million', 5e6], ['2.5k', 2500], ['1e3', 1000]] as const) expect(said('amount', t).amount, t).toBe(n);
+    for (const a of ['1,5', '.5', '1 000', '100-200', '5%', 'a hundred', 'abc', '1e16', 'NaN', 'Infinity']) await expect(ask('USD', 'EUR', a), a).rejects.toThrow();
   });
   it('refuses every form of a minus', async () => { for (const a of ['-5', '\u221250', '\u201350', '- $5', 'minus 5', '(50)']) await expect(ask('USD', 'USD', a), a).rejects.toThrow(); });
   it('refuses a minus before a currency', async () => {

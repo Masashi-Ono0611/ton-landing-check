@@ -1,5 +1,5 @@
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
-import { grabJson, plain, until } from './get.ts';
+import { grab, grabJson, plain, until } from './get.ts';
 
 type Update = { DOI: string; type: string; source?: string; updated?: { 'date-parts': (number | null)[][] } };
 export type Work = { DOI: string; title?: string[]; type: string; author?: { family?: string; given?: string; name?: string }[]; issued?: { 'date-parts': (number | null)[][] }; 'container-title'?: string[]; 'is-referenced-by-count'?: number; 'updated-by'?: Update[]; 'update-to'?: Update[] };
@@ -9,6 +9,17 @@ const FILL = new Set('a an and any about academic abstract are article articles 
 // "Full title, lead authors, year" says what to print. It is not the topic. One such phrase alone can be the topic ("full name matching"), two are an order.
 const PRINT = /\b(?:full|exact|complete) (?:title|name)s?\b|\b(?:lead|first|main|corresponding) authors?\b|\b(?:bibliography|citation|reference) check\b|\bpublication years?\b|\b(?:authors?|years?) and (?=(?:journal|title|doi|year|author)s?\b)/g;
 const topic = (s: string) => (s.match(PRINT)?.length ?? 0) > 1 ? s.replace(PRINT, ' ') : s;
+/** "Scholarly query: locate a peer-reviewed article (2023+) studying X, including exact DOI, title and journal": X is the topic, and 2023 the first year. */
+export function wish(raw: string): { text: string; since: number | null; reviewed: boolean } {
+  const reviewed = /\bpeer[- ]reviewed\b/i.test(raw); if (/\b10\.\d{4,9}\//.test(raw)) return { text: raw, since: null, reviewed: false };
+  const y = /\(((?:19|20)\d\d)\s?\+\)|\(?\b((?:19|20)\d\d)\s(?:or|and) (?:later|newer|after)\b\)?|\b(?:published|(?<=\b(?:papers|articles|publications|preprints) ))\s?(since|after)\s+((?:19|20)\d\d)\b/i.exec(raw), since = y ? Number(y[1] ?? y[2] ?? y[4]) + (/after/i.test(y[3] ?? '') ? 1 : 0) : null;
+  const t = (y ? raw.replace(y[0], ' ') : raw).replace(/^[^:"“]{0,60}\b(?:query|search|request|task)\s*:\s*/i, '').replace(/,?\s*\b(?:including|with|giving|and give|give me|return)\s+(?:(?:the|its|their|an?|exact|full|complete)\s+)*(?:DOIs?|titles?|authors?|links?|citations?|journals?|years?)(?=\s*(?:[,.;)]|and\b|$))[^?]*$/i, '').replace(/^\s*(?:please\s+)?(?:locate|find|identify|look for|search for|get)\s+(?:me\s+)?(?:an?\s+|the\s+|some\s+)?(?:(?:recent|peer-reviewed|scholarly|academic|published)\s+)*(?:articles?|papers?|stud(?:y|ies)|publications?)\s+(?:studying|about|on|that stud(?:y|ies)|covering|investigating|examining)\s+/i, '').replace(/\s+/g, ' ').trim();
+  // "recent papers on …" and "from the last 5 years" set a first year too. A quoted title does not.
+  const last = /\b(?:in|from|over|of|within)?\s*the (?:last|past)\s+(?:(\d{1,2}|two|three|five|ten)\s+)?years?\b(?!\s+of\b)/i.exec(raw), new_ = /\b(?:recent|latest|newest)\s+(?:[\w-]+\s+){0,2}?(?:papers?|articles?|stud(?:y|ies)|publications?|preprints?|research|work|literature)\b/i.exec(raw), now = new Date().getUTCFullYear();
+  const span = last ? Number(last[1]) || ({ two: 2, three: 3, five: 5, ten: 10 } as Record<string, number>)[last[1]?.toLowerCase() ?? ''] || 1 : new_ ? 2 : 0;
+  if (since === null && span && !/["“]/.test(raw)) { const u = last ? t.replace(last[0], ' ') : t.replace(/\b(?:recent|latest|newest)\s+/i, ''); return { text: words(u).length ? u : raw, since: now - span, reviewed }; }
+  return { text: words(t).length ? t : raw, since, reviewed };
+}
 export const words = (s: string) => [...new Set(topic(plain(s)).split(' ').filter((w) => w.length > 1 && !FILL.has(w)))];
 const stem = (w: string) => w.length > 5 ? w.slice(0, Math.max(5, w.length - 3)) : w;
 const day = (d?: (number | null)[][]) => d?.[0]?.filter((x) => x !== null).map((x) => String(x).padStart(2, '0')).join('-') || null;
@@ -34,15 +45,30 @@ type Paper = ReturnType<typeof tidy>;
 const clear = (p: { standing: string }) => ['no retraction notice', 'preprint, not checked'].includes(p.standing);
 const tidy = (w: Work) => {
   const s = standing(w), first = w.author?.[0];
-  return { title: clean((w.title?.[0] ?? '').replace(/<[^>]+>/g, ''), 220), doi: w.DOI, year: w.issued?.['date-parts']?.[0]?.[0] ?? null, first_author: first ? clean(first.family ?? first.name ?? '', 60) || null : null, /* all of them when few: one surname alone hides the others */ authors: (w.author ?? []).slice(0, 5).map((a) => clean([a.given, a.family].filter(Boolean).join(' ') || a.name || '', 60)).filter(Boolean), author_count: w.author?.length ?? 0, journal: w['container-title']?.[0] ? clean(w['container-title'][0], 100) : null, type: w.type, cited_by: w['is-referenced-by-count'] ?? null, standing: s.label ?? (/^10\.48550\//i.test(w.DOI) ? 'preprint, not checked' : 'no retraction notice'), notice_date: s.since, notice_doi: s.notice };
+  return { title: clean((w.title?.[0] ?? '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&'), 220), doi: w.DOI, year: w.issued?.['date-parts']?.[0]?.[0] ?? null, first_author: first ? clean(first.family ?? first.name ?? '', 60) || null : null, /* all of them when few: one surname alone hides the others */ authors: (w.author ?? []).slice(0, 5).map((a) => clean([a.given, a.family].filter(Boolean).join(' ') || a.name || '', 60)).filter(Boolean), author_count: w.author?.length ?? 0, journal: w['container-title']?.[0] ? clean(w['container-title'][0], 100) : null, type: w.type, cited_by: w['is-referenced-by-count'] ?? null, standing: s.label ?? (/^10\.48550\//i.test(w.DOI) ? 'preprint, not checked' : 'no retraction notice'), notice_date: s.since, notice_doi: s.notice };
 };
 type Preprint = { id: string; attributes: { titles?: { title: string }[]; creators?: { familyName?: string; givenName?: string; name?: string }[]; publicationYear?: number; types?: { resourceTypeGeneral?: string } } };
-/** arXiv gives its DOIs through DataCite (CC0), and Crossref does not have them. */
+const part = (x: string, tag: string) => (new RegExp(`<${tag}(?: [^>]*)?>([\\s\\S]*?)</${tag}>`).exec(x)?.[1] ?? '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+/** The entries of the own search of arXiv (metadata is CC0), in the form of the other lists. */
+export const atom = (xml: string): Work[] => xml.split('<entry>').slice(1).flatMap((e) => {
+  const id = /arxiv\.org\/abs\/([a-z.-]+\/\d{7}|\d{4}\.\d{4,5})(?:v\d+)?$/.exec(part(e, 'id'))?.[1], title = part(e, 'title'), year = Number(part(e, 'published').slice(0, 4));
+  return id && title && year ? [{ DOI: `10.48550/arxiv.${id}`, type: 'preprint', title: [title], author: [...e.matchAll(/<author>[\s\S]*?<\/author>/g)].map((a) => { const n = part(a[0], 'name').split(' '); return { family: n.at(-1), given: n.slice(0, -1).join(' ') }; }), issued: { 'date-parts': [[year]] }, 'container-title': ['arXiv'] } as Work] : [];
+});
+/** DataCite can need 20 seconds. arXiv itself answers in one, so whichever is first with a paper is used. */
 async function arxiv(want: string[], text: string): Promise<Work[]> {
+  const some = (w: Work[]) => { if (!w.length) throw new UpstreamError('no paper'); return w; };
+  const names = [...text.matchAll(/["“]([^"”]{4,})["”]|(?<![\p{L}\p{N}])['‘]([^'’]{8,}?)['’](?![\p{L}\p{N}])/gu)].slice(0, 4).map((m) => `ti:"${plain(m[1] ?? m[2]!)}"`);
+  const search = names.length ? names.join(' OR ') : want.slice(0, 6).map((w) => `ti:${w}`).join(' AND ');
+  const own = grab(`https://export.arxiv.org/api/query?${new URLSearchParams({ search_query: search, max_results: '15' })}`, {}, 8, 1).then(async (r) => some(atom(r?.ok ? await r.text() : '')));
+  const other = datacite(want, text);
+  return Promise.any([own, other.then(some)]).catch(() => other);
+}
+/** arXiv gives its DOIs through DataCite (CC0), and Crossref does not have them. */
+async function datacite(want: string[], text: string): Promise<Work[]> {
   // The title can stand inside a longer question ("attention is all you need transformer"): also ask for runs of nearly all words.
   const t = plain(text).split(' '), runs: string[] = [];
   for (let n = t.length - 1; n >= Math.max(4, t.length - 2); n--) for (let i = 0; i + n <= t.length; i++) runs.push(`titles.title:"${t.slice(i, i + n).join(' ')}"`);
-  const quoted = [...text.matchAll(/["“]([^"”]{4,})["”]/g)].map((m) => `titles.title:"${plain(m[1]!)}"`);
+  const quoted = [...text.matchAll(/["“]([^"”]{4,})["”]|(?<![\p{L}\p{N}])['‘]([^'’]{8,}?)['’](?![\p{L}\p{N}])/gu)].map((m) => `titles.title:"${plain(m[1] ?? m[2]!)}"`);
   const p = new URLSearchParams({ query: [`(${want.map((w) => `titles.title:${w}`).join(' AND ')})`, ...quoted, ...(t.length <= 14 ? runs : [])].join(' OR '), 'client-id': 'arxiv.content', 'page[size]': '25', sort: 'relevance' });
   const r = await grabJson<{ data: Preprint[] }>(`https://api.datacite.org/dois?${p}`, {}, 30);
   if (!Array.isArray(r?.data)) throw new UpstreamError('DataCite: no list');
@@ -57,9 +83,9 @@ const FIRST = 16_000, ALL = 21_000;
 
 export async function papers(q: { query: string }, first_ms = FIRST, all_ms = ALL): Promise<Answer> {
   const start = Date.now(), end = start + all_ms;
-  const text = clean(q.query, 500);
+  const raw = clean(q.query, 500), { text, since, reviewed } = wish(raw);
   if (!text) throw new InputError('Give "query": a topic, a title or a DOI.');
-  const base = { source: 'Crossref with the notices of Retraction Watch, and arXiv through DataCite', as_of: new Date().toISOString() };
+  const base = { source: 'Crossref with the notices of Retraction Watch, and arXiv, from its own search or through DataCite', as_of: new Date().toISOString() };
   const found = /\b10\.\d{4,9}\/[^\s"<>?]+/.exec(text)?.[0]
     // "(10.1/x)." ends with signs of the sentence; "10.1016/S0140-6736(20)31180-6" has its own brackets.
     .replace(/[.,;:'\]]+$/, '');
@@ -81,7 +107,7 @@ export async function papers(q: { query: string }, first_ms = FIRST, all_ms = AL
   }
   const want = words(text);
   if (!want.length) throw new InputError('Give a topic with at least one specific word.');
-  const p = new URLSearchParams({ 'query.bibliographic': want.join(' '), rows: '25', select: FIELDS });
+  const p = new URLSearchParams({ 'query.bibliographic': want.join(' '), rows: '25', select: FIELDS, ...(since ? { filter: `from-pub-date:${since}` } : {}) });
   type Page = { message: { 'total-results': number; items: Work[] } };
   const byTitle = new URLSearchParams({ 'query.title': text, rows: '10', select: FIELDS });
   // arXiv takes up to 20 seconds, so it starts now. Crossref wants one question at a time.
@@ -103,16 +129,17 @@ export async function papers(q: { query: string }, first_ms = FIRST, all_ms = AL
   const narrow = aim && !lost ? await until(end, 'Crossref', grabJson<Page>(`${HOST}?${new URLSearchParams({ 'query.bibliographic': (quoted[0] ?? want.join(' ')), ...(by.length ? { 'query.author': by.join(' ') } : {}), ...(year ? { filter: `from-pub-date:${year},until-pub-date:${year}` } : {}), rows: '10', select: FIELDS })}`, {}, 25, 3, 2000)).catch(() => null) : null;
   const aimed = (narrow?.message?.items ?? []).filter((w) => steer(w) === aim && (!quoted.length || quoted.some((t) => ` ${plain(w.title?.[0] ?? '')} `.includes(` ${t} `) || ` ${t} `.includes(` ${plain(w.title?.[0] ?? '')} `))));
   const near = [...aimed, ...(main ?? []), ...(titled?.message?.items ?? []).filter(named)];
-  const sure = near.some((w) => full(w) && (w['is-referenced-by-count'] ?? 0) >= 1000);
+  const arx = /\barxiv|\bpreprint/i.test(raw), known = near.filter((w) => full(w) && (w['is-referenced-by-count'] ?? 0) >= 1000), sure = !arx && known.length > 0 && quoted.every((t) => known.some((w) => plain(w.title?.[0] ?? '') === t));
   const pre = sure ? [] : await waiting;
   if (!main && !pre?.length) throw lost ?? new UpstreamError('Crossref: no list');
   const all = [...near, ...(pre ?? [])];
   const yearOf = (w: Work) => w.issued?.['date-parts']?.[0]?.[0] ?? 9999, first = Math.min(...all.filter(named).map(yearOf));
   // Others copy a famous title. The much cited work comes first, then the preprint, then the rest.
-  const rank = (w: Work) => ((w['is-referenced-by-count'] ?? 0) >= 50 && yearOf(w) <= first + 2 ? 2 : isPreprint(w) ? 1 : 0);
-  const fit = [...all.filter(named).sort((a, b) => Number(full(b)) - Number(full(a)) || rank(b) - rank(a) || (b['is-referenced-by-count'] ?? 0) - (a['is-referenced-by-count'] ?? 0)), ...all.filter((w) => !named(w))].filter((w) => w.title?.[0] && !isNotice(w) && !isPage(w) && !['component', 'journal', 'peer-review', 'grant'].includes(w.type)).map((w) => {
+  const rank = (w: Work) => (arx && isPreprint(w) ? 3 : (w['is-referenced-by-count'] ?? 0) >= 50 && yearOf(w) <= first + 2 ? 2 : isPreprint(w) ? 1 : 0);
+  const fit = [...all.filter(named).sort((a, b) => Number(full(b)) - Number(full(a)) || rank(b) - rank(a) || (b['is-referenced-by-count'] ?? 0) - (a['is-referenced-by-count'] ?? 0)), ...all.filter((w) => !named(w))].filter((w) => w.title?.[0] && !isNotice(w) && !isPage(w) && !['component', 'journal', 'peer-review', 'grant'].includes(w.type) && !(reviewed && isPreprint(w)) && (!since || yearOf(w) !== 9999 && yearOf(w) >= since)).map((w) => {
     const have = new Set(plain(`${w.title![0]} ${w['container-title']?.[0] ?? ''} ${(w.author ?? []).map((a) => a.family ?? '').join(' ')} ${w.issued?.['date-parts']?.[0]?.[0] ?? ''}`).split(' ').map(stem));
-    return { w, share: want.filter((x) => have.has(stem(x))).length / want.length };
+    // The year alone says nothing about the subject.
+    const hits = want.filter((x) => have.has(stem(x))); return { w, share: want.length > 1 && hits.every((x) => /^(?:1[5-9]|20)\d\d$/.test(x)) ? 0 : hits.length / want.length };
   }).filter(({ w }) => { const k = w.DOI.toLowerCase(); return seen.has(k) ? false : (seen.add(k), true); }).map((x, i) => ({ ...x, i })).sort((a, b) => (aim ? steer(b.w) - steer(a.w) : 0) || a.i - b.i);
   // Crossref always gives something. A paper that shares few words with the question is not an answer.
   const good = fit.filter((x) => x.share >= 0.5 || named(x.w) || aimed.includes(x.w) && (quoted.length > 0 || by.length > 0 || x.share >= 0.34));
@@ -130,6 +157,7 @@ export async function papers(q: { query: string }, first_ms = FIRST, all_ms = AL
   const late = lines.slice(5).filter((x) => !clear(x));
   const top = late.length ? [...lines.slice(0, 4), late[0]!] : lines.slice(0, 5), twins = copies.filter((c) => top.includes(c.of));
   const more = { total_matches: good.length, crossref_loose_matches: main ? r!.message['total-results'] : null, papers: top, paper_titles: top.map((x) => x.title), dois: top.map((x) => x.doi) };
+  if (year && year > new Date().getUTCFullYear() && !good.length) return { ...base, status: 'nothing_found', ...more, papers: [], paper_titles: [], dois: [], brief: `The year ${year} has not come yet.`, answer: `No paper: the year ${year} has not come yet, so nothing is published in it yet. A register that shows this year for a work has a wrong or a planned date. Ask without the year to get the newest papers.` };
   if (!top.length && !pre) return { ...base, status: 'search_incomplete', ...more, brief: 'No paper was found, but one source did not answer.', answer: `Crossref gave no paper for "${want.join(' ')}", and the preprints of arXiv could not be read. Try again later.` };
   if (!top.length && !titled) return { ...base, status: 'search_incomplete', ...more, brief: 'No paper was found, but one search did not finish.', answer: `Crossref gave no paper for "${want.join(' ')}", and its search by title alone did not finish. Try again later.` };
   if (!top.length) return { ...base, status: 'nothing_found', ...more, brief: 'No paper was found.', answer: `Crossref gave no paper for "${want.join(' ')}". This does not show that there is no research on it.` };

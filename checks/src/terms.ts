@@ -25,6 +25,8 @@ const dated = (t: string) => {
 /** How long a return may take, by the question. */
 export function windowOf(t: string): number | null {
   const m = /\b(\d{1,3})[\s-]*(day|week|month)s?[\s-]+(?:\w+[\s-]+){0,2}?(?:returns?|refunds?|window|money[- ]back|exchange|policy)\b/i.exec(t) ?? /\b(?:returns?|refunds?|refundable|returnable|window|accepted|policy|exchanges?)\b[^.;?!]{0,45}?\b(?:within|for|is|of|up to|:|until)\s+(\d{1,3})[\s-]*(day|week|month)s?\b(?!\s+(?:ago|old|late))/i.exec(t) ?? /\b(?:returns?|returned|accepted|allowed)\b[^.;?!]{0,40}\b(?:through|until|up to|by)\s+(?=day\s+\d)(?:day\s+)(\d{1,3})(?=\s)()/i.exec(t) ?? /\bwithin\s+(\d{1,3})[\s-]*(?:calendar\s+|consecutive\s+)?(day|week|month)s?\s+(?:of|from|after)\s+(?:the\s+)?(?:delivery|purchase|receipt|receiving|arrival|order)\b/i.exec(t) ?? /(?<!\b(?:payment|credit|net|loan|warranty|delivery|shipping|invoice)\s)\b(?:terms|rules?|conditions|policy)\b\s*:?\s*(\d{1,3})[\s-]*(day|week|month)s?\b(?!\s+(?:ago|old|late))/i.exec(t);
+  const gives = m ? null : /\b(?:shop|store|seller|retailer|merchant|they|policy)\s+(?:gives?|allows?|offers?|has|grants?)\s+(?:me\s+|you\s+|us\s+|customers\s+)?(\d{1,3})[\s-]*(day|week|month)s?\b(?!\s+(?:to pay|of credit|warranty|credit|for payment|delivery))/i.exec(t);
+  if (gives && /\breturn/i.test(t)) return Number(gives[1]) * UNIT[gives[2]!.toLowerCase()]!;
   return m ? Number(m[1]) * UNIT[(m[2] || 'day').toLowerCase()]! : null;
 }
 /** How many days have gone. */
@@ -43,7 +45,7 @@ const LAW = 'https://europa.eu/youreurope/citizens/consumers/shopping/returns/in
 
 export function returnTerms(asked: string, now = Date.now()): Answer | null {
   const t = dated(asked).replace(/(\d)\s?(?:percent|per cent)\b/gi, '$1%');
-  const span = windowOf(t), past = gone(t, now), u = unitOf(t), sums = money(t), as_of = new Date(now).toISOString(), base = { verified: false, source: FROM, as_of, sources: [] as string[], conditions: [] as string[], return_window_days: span };
+  const span = windowOf(t), went = gone(t, now), first = /\b(?:(?:purchase|delivery|day of (?:purchase|delivery)|that day|the same day)(?:\s+(?:day|date))?)\s+(?:(?:counts?|counting|counted|is|being)\s+)?(?:as\s+)?(?:day (?:1|one)|the first day)\b/i.test(t) && !/\b(?:after|not)\s+(?:the\s+)?(?:purchase|delivery|day of (?:purchase|delivery))/i.test(t), past = went && first ? { days: went.days + 1, how: `${went.how.replace(/^\d+ days?/, `${went.days + 1} days`)}, with the first day counted,` } : went, u = unitOf(t), sums = money(t), as_of = new Date(now).toISOString(), base = { verified: false, source: FROM, as_of, sources: [] as string[], conditions: [] as string[], return_window_days: span };
   const faulty = /\b(?:faulty|defective|defect|broken|fault|damaged|does not work|doesn't work|stopped working|not as described|wrong item)\b/i.test(t) && !/\b(?:not|no|isn't|without) (?:a |any )?(?:faulty|defective|defects?|broken|faults?|damaged?)\b/i.test(t), opened = /\b(?:opened|used|worn|washed|assembled)\b/i, shut = /\b(?:unopened|unused|unworn|sealed|not opened|never (?:opened|used|worn))\b/i;
   // A web shop in the EU: the law gives 14 days, whatever the shop says.
   if (EU.test(t) && /\b(?:online|internet|web ?s(?:ite|hop)|e-?shop|website|ordered|app)\b/i.test(t) && !faulty) {

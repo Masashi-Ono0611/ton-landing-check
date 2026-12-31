@@ -30,6 +30,15 @@ export function zone(text: string): Zone | null {
   return null;
 }
 
+export function daySaid(text: string, zone: string, now: number): string | null {
+  const t = text.toLowerCase(), day = /\b(yesterday|today|tomorrow)\b/.exec(t)?.[1], clock = /\b(noon|midday)\b|\b(1[0-2]|0?[1-9])(?::([0-5]\d))?\s?([ap])\.?m\b|\b([01]?\d|2[0-3]):([0-5]\d)\b/.exec(t);
+  // Another zone, a range of hours or an offset is more than this reads.
+  if (/\b(?:e[sd]?t|c[sd]t|m[sd]t|p[sd]t|bst|cest?|jst|ist)\b|\b(?:utc|gmt)\s*[+-]|\bfrom\s+\d|\bbetween\s+\d|\d\s*(?:-|to|until)\s*\d/.test(t.replace(/\d{4}-\d\d-\d\d/g, ' '))) return null;
+  if (!day || !clock || /\b\d{4}-\d\d-\d\d\b/.test(t)) return null;
+  const utc = /\b(?:utc|gmt)\b/.test(t), base = localDay(now, utc ? 'UTC' : zone), date = new Date(Date.parse(base) + { yesterday: -1, today: 0, tomorrow: 1 }[day]! * 86_400_000).toISOString().slice(0, 10);
+  const hour = clock[1] ? 12 : clock[2] ? Number(clock[2]) % 12 + (clock[4] === 'p' ? 12 : 0) : Number(clock[5]);
+  return `${date}T${String(hour).padStart(2, '0')}:${clock[3] ?? clock[6] ?? '00'}${utc ? 'Z' : ''}`;
+}
 /** The start of the interval. A clock time without a zone is taken as the time of the market, and the answer says so. */
 export function start(text: string, z: string): { ms: number; assumed: boolean } {
   const t = clean(text, 300);
@@ -165,7 +174,9 @@ export async function power(q: { node_or_zone: string; interval_start: string; q
   if (!z) return { status: 'not_covered', node_or_zone: clean(q.node_or_zone), interval_start: null, ...none, answer: `"${clean(q.node_or_zone, 60)}" is not a place that we read. We read California (CAISO nodes, hubs NP15, SP15, ZP26), New York (NYISO zones), Great Britain, Sweden, Norway and some other European bidding zones. We do not give the price of a nearby market in its place.` };
   // A full time anywhere in what was sent is the hour that is asked: "for the hour beginning 2026-12-15T14:00:00-05:00".
   const stamp = [q.interval_start, q.question ?? '', q.node_or_zone].map((t) => STAMP.exec(t)?.[0]).find(Boolean) ?? hourSaid(q.question ?? '');
-  const h = stamp ? { text: stamp, taken: false } : hourIn(q.interval_start || q.node_or_zone, z.zone, now), s = start(h.text, z.zone);
+  // "yesterday at noon" and "tomorrow at 6 pm" are days of the market.
+  const said = stamp ? null : daySaid(`${q.interval_start} ${q.question ?? ''}`, z.zone, now);
+  const h = said ? { text: said, taken: false } : stamp ? { text: stamp, taken: false } : hourIn(q.interval_start || q.node_or_zone, z.zone, now), s = start(h.text, z.zone);
   const day = localDay(s.ms, z.zone);
   const at = new Date(s.ms).toISOString();
   const gb = z.grid === 'GB', kind = gb ? 'market index' : 'day-ahead';

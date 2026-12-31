@@ -1,6 +1,6 @@
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 import { elsewhere, frontDoor, type Place } from './elsewhere.ts';
-import { grab, list, plain } from './get.ts';
+import { grab, grabJson, list, plain } from './get.ts';
 import { health } from './health.ts';
 import { cached, ago, type Open } from './price.ts';
 import { findPage, read, type Component } from './sla.ts';
@@ -25,7 +25,7 @@ async function cloud(page: Page, region: string | null): Promise<Cloud> {
   const w = page.workspace, r = await read<Google[]>(w ? 'www.google.com' : 'status.cloud.google.com', w ? '/appsstatus/dashboard/incidents.json' : '/incidents.json', 12); if (!Array.isArray(r) || !r.length) throw new UpstreamError('Google: no list');
   return { at: w ? 'https://www.google.com/appsstatus/dashboard/summary' : 'https://status.cloud.google.com/', open: googleOpen(r) };
 }
-export const siteOf = (t: string) => { const m = /\bhttps?:\/\/[^\s"'<>)]+/i.exec(t)?.[0] ?? /(?<![\w.@+-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|org|net|io|dev|ai|app|co|gov|edu|info|cloud|xyz|me|tv|uk|de|fr|jp|eu|ca|au|in|us|ch|nl|se|no|it|es|br)(?:\/[^\s"'<>)]*)?(?![\w-]|\.\w|[\w.-]*@)/i.exec(t)?.[0] ?? null; return m && m.replace(/[.,;:!?]+$/, ''); };
+export const siteOf = (t: string) => { const m = /\bhttps?:\/\/[^\s"'`<>)]+/i.exec(t)?.[0] ?? /(?<![\w.@+-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|org|net|io|dev|ai|app|co|gov|edu|info|cloud|xyz|me|tv|uk|de|fr|jp|eu|ca|au|in|us|ch|nl|se|no|it|es|br)(?:\/[^\s"'`<>)]*)?(?![\w-]|\.\w|[\w.-]*@)/i.exec(t)?.[0] ?? null; return m && m.replace(/[.,;:!?]+$/, ''); };
 /** "Is Slack down?" names no address. The name with ".com" is a guess, and the answer says which address was asked. */
 export const guessed = (t: string) => { const m = /^\W*(?:is|are|check (?:if|whether)|has|can you check (?:if|whether))\s+(?:the\s+)?([a-z][a-z0-9]{2,20})(?:'s)?(?:\s+(?:website|site|app|service|api|servers?|platform))?\s+(?:is\s+)?(?:currently\s+|really\s+|still\s+)?(?:down|up|online|offline|working|available|reachable|operational|running|having|experiencing|back)\b/i.exec(t)?.[1]?.toLowerCase(); return m && !/^(?:my|our|your|this|that|the|there|any|server|website|site|service|internet|network|system|app|api|host|database|everything|anything|email|wifi|production|staging|all|it|its)$/.test(m) ? `${m}.com` : null; };
 /** Statuspage writes times with the offset of the company. */
@@ -107,7 +107,10 @@ export async function down(q: { question: string }, open: Open = new Map(), now 
     const ok = seen.status === 'healthy', bad = seen.status === 'unhealthy';
     // Who gives an address wants the result of that address first.
     const host = clean(site!.replace(/^https?:\/\//i, '').replace(/\/.*$/, ''), 80), told3 = list(places.map((p) => `${placeName(p.country)} (${p.code === null ? 'no answer' : `HTTP ${p.code}${p.ms === null ? '' : `, ${Math.round(p.ms)} ms`}`})`));
-    if (silent && places.length > 1) {
+    // A name that nobody registered is not down. It does not exist, and that is the likely typing error.
+    const nobody = silent && !open3.length && /^[a-z0-9.-]+\.[a-z][a-z0-9-]+$/i.test(host) && await grabJson<{ Status?: number; Answer?: unknown[] }>(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`, { headers: { accept: 'application/dns-json' } }, 5, 1).then((r) => r?.Status === 3 && !r.Answer?.length, () => false);
+    if (nobody) front.push(`${host} does not exist: the domain name system knows no such name, so no site can answer there. Check the spelling. If it worked before, the name may have expired or been removed.`);
+    else if (silent && places.length > 1) {
       front.push(open3.length === places.length ? `${host} is up: it answers in ${told3}.` : open3.length ? `${host} answers in some places and not in others: ${told3}.` : `${host} is down for everybody we could ask: ${told3}, and our own request got no answer either.`);
       if (open3.length) front.push('It gave no answer to our own request, so it probably drops requests from networks of cloud providers. If it does not open for you, look at your own network first.');
       if (deep) front.push(`They asked for the front page only, so we cannot say if ${clean(site!, 100)} itself works.`);

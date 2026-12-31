@@ -46,7 +46,8 @@ export function readScan(text: string): Port[] {
   const rows = [...text.matchAll(new RegExp(`(?<![\\d.])(\\d{1,5})\\s*/\\s*(tcp|udp)\\s+${STATE}\\b[ \\t]*([^\\n]*?)(?=[,;]?\\s*\\b\\d{1,5}\\s*/\\s*(?:tcp|udp)\\b|\\n|$)`, 'gi'))];
   for (const m of rows) {
     const [, name = '', more = ''] = /^([a-z][\w?/.-]*)?\s*(.*)$/i.exec(m[4]!.trim()) ?? [];
-    add(row(+m[1]!, m[2]!, stateOf(m[3]!), name, more));
+    // In a sentence the next words are no version of the program: "3306/tcp open mysql and", "443/tcp open https on our web server".
+    const prep = /^(?:to|from|by)$/i.test(name); add(row(+m[1]!, m[2]!, stateOf(m[3]!), /^(?:and|or|on|in|at|but|with|to|from|for|is|are|was|were|by|which|that)$/i.test(name) ? '' : name, prep || /^(?:and|or|on|in|at|but|with|while|for|to|is|are|was|were|from|which|that)\b/i.test(more) ? '' : more.replace(/[,;]?\s+\b(?:and|but|on (?:our|my|the|a|this))\b.*$/i, '')));
   }
   // "tcp|22|open", also when the lines ran together.
   for (const m of text.matchAll(/(?<![\w])(tcp|udp)\s*[|,;\t]\s*(\d{1,5})\s*[|,;\t]\s*(open|closed|filtered)\b(?:[ \t]*[|,;\t][ \t]*(?!(?:tcp|udp)\b)([\w.-]{2,30}))?/gi)) { rows.push(m); add(row(+m[2]!, m[1]!, stateOf(m[3]!), m[4] ?? '')); }
@@ -67,11 +68,15 @@ export function readScan(text: string): Port[] {
 }
 
 /** The ports that a policy in the text allows. Null: no policy stands there. */
-export function allowedIn(text: string): { list: string[]; fits(p: Port): boolean; rest: string } | null {
-  const m = /(?<!\b(?:not|never|don't|doesn't|no)\s+)\b(?:allow(?:s|ed|ing)?|permit(?:s|ted|ting)?)\b(?:\s+(?:only|ports?|inbound|open|are|is|just))*\s*:?\s*((?:(?:(?:tcp|udp)\s+)?(?:ports?\s+)?\d{1,5}(?:\s*\/\s*(?:tcp|udp))?(?:\s*\([^)]*\))?(?:\s+for\s+(?:[a-z-]+\s?){1,4}?)?\s*(?:,\s*(?:and\s+)?|and\s+|&\s*)?)+)/i.exec(text) ?? /\bonly\s+(?:ports?\s+)?((?:\d{1,5}(?:\s*(?:,|and|&)\s*)*)+)\s*(?:is|are|may be|should be|must be)?\s*(?:allowed|permitted|open)/i.exec(text) ?? /\b(?:policy|rule)\b(?:\s+(?:is|says))?\s*:?\s*only\s+(?:ports?\s+)?((?:\d{1,5}(?:\s*\/\s*(?:tcp|udp))?(?:\s*(?:,|and\b|&)\s*)*)+)(?=[.;,]|\s|$)/i.exec(text);
+export function allowedIn(text: string): { list: string[]; fits(p: Port): boolean; rest: string; wide: string[] } | null {
+  const m = /(?<!\b(?:not|never|don't|doesn't|no)\s+)\b(?:allow(?:s|ed|ing)?|permit(?:s|ted|ting)?)\b(?:\s+(?:only|ports?|inbound|open|are|is|just))*\s*:?\s*((?:(?:(?:tcp|udp)\s+)?(?:ports?\s+)?\d{1,5}(?:\s*\/\s*(?:tcp|udp))?(?:\s*\([^)]*\))?(?:\s+for\s+(?:[a-z-]+\s?){1,4}?)?(?:\s+from\s+(?:the\s+|our\s+)?[a-z][\w-]*(?:\s+(?!and\b)[a-z][\w-]*){0,3})?\s*(?:,\s*(?:and\s+)?|and\s+|&\s*)?)+)/i.exec(text) ?? /\bonly\s+(?:ports?\s+)?((?:\d{1,5}(?:\s*(?:,|and|&)\s*)*)+)\s*(?:is|are|may be|should be|must be)?\s*(?:allowed|permitted|open)/i.exec(text) ?? /\b(?:policy|rule)\b(?:\s+(?:is|says))?\s*:?\s*only\s+(?:ports?\s+)?((?:\d{1,5}(?:\s*\/\s*(?:tcp|udp))?(?:\s*(?:,|and\b|&)\s*)*)+)(?=[.;,]|\s|$)/i.exec(text);
   if (!m) return null;
-  const all = [...m[1]!.replace(/\([^)]*\)/g, ' ').matchAll(/(?:\b(tcp|udp)\s+(?:ports?\s+)?)?(\d{1,5})(?:\s*\/\s*(tcp|udp))?/gi)].map((x) => ({ port: +x[2]!, proto: (x[1] ?? x[3])?.toLowerCase() ?? null }));
-  return { list: [...new Set(all.map((x) => `${x.port}${x.proto ? `/${x.proto}` : ''}`))], fits: (p) => all.some((x) => x.port === p.port && (!x.proto || x.proto === p.proto)), rest: `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}` };
+  const all = [...m[1]!.replace(/\([^)]*\)/g, ' ').replace(/\bfrom\s+(?:the\s+|our\s+)?(?:(?!and\b)[a-z][\w-]*\s*)+/gi, ' ').matchAll(/(?:\b(tcp|udp)\s+(?:ports?\s+)?)?(\d{1,5})(?:\s*\/\s*(tcp|udp))?/gi)].map((x) => ({ port: +x[2]!, proto: (x[1] ?? x[3])?.toLowerCase() ?? null }));
+  const rest = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`;
+  // "22 from the admin network only", and the scan says "22 open to the internet": the port is allowed, but not for everybody.
+  const only = [...m[1]!.matchAll(/(?:\b(tcp|udp)\s+(?:ports?\s+)?)?(\d{1,5})(?:\s*\/\s*(tcp|udp))?\s+from\s+((?:the\s+|our\s+)?(?:(?!and\b)[a-z][\w-]*\s*)+)/gi)].map((x) => ({ port: +x[2]!, proto: (x[1] ?? x[3])?.toLowerCase() ?? null, who: x[4]!.trim().replace(/\s+only$/i, '') })).filter((x) => !/\b(?:internet|anywhere|everywhere|world|any)\b/i.test(x.who));
+  const wide = only.filter((x) => new RegExp(`(?<!\\d)${x.port}(?!\\d)(?:\\s*/\\s*(?:tcp|udp))?[^.,;\\d]{0,40}\\b(?:internet|anywhere|everyone|everybody|the world|public(?:ly)?|any (?:source|address|host|ip)|all (?:sources|addresses|hosts|ips)|0\\.0\\.0\\.0)`, 'i').test(rest.replace(/\b(?:not|never)\b[^.;,]*|\bonly from\b[^.;,]*/gi, ' ')));
+  return { list: [...new Set(all.map((x) => `${x.port}${x.proto ? `/${x.proto}` : ''}${only.some((o) => o.port === x.port && o.proto === x.proto) ? ` (from ${only.find((o) => o.port === x.port && o.proto === x.proto)!.who})` : ''}`))], fits: (p) => !wide.some((x) => x.port === p.port && (!x.proto || x.proto === p.proto)) && all.some((x) => x.port === p.port && (!x.proto || x.proto === p.proto)), rest, wide: wide.map((x) => `${x.port} is allowed only from ${x.who}, and the text says that it is open to everybody`) };
 }
 /** Cloudflare lists these addresses as its own edge. It answers there on the web ports for all of its customers. */
 export const EDGE = ['173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18', '108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13', '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22'], WEB = [80, 443, 8080, 8443];
@@ -118,7 +123,7 @@ export async function ports(q: { question: string }, dial: Dial = live): Promise
     // Whole sentences, as an analyst would write them, and the result first.
     const most = worst ?? by('medium', open)[0], ask = !rule && !!most && open.length > 1 && /\b(?:biggest|greatest|highest|worst|main|most (?:serious|dangerous|critical|urgent))\b[^.?]{0,30}\b(?:risk|danger|exposure|threat|problem|concern|port)/i.test(text);
     const head = !open.length ? `The scan that you sent reports no open port.${rule ? ' That fits the policy.' : ''}`
-      : rule ? (over.length ? `Not compliant: ${list(over.map(say))} ${over.length > 1 ? 'are' : 'is'} open, but the policy allows only ports ${list(rule.list)}.${open.length > over.length ? ` Open and allowed: ${list(open.filter((p) => rule.fits(p)).map(say))}.` : ''}`
+      : rule ? (over.length ? `Not compliant: ${list(over.map(say))} ${over.length > 1 ? 'are' : 'is'} open, but the policy allows only ports ${list(rule.list)}.${rule.wide.length ? ` ${rule.wide.join('. ')}.` : ''}${open.length > over.length ? ` Open and allowed: ${list(open.filter((p) => rule.fits(p)).map(say))}.` : ''}`
         // A filtered port gave no clear answer. That is no proof of a closed port, and no proof of an open one.
         : v === 'not_proven' ? `Not proven: the open port${open.length > 1 ? 's' : ''} that the scan confirms, ${list(open.map(say))}, ${open.length > 1 ? 'are' : 'is'} on the list that the policy allows (${list(rule.list)}), so the scan shows no breach. But it does not show that the rest is closed: ${list(unsure.map((p) => `${p.port}/${p.proto} is ${p.state}`))}, which is neither proof of a closed port nor of an open one.`
         : `Compliant: the open ports ${list(open.map((p) => String(p.port)))} are all on the list that the policy allows (${list(rule.list)}), and the scan reports no other open port.`)

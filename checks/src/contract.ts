@@ -80,7 +80,13 @@ const POWER = /^(mint\w*|pause|blacklist\w*|addBlackList|freeze\w*|wipe\w*|destr
 const IMPL = '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc', BEACON = '0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d50', OLD_IMPL = '0x7050c9e0f4ca769c69bd3a8ef740bc37934f8e2c036e5a723fd8ee048ed3f8c3';
 const files = (s: Sourcify | null) => Object.entries(s?.sources ?? {}).filter(([p]) => !/openzeppelin|node_modules|solmate|solady|^@/i.test(p)).map(([, v]) => v.content ?? '').join('\n').slice(0, 600_000);
 
-export async function contract(q: { contract: string; chain: string }, now = Date.now()): Promise<Answer> {
+/** "Can the owner freeze my coins?" We see only names of functions, so the answer says that. */
+export const freeze = (asked: string, powers: string[] | null): string => {
+  if (!powers || !/\b(?:can|could|may|able|possible|power)\b[^?]*\b(?:freeze|block|blacklist|seize|lock)\b/i.test(asked)) return '';
+  const all = powers.filter((p) => /pause|freeze(?:Trading|All|Transfers|Token)/i.test(p)), one = powers.filter((p) => /black|freeze|wipe/i.test(p) && !all.includes(p));
+  return one.length ? `By the names of its functions, yes: ${list(one)} can stop single addresses. We read the names and did not run them. ` : all.length ? `It has ${list(all)}, which often stops transfers for everybody, but we did not check what it stops here. We saw no function with a usual name for freezing one address. ` : 'We found no function with a usual name for freezing in its source, but a function can have another name. ';
+};
+export async function contract(q: { contract: string; chain: string; question?: string }, now = Date.now()): Promise<Answer> {
   const as_of = new Date(now).toISOString(), say = (f: Finding) => `${f.name}${f.swc ? ` (${f.swc})` : ''} in ${f.where}, ${f.level}: ${f.why}. Fix: ${f.fix}.`;
   if (q.contract.length > 30_000) throw new InputError('"contract" is too long. Send at most 30,000 characters.');
   const from = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/.exec(q.contract.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' '))?.[0] ?? null;
@@ -112,6 +118,6 @@ export async function contract(q: { contract: string; chain: string }, now = Dat
   return {
     ...base, status: 'contract_read', name: main?.compilation?.name ? clean(main.compilation.name, 60) : null, verdict: published === null ? 'cannot be judged: the source could not be read' : published === false ? 'cannot be judged: no public source' : high ? 'review these patterns' : found.length ? 'only weak patterns found' : 'no known pattern found', risk_level: level, findings: found.slice(0, 12), finding_count: found.length, source_published: published, upgradeable, implementation: behind, owner, owner_is_single_key: owner ? !!person : null, privileged_functions: powers,
     source: `${chain} JSON-RPC and Sourcify`,
-    answer: `${main?.compilation?.name ? `${clean(main.compilation.name, 60)} at ` : ''}${address} on ${chain}: trust risk ${level}. ${notes.map((n) => (n.startsWith('owner()') ? `Its ${n}` : n[0]!.toUpperCase() + n.slice(1))).join('. ')}.${published_code ? found.length ? ` Our fixed rules marked ${found.length} place${found.length === 1 ? '' : 's'} to review: ${found.slice(0, 4).map((f) => `${f.name}${f.swc ? ` (${f.swc})` : ''} in ${f.where}`).join('; ')}. A mark is a pattern in the text and can be harmless in its context.` : ' Our fixed rules found no known bad pattern in the source.' : ''} Published source is not the same as safe source, and this is not a full audit.`,
+    answer: `${freeze(q.question ?? q.contract, published ? powers : null)}${main?.compilation?.name ? `${clean(main.compilation.name, 60)} at ` : ''}${address} on ${chain}: trust risk ${level}. ${notes.map((n) => (n.startsWith('owner()') ? `Its ${n}` : n[0]!.toUpperCase() + n.slice(1))).join('. ')}.${published_code ? found.length ? ` Our fixed rules marked ${found.length} place${found.length === 1 ? '' : 's'} to review: ${found.slice(0, 4).map((f) => `${f.name}${f.swc ? ` (${f.swc})` : ''} in ${f.where}`).join('; ')}. A mark is a pattern in the text and can be harmless in its context.` : ' Our fixed rules found no known bad pattern in the source.' : ''} Published source is not the same as safe source, and this is not a full audit.`,
   };
 }
