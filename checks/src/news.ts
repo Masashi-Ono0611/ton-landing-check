@@ -104,7 +104,9 @@ const ACT = /^(?:strikes?|walkouts?|layoffs?|recalls?|mergers?|earthquakes?|floo
 export function pick(all: Item[], k: string[], names: string[] = []): Item[] {
   if (!k.length) return all;
   const wide = k.map((w) => ALIAS[w] ?? w), re = k.map(test), must = k.map((w, n) => names.includes(w) && !WIDE[wide[n]!]);
-  const has = (i: Item, n: number) => { const h = HEAD[wide[n]!], line = `${i.text} ${i.story}`; if (h && h.test(i.category)) return 2; if (wide[n] === 'sport') return 0; return re[n]!.test(line) ? (h ? 1 : 2) : 0; };
+  // "Strikes vehicles" and "air strikes" are no walkout.
+  const labour = k.some((w) => /^strikes?$/.test(w)) && !k.some((w) => /^(?:air|drone|missile|israel\w*|russia\w*|iran\w*|ukrain\w*|gaza|military|army|lightning|earthquake)/.test(w)), blow = (s: string) => /\b(?:air|drone|missile|rocket|military|artillery)[ -]?strikes?\b|\bstrikes?\s+(?:a|an|the|on|near|off|by|at|vehicles?|several|\w+ (?:near|off))\b|\bstruck\b|\bmissiles?\b/i.test(s) && !/\b(?:workers?|unions?|staff|employees|pilots|drivers|walkout|wages?|labou?r)\b/i.test(s);
+  const has = (i: Item, n: number) => { if (labour && /^strikes?$/.test(k[n]!) && blow(`${i.text} ${i.story}`)) return 0; const h = HEAD[wide[n]!], line = `${i.text} ${i.story}`; if (h && h.test(i.category)) return 2; if (wide[n] === 'sport') return 0; return re[n]!.test(line) ? (h ? 1 : 2) : 0; };
   /* "strikes at European ports": a line without the event is about something else. */ const act = k.map((w) => ACT.test(w)); const need = k.length < 3 ? k.length : Math.ceil(k.length * 0.6), hit = all.map((i) => { const g = k.map((_, n) => has(i, n)); return { i, n: g.filter(Boolean).length, sum: g.reduce<number>((a, b) => a + b, 0), ok: g.every((x, n) => x || !must[n] && !(act[n] && act.filter(Boolean).length === 1)) }; }).filter((h) => h.ok && h.n >= need);
   return hit.sort((a, b) => b.sum - a.sum || b.i.day.localeCompare(a.i.day)).map((h) => h.i);
 }

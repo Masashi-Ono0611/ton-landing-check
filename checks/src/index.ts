@@ -1,3 +1,4 @@
+import { allowances, appliance, byRule, changeCost, position, withTax } from './briefs.ts';
 import { cannot } from './cannot.ts';
 import { add, metered, type Sums } from './budget.ts';
 import { modelFacts, modelIn } from './models.ts';
@@ -5,7 +6,7 @@ import { termVector, vectors, numeric, reshaped } from './compare.ts';
 import { asksAboutVectors, asksAboutVoice, asksForList, empty, general, about, plain, SOLE } from './plain.ts';
 import { front } from './front.ts';
 import { attribution } from './attribution.ts';
-import { air } from './air.ts';
+import { air, forMe } from './air.ts';
 import { tidied } from './tidy.ts';
 import { EXTRA, given, story, unproven, WANTS } from './given.ts';
 import { arrived, lateYet } from './arrived.ts';
@@ -40,7 +41,7 @@ import { txrisk } from './txrisk.ts';
 import { travel } from './travel.ts';
 import { cve, triage } from './cve.ts';
 import { InputError, UpstreamError, type Answer, clean } from './errors.ts';
-import { currencyOf, fx, pairOf, sources, shareOf } from './fx.ts';
+import { currencyOf, fx, pairOf, sources, shareOf, bothOf, manyOf } from './fx.ts';
 import { geo } from './geo.ts';
 import { health } from './health.ts';
 import { loader, macro, type Copy } from './macro.ts';
@@ -63,7 +64,7 @@ import { rewrite, write } from './draft.ts';
 import { upptime } from './upptime.ts';
 import { papers } from './papers.ts';
 import { binOf, listed, payment } from './payment.ts';
-import { fromPublished, onTime, promised } from './ontime.ts';
+import { fromPublished, onTime, promised, counted } from './ontime.ts';
 import { allowance, limitSaid, coldSaid, dmarcSaid, ibanSaid, rateSaid, ratio, scoreOver } from './premise.ts';
 import { UnknownPlace, countryOf, type Cities } from './place.ts';
 import { power } from './power.ts';
@@ -73,7 +74,7 @@ import { byNumber, numberOfCompany, registry, vendor } from './registry.ts';
 import { aitext, fraud, obligations, overlap, ticket } from './records.ts';
 import { regression } from './regression.ts';
 import { reserves } from './reserves.ts';
-import { sanctions, type Lists } from './sanctions.ts';
+import {  type Lists, screen } from './sanctions.ts';
 import { forecast, hurricanes, oceanIn, recorded, storm, temperature } from './weather.ts';
 import { asker, embedder, extract, grammar, review, type Ask } from './reader.ts';
 import { profile } from './business.ts';
@@ -225,11 +226,11 @@ const countriesIn = (t: string): string[] => { const s = /\p{Lu}/u.test(t) ? t :
 /** A part of the people or of the prices has another figure than the whole country. */
 const SUBGROUP = /\b(?:youth|young|old|elderly|aged?|wom[ae]n|m[ae]n|female|male|gender|child\w*|di(?:ed|e)|deaths?|dead|born|births?|killed|migrat\w*|immigra\w*|refugees?|rural|urban|density|core|food|energy|producer|wages?|house|housing|long-term|poverty|students?|speak|use|own|live in (?:cities|towns)|city|per cent of|share of|percentage of)\b/i;
 /** A group of countries has figures of its own at the World Bank. */
-const groupIn = (s: string): string | null => (/\beuro[ -]?(?:area|zone)\b/i.test(s) ? 'Euro area' : /\bEuropean Union\b|\bEU\b/.test(s) ? 'European Union' : /\bOECD\b/.test(s) ? 'OECD members' : /\b(?:the|whole|entire) world\b|\bworldwide\b|\bglobal\b/i.test(s) ? 'World' : null);
+const groupIn = (s: string): string | null => (/\beuro[ -]?(?:area|zone)\b/i.test(s) ? 'Euro area' : /\bEuropean Union\b|\bEU\b/.test(s) ? 'European Union' : /\bOECD\b/.test(s) ? 'OECD members' : /\b(?:the|whole|entire) world\b(?!\s+bank)|\bworldwide\b|\bglobal\b/i.test(s) ? 'World' : null);
 /** "Which is more severe, CVE-A or CVE-B?" asks for both. */
 export const twoCves = (s: string): string[] => { const all = [...new Set((s.match(/\bCVE-\d{4}-\d{4,7}\b/gi) ?? []).map((x) => x.toUpperCase()))]; return all.length === 2 && /\b(?:which|compar\w*|more|less|higher|lower|worse|versus|vs|both|scores|severities|are)\b/i.test(s) ? all : []; };
 /** "Was it warmer in Madrid or in Rome on 15 August 2023?" */
-export const twoTowns = (s: string): { towns: [string, string]; low: boolean } | null => { const N = String.raw`(\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’-]+){0,2})`, m = new RegExp(String.raw`\b(warmer|hotter|colder|cooler)\b[^.?!]{0,30}?(?:\bin\s+|,\s*)${N},?\s+(?:or|than)\s+(?:in\s+)?${N}(?=\s+(?:on|in|during)\b|[?,.])`, 'u').exec(s); return m ? { towns: [m[2]!, m[3]!], low: /colder|cooler/.test(m[1]!) } : null; };
+export const twoTowns = (s: string): { towns: [string, string]; low: boolean } | null => { const N = String.raw`(\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’-]+){0,2})`, m = new RegExp(String.raw`\b(warmer|hotter|colder|cooler)\b[^.?!]{0,30}?(?:\bin\s+|,\s*)${N},?\s+(?:or|than)\s+(?:in\s+)?${N}(?=\s+(?:on|in|during)\b|[?,.])`, 'u').exec(s) ?? (() => { const x = new RegExp(String.raw`(?:^|[Ww]as |[Tt]hat )${N}\s+(?:was |were |is )?(warmer|hotter|colder|cooler)\s+than\s+(?:in\s+)?${N}(?=\s+(?:on|in|during)\b|[?,.])`, 'u').exec(s); return x && !/^(?:Was|Is|Were|Did)$/.test(x[1]!.split(' ')[0]!) ? [x[0], x[2]!, x[1]!, x[3]!] : null; })(); return m ? { towns: [m[2]!, m[3]!], low: /colder|cooler/.test(m[1]!) } : null; };
 /** The Luhn sum of any number, when the question names that check. */
 export function luhnAsked(s: string): Answer | null {
   if (!/\bluhn\b|\bmod(?:ulus|ulo)?[- ]?10\b/i.test(s)) return null; const all = [...new Set((s.match(/(?<![\w.])\d(?:[ -]?\d){1,29}(?![\w])/g) ?? []).map((x) => x.replace(/\D/g, '')).filter((x) => x.length > 5))]; if (all.length !== 1) return null;
@@ -449,6 +450,7 @@ export class Checker {
     const [x, y] = await Promise.all(p.map((h) => ask({ [h.field]: h.value, question: h.question }))), names: [string, string] = [p[0].name, p[1].name];
     if (x!.status === 'two_answers' || y!.status === 'two_answers') return null;
     if (pathname === '/cert') return joined(names, x!, y!, sooner(s, names, x!, y!));
+    if (pathname === '/reserves') { const [d, e] = [x!.reserves_as_of, y!.reserves_as_of].map((v) => Date.parse(String(v))); return joined(names, x!, y!, /\b(?:older|newer|oldest|newest|latest|first|date)\b/i.test(s) && Number.isFinite(d) && Number.isFinite(e) ? (d === e ? `Both reports are of the same day, ${x!.reserves_as_of}. ` : `The report on ${names[d! < e! ? 0 : 1]} is older: ${d! < e! ? x!.reserves_as_of : y!.reserves_as_of} against ${d! < e! ? y!.reserves_as_of : x!.reserves_as_of}. `) : ''); }
     return joined(names, x!, y!, pathname === '/price' && typeof x!.price_usd === 'number' && typeof y!.price_usd === 'number' ? lead(s, names, x!.price_usd, y!.price_usd, 'higher', (n) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`) : '');
   }
 
@@ -567,7 +569,8 @@ export class Checker {
     else if (pathname === '/headlines') a = await headlines({ topic: get('topic') });
     else if (pathname === '/news') a = await news({ query: get('query') });
     else if (pathname === '/bot') a = /\b(?:time[ds]?[- ]?out|no (?:reply|response)|could not (?:be )?(?:read|reach\w*|load\w*)|unavailable)\b/i.test(get('question')) && /\bno (?:\w+ ){0,2}(?:posts?|data|timestamps?|metadata)\b/i.test(get('question')) && !/\b(?:again|check (?:it )?now|look (?:it )?up now)\b/i.test(get('question')) ? { status: 'cannot_assess', automated: null, score: null, source: 'the text of the question', as_of: new Date().toISOString(), answer: 'No score. The lookup gave nothing back, and a lookup that fails says nothing about the account: it is no sign of a bot and no sign of a person. Write "not assessed", keep the time of the failed tries, and try again later. A score needs posts with their times; 30 or more are a fair start.' } : await bot({ account: /hacker ?news|bluesky|bsky/i.test(get('account')) ? get('account') : `${get('account')}${/\bhacker ?news\b/i.test(get('question')) ? ' on Hacker News' : /\bblue ?sky\b/i.test(get('question')) ? ' on Bluesky' : ''}` });
-    else if (pathname === '/credit') a = scoreOver(get('question'), credit({ question: get('question') }));
+    else if (pathname === '/credit') { a = scoreOver(get('question'), credit({ question: get('question') })); const own = /\bscore\s+(?:is\s+|of\s+)?(\d{3})\b(?!\s*(?:or|and (?:over|above|up)|\+))/i.exec(get('question')), pay = /\bdebts?(?: payments?)?(?: of| are| is)?\s+[$€£]?\s?(\d[\d,]*)\s*(?:dollars |euros )?(?:a|per|each)\s+month/i.exec(get('question')), pays = /\bincome(?: of| is)?\s+[$€£]?\s?(\d[\d,]*)\s*(?:dollars |euros )?(?:a|per|each)\s+month/i.exec(get('question')), num = (m: RegExpExecArray | null) => (m ? Number(m[1]!.replace(/,/g, '')) : null), rule = byRule(get('question'), num(pay) !== null && num(pays) ? num(pay)! / num(pays)! * 100 : null, num(own)); if (rule) a = { ...a, passes_rule: rule.startsWith('Pass'), answer: `${rule}${a.answer}` }; }
+    else if (pathname === '/fare' && changeCost(full('fare'))) a = changeCost(full('fare'))!;
     else if (pathname === '/fare') { a = fare({ fare: get('fare') || get('question') }); const own = a.status === 'found' ? null : fareTerms(full('fare')); if (own) a = own; else if (a.status !== 'found') a = await given(a, full('fare'), WANTS.fare, this.ask); }
     else if (pathname === '/returns') { const told = /\w/.test(get('retailer')) ? full('retailer') : get('question'); a = returns({ retailer: told }); const own = a.status === 'not_known' ? returnTerms(told) : null; if (own) a = own; else if (/^(?:not_known|policy|maybe_excluded|holiday_rule_decides)$/.test(String(a.status))) a = await given(a, told, WANTS.returns, this.ask); }
     else if (pathname === '/carrier') { a = carrier({ carrier: get('carrier'), area: get('area'), question: get('question') }, await this.load<Cities>('cities.json')); if (!/^(?:served|not_served)$/.test(String(a.status))) { const g = await given(a, [get('carrier'), get('area'), get('question')].filter(Boolean).join('. '), WANTS.carrier, this.ask); a = g.status === 'facts_not_enough' ? a : g; } }
@@ -582,13 +585,16 @@ export class Checker {
     // "Is container MSCU6639870 a valid number?" asks for the check digit and not for a delay.
     else if (pathname === '/shipment' && /\b(?:valid|check digit|well formed|real number|correct number)\b/i.test(get('question')) && /\b[A-Z]{3}[UJZ]\s?\d{6}-?\d\b/.test(get('question'))) a = parcel({ tracking_number: /\b[A-Z]{3}[UJZ]\s?\d{6}-?\d\b/.exec(get('question'))![0], carrier: '' });
     else if (pathname === '/shipment' && arrived(get('question') || get('shipment'))) a = arrived(get('question') || get('shipment'))!;
+    else if (pathname === '/shipment' && counted(get('question') || get('shipment'))) a = counted(get('question') || get('shipment'))!;
     else if (pathname === '/shipment' && lateYet(get('question') || get('shipment'))) a = lateYet(get('question') || get('shipment'))!;
     else if (pathname === '/shipment') { const own = await shipment({ shipment: get('shipment') || get('question') }, await this.load<Cities>('cities.json'), Date.now(), this.open); a = await given(own, full('shipment'), WANTS.shipment, this.ask); if (own.read_from_question === 'share' && a.status === 'from_your_facts') { /* the numbers of the question, worked out once, are the whole answer */ } else if (repeats(String(a.answer), Number(own.delay_probability)) /* it only repeats our number */ || a.status === 'facts_not_enough' || /^The (?:text|question)s? (?:does|do) not (?:provide|give|state|contain)\b/i.test(String(a.answer))) a = own; else if (a !== own) a = { ...a, answer: `${a.answer} Our own estimate, from public data: ${own.answer}` }; }
     else if (pathname === '/stock' && sharesIn(get('question') || get('ticker')).length === 2 && !worth(get('question'), sharesIn(get('question') || get('ticker'))[0]!, true)) {
       const w = get('question') || get('ticker'), names = sharesIn(w) as [string, string], [x, y] = await Promise.all(names.map((ticker) => stock({ ticker }, readFeed(this.open))));
       a = joined(names, x!, y!, typeof x!.price_usd === 'number' && typeof y!.price_usd === 'number' ? lead(w, names, x!.price_usd, y!.price_usd, 'higher per share', (n) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`) : '');
     }
-    else if (pathname === '/stock') { a = await stock({ ticker: get('ticker') }, readFeed(this.open)); const w = a.status === 'ok' ? worth(get('question'), String(a.ticker), true) : null; if (w) a = await this.sum(a, w, String(a.ticker), 'shares'); else a = against(get('question'), a, a.price_usd, ' dollars'); const odd = a.status === 'ok' ? otherShare(get('question'), String(a.ticker)) : null; if (odd) a = { ...a, answer: `${a.answer} "${odd}" is not a share that we can read, so there is no price for it.` }; }
+    else if (pathname === '/stock') { a = await stock({ ticker: get('ticker') }, readFeed(this.open)); const w = a.status === 'ok' ? worth(get('question'), String(a.ticker), true) : null; if (w) a = await this.sum(a, w, String(a.ticker), 'shares'); else a = against(get('question'), a, a.price_usd, ' dollars'); const gain = typeof a.price_usd === 'number' ? position(get('question'), a.price_usd) : null; if (gain) a = { ...a, ...gain.data, answer: `${gain.say} ${a.answer}` }; const odd = a.status === 'ok' ? otherShare(get('question'), String(a.ticker)) : null; if (odd) a = { ...a, answer: `${a.answer} "${odd}" is not a share that we can read, so there is no price for it.` }; }
+    else if (pathname === '/fx' && manyOf(get('question'))) { const l = manyOf(get('question'))!, src = sources(this.open), all = await Promise.all(l.map((p) => fx(p, src))), n = all.map((r) => Number(r.converted_amount ?? NaN)), whole = n.every(Number.isFinite) ? Math.round(n.reduce((x, y) => x + y, 0) * 100) / 100 : null; a = { ...all[0]!, conversions: all.map((r, i) => ({ from_currency: l[i]!.from_currency, amount: l[i]!.amount, to_currency: l[i]!.to_currency, converted: r.converted_amount ?? null, rate: r.rate ?? null })), total: whole, answer: `${whole === null ? '' : `Together ${whole.toLocaleString('en-US', { minimumFractionDigits: 2 })} ${l[0]!.to_currency}. `}${all.map((r, i) => `${i + 1}. ${r.answer}`).join(' ')}` }; }
+    else if (pathname === '/fx' && bothOf(get('question'))) { const l = bothOf(get('question'))!, src = sources(this.open), [x, y] = await Promise.all(l.map((p) => fx(p, src))); a = { ...x!, conversions: [x, y].map((r, i) => ({ to_currency: l[i]!.to_currency, amount: r!.converted_amount ?? r!.feed_amount ?? null, rate: r!.rate ?? null })), answer: `${x!.answer} ${y!.answer}` }; }
     else if (pathname === '/fx') { const p = !get('from_currency') || !get('to_currency') ? pairOf(get('question')) : null; a = await fx(p ? { ...p, amount: get('amount') || p.amount } : { from_currency: get('from_currency'), to_currency: get('to_currency'), amount: get('amount') }, sources(this.open)); a = rateSaid(get('question'), a); }
     else if (pathname === '/macro') {
       // "In 2013, and how does it compare with 2007?" asks for two years.
@@ -605,6 +611,7 @@ export class Checker {
     else if (pathname === '/forecast') a = await this.place(get('location'), async (location) => forecast({ location, window_hours: get('window_hours') || hoursIn(get('question')), question: get('question') }, await this.load<Cities>('cities.json'), Date.now(), this.open));
     else if (pathname === '/storm' && oceanIn(get('question') || get('location'))) a = await hurricanes(oceanIn(get('question') || get('location'))!);
     else if (pathname === '/storm') a = await this.place(get('location'), async (location) => storm({ location, window_hours: get('window_hours') || hoursIn(get('question')) || get('location').replace(/^\s*-?\d+(?:\.\d+)?\s*$/, '') }, await this.load<Cities>('cities.json'), Date.now(), this.open));
+    else if (pathname === '/power' && appliance(get('question'))) a = appliance(get('question'))!;
     else if (pathname === '/recorded' && twoTowns(get('question'))) {
       const { towns, low } = twoTowns(get('question'))!, night = /\b(?:(?:over)?nights?|lows?|lowest|minimum|dawn)\b/i.test(get('question')), cities = await this.load<Cities>('cities.json'), [x, y] = await Promise.all(towns.map((location) => quiet(recorded({ location, date: get('date') || get('question'), question: '' }, cities, Date.now(), this.open))));
       if (!x || !y) throw new InputError(`Give "location": one place at a time. We could not read ${x ? towns[1] : y ? towns[0] : 'these two places'}.`);
@@ -612,7 +619,7 @@ export class Checker {
       if (low && Array.isArray(a.compared)) { const [p, r] = a.compared as { name: string; value: number }[]; if (p!.value !== r!.value) a = { ...a, answer: `${p!.value < r!.value ? p!.name : r!.name} was colder. ${a.answer}` }; }
     }
     else if (pathname === '/recorded') a = await this.place(withoutDate(get('location')), async (location) => recorded({ location, date: get('date') || get('question') || get('location'), question: get('question') || get('location') }, await this.load<Cities>('cities.json'), Date.now(), this.open)).then((r) => limitSaid(get('question'), r));
-    else if (pathname === '/air') a = await this.place(get('location'), async (location) => air({ location }, await this.load<Cities>('cities.json'), Date.now(), this.open));
+    else if (pathname === '/air') { a = await this.place(get('location'), async (location) => air({ location }, await this.load<Cities>('cities.json'), Date.now(), this.open)); const me = forMe(get('question'), a.aqi); if (me) a = { ...a, answer: `${me}${a.answer}${/asthma|copd|lung|heart/i.test(get('question')) ? ' The index is general advice and no medical advice: follow your own plan from your doctor.' : ''}` }; }
     else if (pathname === '/travel') a = await travel({ route_or_flight: airportsIn(get('route_or_flight'), get('question')) }, Date.now(), this.open);
     else if (pathname === '/registry' && leiClaim(get('question'))) {
       const c = leiClaim(get('question'))!; a = await registry({ company: c.lei, jurisdiction: '' }); const have = /^(.{2,160}?) is (?:listed|not listed|registered|an? )/.exec(String(a.answer))?.[1] ?? '';
@@ -627,7 +634,7 @@ export class Checker {
     else if (pathname === '/papers') a = await papers({ query: get('query') || get('question') });
     else if (pathname === '/packages') a = await packages({ target: get('target') || get('question'), question: get('question') });
     else if (pathname === '/power') a = await power({ node_or_zone: get('node_or_zone'), interval_start: get('interval_start') || get('question'), question: get('question') }, this.open);
-    else if (pathname === '/sla') { a = allowance(get('question')) ?? fromNumbers({ service: get('service'), period: get('period'), downtime: get('downtime'), maintenance: get('maintenance'), failed_requests: get('failed_requests'), total_requests: get('total_requests'), measured_uptime: get('measured_uptime'), target: get('target') || targetIn(get('question')) })
+    else if (pathname === '/sla') { a = allowance(get('question')) ?? allowances(get('question')) ?? fromNumbers({ service: get('service'), period: get('period'), downtime: get('downtime'), maintenance: get('maintenance'), failed_requests: get('failed_requests'), total_requests: get('total_requests'), measured_uptime: get('measured_uptime'), target: get('target') || targetIn(get('question')) })
       ?? (get('question') ? numbersIn(get('question'), get('target') && `target ${get('target').replace(/%?\s*$/, '')}%`) : null) ?? await upptime({ service: get('service'), period: get('period'), target: get('target'), question: get('question') }, this.open) ?? numbersIn(get('service'), [get('period'), get('target') && `target ${get('target').replace(/%?\s*$/, '')}%`].filter(Boolean).join(', ')) ?? await sla({ service: get('service'), period: [get('period') || get('question'), get('target') && `${get('target').replace(/%?\s*$/, '')}%`].filter(Boolean).join(', ') }, this.open); if (/^not_covered$/.test(String(a.status)) && story(get('question'))) a = await given(a, get('question'), WANTS.sla, this.ask); }
     else if (pathname === '/patch') a = await fixes(get('question') || get('patch')) ?? await patch({ patch: get('patch') }, github(this.env.GITHUB_READ_KEY));
     else if (pathname === '/cert') {
@@ -653,6 +660,7 @@ export class Checker {
       if (a.status === 'not_verified') a = lineSum(get('question')) ?? a;
     }
     else if (pathname === '/ledger' && !get('invoice') && !get('ledger') && twoSums(get('question'))) { const { named, ...two } = twoSums(get('question'))!; a = await ledger({ ...two, tolerance: get('tolerance') }); if (named) a = { ...a, answer: String(a.answer).replace(/\binvoice\b/g, named) }; }
+    else if (pathname === '/ledger' && withTax(get('question'))) a = withTax(get('question'))!;
     else if (pathname === '/ledger' && !get('invoice') && !get('ledger') && twoLists(get('question'))) a = await ledger({ ...twoLists(get('question'))!, tolerance: get('tolerance') });
     else if (pathname === '/ledger') a = await ledger({ invoice: get('invoice'), ledger: get('ledger'), tolerance: get('tolerance') });
     else if (pathname === '/temperature' && twoPlaces(get('question'))) {
@@ -722,7 +730,7 @@ export class Checker {
     else if (pathname === '/rates') a = await rates({ rate: get('rate'), question: get('question') }, reader(this.open));
     else if (pathname !== '/sanctions') throw new Error('no such check in this version'); // two versions can run side by side during a deploy
     else {
-      a = sanctions({ name: get('name'), list: get('list'), question: get('question') }, await this.load<Lists>('lists.json'), Date.now());
+      a = screen({ name: get('name'), list: get('list'), question: get('question') }, await this.load<Lists>('lists.json'), Date.now());
       // "Is X free of sanctions?": a "Yes" for "it is listed" would read as "it is free".
       if (freeAsked(get('question') || get('name'))) a = { ...a, answer: String(a.answer).replace(/^(Yes, |No: )/, (m) => (m === 'No: ' ? 'No entry found: ' : 'No, not free of sanctions: ')) };
     }

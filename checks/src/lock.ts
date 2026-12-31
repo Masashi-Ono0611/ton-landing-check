@@ -1,3 +1,4 @@
+import { clash, inTime } from './briefs.ts';
 import { InputError, clean, type Answer } from './errors.ts';
 import { list } from './get.ts';
 
@@ -116,6 +117,7 @@ export function lock(q: { question: string; booking?: string }, now = Date.now()
   if (sup) { const rest = `${q.question.slice(0, sup.index)}? ${q.question.slice(sup.index + sup[0].length)}`, own = [...rest.matchAll(new RegExp(String.raw`(?<![\d:.,])${SPAN}`, 'gi'))]; if (own.length === 1) { const a = lock({ ...q, question: rest }, now), b = lock({ ...q, question: rest.replace(own[0]![0], `${sup[1]} ${sup[2]}`) }, now); if (a.expires_at && b.expires_at) return { ...a, supposed_expires_at: b.expires_at, answer: `${a.answer} With ${sup[1]} ${sup[2]} in its place the end is ${say(Date.parse(String(b.expires_at)))}, ${b.status === 'expired' ? 'and that is over too' : b.status === 'held' ? 'so it would still run' : 'so near that we cannot say'}.` }; } }
   // "Is it valid at 19:00 UTC, and would it be valid at 21:00 UTC?" asks about two times.
   // "The fare is guaranteed for 48 hours and the seats are held for 72 hours": each has its own end.
+  const soon = clash(q.question) ?? inTime(q.question); if (soon) return soon;
   const HELD = new RegExp(String.raw`\b(?:the\s+)?(fares?|prices?|rates?|seats?|rooms?|tables?|cars?|tickets?)\s+(?:is|are|was|were)\s+(?:guaranteed|held|locked|kept|fixed|reserved|frozen)\s+for\s+${SPAN}`, 'gi'), kept = [...q.question.matchAll(HELD)];
   if (kept.length === 2 && kept[0]![1]!.toLowerCase() !== kept[1]![1]!.toLowerCase()) {
     const each = kept.map((m, i) => { const o = kept[1 - i]!; return { what: m[1]!.toLowerCase(), a: lock({ ...q, question: q.question.slice(0, o.index).replace(/\s+(?:and|but|while)\s*$/i, '') + q.question.slice(o.index + o[0].length).replace(/^\s*,?\s+(?:and|but|while)\s+/i, ' ') }, now) }; });

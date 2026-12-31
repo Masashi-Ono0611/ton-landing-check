@@ -55,6 +55,12 @@ const km = (p: Place, lat: number, lon: number) => { const r = Math.PI / 180; re
 const quantile = (a: number[], q: number) => { const s = [...a].sort((x, y) => x - y), i = (s.length - 1) * q, l = Math.floor(i); return s[l] + (s[Math.min(l + 1, s.length - 1)] - s[l]) * (i - l); };
 const MAX_KM = 60;
 
+/** What the number means for the one who asks, by the advice that the US EPA prints beside the index. */
+export function forMe(question: string, aqi: unknown): string {
+  if (typeof aqi !== 'number' || !/\b(?:asthma\w*|lungs?|copd|heart|pregnan\w*|child\w*|kids?|bab(?:y|ies)|elderly|sensitive|safe|ok(?:ay)?|run|running|jog\w*|cycl\w*|exercis\w*|train(?:ing)?|outside|outdoors?|mask|windows?)\b/i.test(question)) return '';
+  const weak = /\b(?:asthma\w*|lungs?|copd|heart|pregnan\w*|child\w*|kids?|bab(?:y|ies)|elderly|sensitive)\b/i.test(question);
+  return aqi <= 50 ? `Yes, by the index it is fine to be active outside${weak ? ', for sensitive people too' : ''}. ` : aqi <= 100 ? `Mostly yes: it is acceptable${weak ? ', but some people who are very sensitive can have symptoms, so take it easier and keep your medicine with you' : ', and only very sensitive people should take it easier'}. ` : aqi <= 150 ? (weak ? 'Better not for long: at this level sensitive people should cut down long or hard effort outside. ' : 'Yes for most people, but not for those with asthma, heart or lung disease, children and older people. ') : aqi <= 200 ? `No, not for long${weak ? ': sensitive people should stay away from hard effort outside' : ': everyone should cut down long or hard effort outside'}. ` : 'No: at this level everyone should stay away from effort outside. ';
+}
 export async function air(q: { location: string }, cities: Cities, now = Date.now(), open: Open = new Map()): Promise<Answer> {
   if (STATION.test(q.location)) {
     const file = await cached(open, 'airnow stations', 900, async () => {

@@ -234,3 +234,41 @@ export function sanctions(q: { name: string; list: string; question?: string }, 
     limits: `A company can be blocked without being named, because a listed person owns half of it. Searched: ${dates}.${missing}${narrow}`,
     answer: `${aside || (unsure ? 'Not clear: ' : 'No: ')}"${asked}" does not match any entry on ${shown.map((l) => TITLE[l]).join(', ').replace(/, ([^,]+)$/, ' or $1')}.${hint}${also}${old}${gap} This covers names only, not companies that a listed person owns. Searched: ${dates}.` };
 }
+
+/** "Rosneft, Siemens AG and Sberbank": each name is searched by itself. As one name they match nothing, and that would clear a listed firm. */
+export function namesOf(text: string): { run: string; parts: string[] } | null {
+  const W = String.raw`(?!(?:OFAC|SDN|EU|UK|US|USA|UN|UNSC|OFSI|HMT)\b)\p{Lu}[\p{L}\d'’-]*(?:\.[\p{L}\d]+)*(?:(?<=\b(?:Inc|Corp|Co|Ltd|Jr|Sr|St|Dr|Mr|S\.A|N\.V|S\.p\.A))\.)?`, N = String.raw`${W}(?:\s+(?:${W}|(?:of|de|la|al|el|bin|von|van|der|ibn)(?=\s+\p{Lu})))*`, J = String.raw`(?:\s*[,;]\s*(?:and\s+|or\s+)?|\s+(?:and|or|&)\s+)`;
+  // Names in quotes are taken as they are written.
+  const quoted = [...text.matchAll(/(?<![\p{L}\d])["“‘']([^"”’'?!]{3,80})["”’'](?![\p{L}\d])/gu)].map((m) => ({ all: m[0], name: m[1]!.trim(), at: m.index })).filter((x) => /^\p{Lu}/u.test(x.name)); if (quoted.length && quoted.length < 21) {
+    // The quoted names and the plain ones beside them are one list.
+    let marked = text; quoted.forEach((x, k) => { marked = marked.replace(x.all, `Quoted${k}x`); }); const back = (v: string, key: 'all' | 'name') => v.replace(/Quoted(\d+)x/g, (_, k: string) => quoted[Number(k)]![key]), all = namesOf(marked), names = [...new Set([...(all?.parts ?? []).map((v) => back(v, 'name')), ...quoted.map((x) => x.name)])];
+    return names.length > 1 && names.length < 21 ? { run: all ? back(all.run, 'all') : text.slice(quoted[0]!.at, quoted.at(-1)!.at + quoted.at(-1)!.all.length), parts: names } : null;
+  }
+  const verb = /^(?:Are|Is|Was|Were|Check|Screen|Do|Does|Did|Can|Could|Please|Search|Find|Tell|We|I|Before|Whether|Look|List|Name|Which|What|Has|Have|Clear|Test|Run|Verify|Compare|Both)\s+/u, t = text.replace(verb, ''), all = [...t.matchAll(new RegExp(String.raw`(?<![\p{L}\d])${N}(?:${J}${N})+`, 'gu'))].sort((a, b) => b[0].length - a[0].length)[0]; if (!all) return null;
+  const run = all[0].replace(/[.,;]+$/, ''), raw = run.split(new RegExp(J, 'u')).map((x) => x.replace(verb, '').trim().replace(/(?<!\b(?:Inc|Corp|Co|Ltd|Jr|Sr|S\.A|N\.V))\.$/, '')).filter(Boolean), parts: string[] = [];
+  // "Rosneft Oil Company, Inc." has a comma inside one name.
+  for (const p of raw) if (parts.length && words(p).length > 0 && p.split(/\s+/).every((w) => FORMS.has(w.toLowerCase().replace(/\./g, '')))) parts[parts.length - 1] += ` ${p}`; else if (!parts.includes(p)) parts.push(p);
+  return parts.length > 1 && parts.length < 21 ? { run, parts } : null;
+}
+/** "Sperbank of Russia": one letter away from a listed name. It is no match, but it must not read as a clearance. */
+function slip(name: string, lists: Lists, shown: unknown): { name: string; entry: Entry } | null {
+  const a = words(name).join(''); if (a.length < 9 || !Array.isArray(shown)) return null;
+  for (const entry of lists.entries) if (entry.t !== 'p') for (const n of shown.includes(NAME[entry.l]) ? entry.n : []) {
+    if (n.length < a.length - 1) continue; const b = words(n).join(''); if (Math.abs(a.length - b.length) > 1 || a[0] !== b[0]) continue;
+    if (a === b) return { name: n, entry }; let i = 0; while (i < a.length && a[i] === b[i]) i++; if (a.length === b.length ? a.slice(i + 1) === b.slice(i + 1) || a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2) : a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1)) return { name: n, entry };
+  }
+  return null;
+}
+function alone(q: { name: string; list: string; question?: string }, lists: Lists, now: number): Answer {
+  const a = sanctions(q, lists, now); if (a.status !== 'no_match') return a; const near_ = slip(String(a.query ?? q.name), lists, a.lists_searched); if (!near_) return a;
+  return { ...a, status: 'one_letter_from_a_listed_name', listed: null, matched: null, nearest: near_.name, answer: `Not cleared: "${a.query}" is on no list as it is written, but it is ${words(String(a.query ?? q.name)).join('') === words(near_.name).join('') ? 'only a space' : 'one letter'} away from "${near_.name}", which is on ${TITLE[near_.entry.l]}${near_.entry.g ? ` under ${near_.entry.g}` : ''}. That can be a typing error, or a name made to look alike. Do not pay before you have the exact legal name and the register number. This compares names only.` };
+}
+export function screen(q: { name: string; list: string; question?: string }, lists: Lists, now: number): Answer {
+  const whole = alone(q, lists, now), field = q.name.trim(), full = q.question?.trim() || '', from = namesOf(field) ? field : !field || field.length > 60 || full === field ? full : ''; const n = from ? namesOf(from) : null; if (!n) return whole;
+  const each = n.parts.map((p) => ({ p, a: alone({ name: p, list: q.list, question: full.includes(n.run) ? full.replace(n.run, p) : full }, lists, now) })), hit = each.filter((e) => e.a.listed === true), like = each.filter((e) => e.a.listed !== true && /^Yes, /.test(String(e.a.answer))), open = each.filter((e) => e.a.listed !== true && !like.includes(e) && !/^(?:no_match|not_listed)$/.test(String(e.a.status))), firm = n.parts.length > 2 || n.parts.some((p) => /\s/.test(p));
+  // "Marks and Spencer" is one name. It is taken apart only when a part of it is listed, or when the parts look like names.
+  if (whole.listed === true && !firm || !hit.length && !like.length && !firm) return whole;
+  const L = (l: typeof each) => l.map((e) => `"${e.p}"`).join(', ').replace(/, ([^,]+)$/, ' and $1'), clear = each.filter((e) => !hit.includes(e) && !like.includes(e) && !open.includes(e));
+  return { ...(hit[0] ?? like[0] ?? open[0] ?? each[0]!).a, status: hit.length ? 'name_listed' : like.length ? String(like[0]!.a.status) : open.length ? String(open[0]!.a.status) : 'no_match', listed: hit.length ? true : like.length || open.length ? null : false, matched: hit.length ? true : like.length || open.length ? null : false, results: each.map((e) => ({ name: e.p, listed: e.a.listed ?? null, status: e.a.status })), query: clean(n.run, 100),
+    answer: `${n.parts.length} names, searched one by one. ${hit.length ? `Listed: ${L(hit)}. ` : like.length || open.length ? '' : 'None of them is listed. '}${like.length ? `Listed in another spelling or a longer form: ${L(like)}. ` : ''}${open.length ? `Not cleared: ${L(open)}. ` : ''}${clear.length && (hit.length || like.length || open.length) ? `No entry found: ${L(clear)}. ` : ''}${each.map((e) => `${e.p}: ${clean(String(e.a.answer), 700)}`).join(' ')}` };
+}
