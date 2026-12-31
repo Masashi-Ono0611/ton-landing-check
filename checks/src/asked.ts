@@ -41,6 +41,7 @@ export function companyIn(text: string): { name: string; where: string } {
   const lei = /\b(?:LEI|legal entity identifier|registration number|register number|company number)\s+(?:of|for)\s+(\p{Lu}.+?)(?:,|;|\s+(?:in|as)\s|\s+and\s+(?=\p{Ll})|$)/u.exec(t); if (lei) return { name: lei[1]!, where: '' };
   const m = /^what (?:does|do)\s+(.+?)\s+(?:do|make|sell)$/i.exec(t) ?? /^(?:who|what) (?:is|are) the (?:CIK(?: number)?|ticker(?: symbol)?|legal name|ceo|cfo|chairman|chairwoman|chairperson|chair|president|chief executive|headquarters|industry|founders?|size|website) of\s+(.+)$/i.exec(t) ?? /^how many (?:people|employees|staff) (?:does|do|work (?:at|for))\s+(.+?)(?:\s+(?:have|employ))?$/i.exec(t) ?? /^(?:where|when) (?:is|was|are)\s+(.+?)\s+(?:based|headquartered|located|founded|started)$/i.exec(t) ?? /^(?:tell me about|company profile (?:of|for)|profile (?:of|for))\s+(?:the company\s+)?(.+)$/i.exec(t);
   if (m) return { name: m[1]!, where: '' };
+  const trade = /^(?:what|which) (?:industry|sector|business|field) (?:is|are)\s+(.+?)\s+(?:in|part of|active in)$/i.exec(t); if (trade) return { name: trade[1]!, where: '' };
   const staff = /^(?:does|do)\s+(.+?)\s+(?:have|employ)\s+(?:more|over|fewer|less|at least|above|under)\b/i.exec(t); if (staff) return { name: staff[1]!, where: '' };
   const who = /^who\s+(?:founded|started|created|runs|leads|owns|chairs)\s+(.+?)(?:,?\s+and\s+(?:when|where|in what year)\b.*)?$/i.exec(t) ?? /^(?:what year|when) (?:was|did)\s+(.+?)\s+(?:founded|started|start|begin)(?:,?\s+and\s+.*)?$/i.exec(t); if (who) return { name: who[1]!, where: '' };
   // "Our file for a new counterparty, Airbus SE, needs the LEI": the one name with a legal form is the company.
@@ -51,7 +52,7 @@ export function companyIn(text: string): { name: string; where: string } {
 /** "How has Lake Mead changed?" asks about Lake Mead. */
 export function changedPlace(text: string): string {
   const t = clean(text, 400).replace(/[?.!\s]+$/, '');
-  return /^(?:how (?:much )?)?(?:has|have|did|is|was)\s+(?:the (?=(?:lake|city|area|region)\b))?(\p{Lu}.*?)\s+(?:chang|shr[aiu]nk|gr[eo]w|flood|burn|expand|recover|dr(?:y|ied))\w*\b/iu.exec(t)?.[1] ?? text;
+  return /^how (?:green|dry|wet|snowy|built[- ]up|bare)\s+(?:is|was|are)\s+(?:the (?=(?:lake|city|area|region)\b))?(\p{Lu}.*?)(?=\s+(?:now|today|right|this|compared|versus|vs|than|in|at)\b|,|$)/iu.exec(t)?.[1] ?? /^(?:how (?:much )?)?(?:has|have|did|is|was)\s+(?:the (?=(?:lake|city|area|region)\b))?(\p{Lu}.*?)\s+(?:chang|shr[aiu]nk|gr[eo]w|flood|burn|expand|recover|dr(?:y|ied))\w*\b/iu.exec(t)?.[1] ?? text;
 }
 
 const TOPIC = String.raw`(?:tornado|hurricane|typhoon|cyclone|tropical|severe|thunder|wind|storm|flood|flash|blizzard|winter|snow|weather|warnings?|watch(?:es)?|alerts?|risk|advisory|advisories|PM ?(?:2\.5|10)|ozone|smog|pollution|AQI|air|quality|index|levels?)`;

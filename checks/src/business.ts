@@ -57,8 +57,9 @@ export async function profile(q: { company: string }, ask: Look = look): Promise
   const links = (i: Item) => Object.keys(i.sitelinks ?? {}).length, gone = (i: Item) => !!i.claims?.P576;
   // A planet or a fruit has such a claim by chance. A head office, an LEI, a stock exchange, staff, a chief or a legal form make a firm.
   const firms = fit.filter((x) => weight(x.item) >= 200 && ['P159', 'P1278', 'P414', 'P1128', 'P169', 'P1454'].some((p) => x.item.claims?.[p]));
+  const tied = (a: { item: Item }, b: { id: string }) => ['P127', 'P137', 'P749', 'P178', 'P1830', 'P355', 'P1056'].some((p) => (a.item.claims?.[p] ?? []).some((c) => (c.mainsnak?.datavalue?.value as { id?: string } | undefined)?.id === b.id));
   // Netflix, Inc. and its service Netflix share one web site, so they are one firm for this question.
-  if (!domain && name && firms.length > 1 && fit[0] === firms[0] && core(name) === name.toLowerCase() && !/\s/.test(name.trim()) && !firms.slice(1).every((x) => sites(x.item).some((h) => sites(firms[0]!.item).includes(h))) && (gone(firms[0]!.item) || links(firms[0]!.item) < 4 * links(firms[1]!.item))) {
+  if (!domain && name && firms.length > 1 && fit[0] === firms[0] && core(name) === name.toLowerCase() && !/\s/.test(name.trim()) && !firms.slice(1).every((x) => sites(x.item).some((h) => sites(firms[0]!.item).includes(h)) || tied(x, firms[0]!) || tied(firms[0]!, x)) && (gone(firms[0]!.item) || links(firms[0]!.item) < 4 * links(firms[1]!.item))) {
     const some = firms.slice(0, 5).map(({ id: i, item }) => `${clean(label(item), 80)}${item.descriptions?.en?.value ? ` (${clean(item.descriptions.en.value, 80)}${gone(item) ? ', dissolved' : ''})` : ''} https://www.wikidata.org/wiki/${i}`);
     return { ...base, status: 'several_companies', ...empty, candidates: some, answer: `Not one company: "${name}" alone fits ${firms.length} firms in Wikidata, and we do not pick one. Candidates: ${some.join('; ')}. Give the country, the web domain, a register number or the full legal name, and we fill the profile for that one. No LEI is entered from a bare name.` };
   }

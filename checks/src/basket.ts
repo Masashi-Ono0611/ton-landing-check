@@ -15,6 +15,7 @@ const SIGN: Record<string, string> = { '$': 'USD', 'US$': 'USD', '€': 'EUR', '
 const settledIn = (p: { words: string }[]) => p.some((x) => !/\bauth/i.test(x.words) || /\b(?:captured?|settled|posted|paid)\b/i.test(x.words));
 
 export function basket(text: string): Answer | null {
+  if (/\b[2-9]\s+for\s+[1-8]\b(?!\s*\.\d)/i.test(text)) return null;
   if (text.length > 6000) return null;
   const N10 = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
   // "Invoice 88 lists 7 chairs": 88 is the name of the paper, and no quantity.

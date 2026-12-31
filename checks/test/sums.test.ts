@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowed, arrived, cardUse, oneCard, circular, morePct, noSuchDay, partPaid, twoVersions, uptimeOf, changeFee, monthly, tipped, twoBooks, hourLock, paidFor, savings, coolingOff, floorOf, outages, overhead, publicOrNot, statement, twoSellers, variance, voyage, workdays } from '../src/sums.ts';
+import { landing, lockEnd, multibuy, scoreMoved, transit, allowed, arrived, cardUse, oneCard, circular, morePct, noSuchDay, partPaid, twoVersions, uptimeOf, changeFee, monthly, tipped, twoBooks, hourLock, paidFor, savings, coolingOff, floorOf, outages, overhead, publicOrNot, statement, twoSellers, variance, voyage, workdays } from '../src/sums.ts';
 import { after, settle } from '../src/asks.ts';
 import { plan } from '../src/claims.ts';
 
@@ -112,5 +112,21 @@ describe('sums that the question holds in full', () => {
     expect(partPaid('We billed 300 and they paid 100, 100 and 100. Settled?')?.settled).toBe(true);
     expect(circular('Alice sends 100 USDC to Bob. Bob sends 100 ETH to Alice. What share is circular?')).toBeNull(); expect(circular('Alice sends 0.001 BTC to Bob. Bob sends 0.001 BTC to Alice. What share is circular?')).toBeNull();
     expect(oneCard('I use 1,200 of a 5,000 limit. Is that under 30%?')).toMatchObject({ utilization_pct: 24, meets_limit: true });
+  });
+  it('counts a flight across time zones', () => {
+    const now = Date.UTC(2027, 0, 1), q = 'Air cargo leaves Tokyo Narita at 22:00 JST on 5 January 2027 and flies 14 hours to Chicago. What is the local landing time, and is it before 21:00 on 5 January?';
+    expect(landing(q, now)).toMatchObject({ arrival_local: '2027-01-05T21:00', in_time: false }); expect(landing(q.replace('before 21:00', 'before 21:30'), now)?.in_time).toBe(true);
+    expect(landing('Flight leaves London at 18:00 on 12 July 2027 and flies 13 hours to Singapore. When does it land, local time?', now)?.arrival_local).toBe('2027-07-13T14:00');
+    expect(landing(q.replace('flies 14 hours', 'flies 14 hours with a stopover'), now)).toBeNull();
+  });
+  it('knows an offer, a moved score, a span of days and the end of a lock', () => {
+    expect(multibuy('If I buy 4 for 3 at 9.99 each, how much?')?.computed_total).toBe(29.97); expect(multibuy('Shampoo is 3 for 2 at 6.50 each and I take 7 bottles. What do I pay?')?.computed_total).toBe(32.5); expect(multibuy('3 for 2 at 6.50 each plus 4.00 shipping, how much?')).toBeNull();
+    expect(scoreMoved('My score went from 640 to 700. Is that good now?')).toMatchObject({ band_before: 'fair', band_after: 'good' }); expect(scoreMoved('My VantageScore went from 640 to 700. Good?')).toBeNull();
+    const now = Date.UTC(2026, 11, 31, 12); expect(transit('A parcel left on Monday 28 December 2026 with 3 to 5 business days. When is it here?', now)).toMatchObject({ earliest: '2026-12-31', latest: '2027-01-04' });
+    expect(lockEnd('My 60 day price lock started on 1 November 2026. When does it end?', now)).toMatchObject({ locked_until: '2026-12-31', locked: true });
+  });
+  it('leaves a deadline and a clock with PM alone', () => {
+    const now = Date.UTC(2027, 0, 1); expect(transit('Shipping takes 3 to 5 calendar days. When should I ship to arrive by 15 March 2027?', now)).toBeNull(); expect(landing('Flight leaves London at 6:00 PM on 12 July 2027 and flies 13 hours to Singapore. When does it land, local time?', now)).toBeNull();
+    expect(landing('Flight leaves Tokyo at 22:00 JST on 5 January 2027 and flies 14 hours to Chicago. Will it arrive before 18:00?', now)).toMatchObject({ in_time: false, risk_level: 'high' });
   });
 });
