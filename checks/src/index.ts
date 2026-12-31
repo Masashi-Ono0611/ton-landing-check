@@ -22,6 +22,7 @@ import { search } from './search.ts';
 import { evidence } from './evidence.ts';
 import { fareTerms, returnTerms } from './terms.ts';
 import { stale } from './stale.ts';
+import { direction } from './direction.ts';
 import { liveness } from './liveness.ts';
 import { bot } from './bots.ts';
 import { credit } from './credit.ts';
@@ -186,11 +187,12 @@ export const wishIn = (s: string): string => { const want = /\b(?:expects?|requi
 /** "The invoice total is 1,250.00 and the ledger shows 1,205.00": one amount for each side, and no other number. */
 /** "Has it been revoked?" and "Has it expired?" ask for the opposite of "Is it valid?", so the first word turns. */
 export function aboutCert(q: string, a: { answer: unknown; revoked?: unknown; valid_to?: unknown }, now: number): string {
-  const s = String(a.answer), m = /^\W*(?:is|has|was|did)\b[^?]*?\b(revoked|expired|out of date|invalid)\b/i.exec(q); if (!m || /\bnot\b|n['’]t\b|\b(?:valid|good|ok|fine|safe)\b/i.test(q) || !/^(?:Yes|No), the TLS certificate/.test(s)) return s;
-  const both = /\bexpired\b/i.test(q) && /\brevoked\b/i.test(q), kind = both ? 'expired or revoked' : m[1]!.toLowerCase(), rest = s.replace(/^(?:Yes|No), the/, 'The'), end = Date.parse(String(a.valid_to)), old = Number.isFinite(end) ? end < now : null, is = both ? (old || a.revoked === true ? true : old === false && a.revoked === false ? false : null) : kind === 'revoked' ? a.revoked : kind === 'invalid' ? /^No,/.test(s) : old;
+  const s = String(a.answer), m = /^\W*(?:is|has|was|did)\b[^?]*?\b(revoked|expired|out of date|invalid|broken|wrong|faulty|(?:problems?|issues?|trouble)(?= with))\b/i.exec(q); if (!m || /\bnot\b|n['’]t\b|\b(?:valid|good|ok|fine|safe)\b/i.test(q) || !/^(?:Yes|No), the TLS certificate/.test(s)) return s;
+  const both = /\bexpired\b/i.test(q) && /\brevoked\b/i.test(q), fault = /^(?:broken|wrong|faulty|problem|issue|trouble)/i.test(m[1]!), kind = both ? 'expired or revoked' : fault ? 'invalid' : m[1]!.toLowerCase(), rest = s.replace(/^(?:Yes|No), the/, 'The'), end = Date.parse(String(a.valid_to)), old = Number.isFinite(end) ? end < now : null, is = both ? (old || a.revoked === true ? true : old === false && a.revoked === false ? false : null) : kind === 'revoked' ? a.revoked : kind === 'invalid' ? /^No,/.test(s) : old;
+  if (fault) return is ? `Yes, there is a problem. ${rest}` : `No, we found no problem. ${rest}`;
   const word = kind === 'out of date' ? 'expired' : kind; return is === true ? `Yes, it is ${word}. ${rest}` : is === false ? `No, it is not ${word}. ${rest}` : `Not known if it is ${word}. ${rest}`;
 }
-export const freeAsked = (s: string): boolean => /\b(?:free (?:of|from)|clear(?:ed)? (?:of|from)|clean of|off (?:the|any|all)|unsanctioned|not (?:on|under|sanctioned|listed|subject)|safe to (?:pay|deal|trade|work)|(?:ok|okay|allowed|legal|fine) to (?:pay|deal|trade|work)|without (?:any |an? )?(?:\w+ )?(?:sanctions?|ofac)|(?:can|may|could|should) (?:i|we) (?:\w+ )?(?:pay|deal|trade|work|sell|buy|send|transact|do business|hire|onboard))\b/i.test(s) && !/\b(?:isn['’]t|aren['’]t|wasn['’]t)\b/i.test(s) && !/\bnot (?:free|clear|safe|ok|okay|allowed|legal)\b/i.test(s);
+export const freeAsked = (s: string): boolean => /\b(?:free (?:of|from)|clear(?:ed)? (?:of|from)|clean|off (?:the|any|all)|unsanctioned|not (?:on|under|sanctioned|listed|subject)|safe to (?:pay|deal|trade|work)|(?:ok|okay|allowed|legal|fine) to (?:pay|deal|trade|work)|without (?:any |an? )?(?:\w+ )?(?:sanctions?|ofac)|(?:can|may|could|should) (?:i|we) (?:\w+ )?(?:pay|deal|trade|work|sell|buy|send|transact|do business|hire|onboard))\b/i.test(s) && !/\b(?:isn['’]t|aren['’]t|wasn['’]t)\b/i.test(s) && !/\bnot (?:free|clear|safe|ok|okay|allowed|legal)\b/i.test(s);
 export const twoSums = (raw: string): { invoice: string; ledger: string; named?: string } | null => {
   // "1,000.00 US dollars" and "1,000.00 euros" are two currencies.
   const s = [['USD', 'US dollars?|U\\.S\\. dollars?|American dollars?'], ['CAD', 'Canadian dollars?'], ['AUD', 'Australian dollars?'], ['SGD', 'Singapore dollars?'], ['EUR', 'euros?'], ['GBP', 'pounds sterling|British pounds?|pounds'], ['CHF', 'Swiss francs?'], ['JPY', '(?:Japanese )?yen'], ['USD', 'dollars?']].reduce((t, [c, w]) => t.replace(new RegExp(`(\\d)\\s*(?:${w})\\b`, 'gi'), `$1 ${c}`), raw);
@@ -610,7 +612,7 @@ export class Checker {
       if (have) { const ok = sameFirm(c.name, have); if (ok !== null) a = { ...a, stated_is_right: ok, answer: `${ok ? 'Yes' : 'No'}: this LEI belongs to ${have}${ok ? '' : `, not to ${c.name.replace(/\.$/, '')}`}. ${a.answer}` }; }
     }
     else if (pathname === '/registry' && numberOfCompany(get('question') || get('company'))) a = await byNumber(numberOfCompany(get('question') || get('company'))!, countryOf(get('jurisdiction')) ?? (/\b(?:UK|U\.K\.|United Kingdom|England|Britain|Companies House)\b/.test(get('question') || get('company')) ? 'GB' : null));
-    else if (pathname === '/registry') a = await registry({ company: companyIn(get('company')).name, jurisdiction: get('jurisdiction') === get('company') || !get('jurisdiction') ? companyIn(get('company')).where || get('jurisdiction') || (/\b(?:incorporated|registered|organi[sz]ed|chartered|formed)\s+in\s+(?:the\s+state\s+of\s+)?(\p{Lu}\p{Ll}+(?: \p{Lu}\p{Ll}+)?)/u.exec(get('question'))?.[1] ?? '') : get('jurisdiction') });
+    else if (pathname === '/registry') a = await registry({ company: companyIn(get('company')).name.replace(/\s+(?:(?:still|now|already)\s+)?(?:lapsed|expired|active|issued|valid|current|out of date)\??$/i, ''), jurisdiction: get('jurisdiction') === get('company') || !get('jurisdiction') ? companyIn(get('company')).where || get('jurisdiction') || (/\b(?:incorporated|registered|organi[sz]ed|chartered|formed)\s+in\s+(?:the\s+state\s+of\s+)?(\p{Lu}\p{Ll}+(?: \p{Lu}\p{Ll}+)?)/u.exec(get('question'))?.[1] ?? '') : get('jurisdiction') });
     else if (pathname === '/vendor') {
       const all = `${get('vendor')} ${get('vat_number')} ${get('question')}`, lei = /\b[0-9A-Z]{18}\d{2}\b/.exec(all)?.[0], vat = /\d/.test(get('vat_number')) ? get('vat_number') : /\b[A-Z]{2}(?=[0-9A-Z]*\d{4})[0-9A-Z]{6,13}\b/.exec(all)?.[0] ?? (/\bvat\b/i.test(all) ? /\b(?:AT|BE|BG|CY|CZ|DE|DK|EE|EL|GR|ES|FI|FR|HR|HU|IE|IT|LT|LU|LV|MT|NL|PL|PT|RO|SE|SI|SK)(?=[0-9A-Z]*\d)[0-9A-Z]{3,20}\b/.exec(all)?.[0] : null) ?? get('vat_number');
       a = lei && !/\bvat\b/i.test(all) ? await registry({ company: lei, jurisdiction: '' }) : await vendor({ vendor: get('vendor') || (vat ? get('question') : ''), vat_number: vat });
@@ -716,6 +718,7 @@ export class Checker {
       // "Is X free of sanctions?": a "Yes" for "it is listed" would read as "it is free".
       if (freeAsked(get('question') || get('name'))) a = { ...a, answer: String(a.answer).replace(/^(Yes, |No: )/, (m) => (m === 'No: ' ? 'No entry found: ' : 'No, not free of sanctions: ')) };
     }
+    if (typeof a.answer === 'string') { const said = direction(pathname, get('question'), a.answer); if (said !== a.answer) a = { ...a, answer: said }; }
     return a;
   }
 
