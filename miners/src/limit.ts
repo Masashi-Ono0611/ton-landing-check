@@ -68,6 +68,11 @@ export function wrongLength(asked: string): Record<string, unknown> | null {
   const kind = all[0]![1]!, code = all[0]![2]!.replace(/[^A-Z0-9]/g, ''), [ok, words] = LENGTHS[kind]!; if (ok.includes(code.length) || ok.includes(all[0]![2]!.split(' ')[0]!.replace(/-/g, '').length) || /^(?:8|1[0-4])$/.test(code)) return null; // "ISBN 13" is the name of a form
   return { verdict: 'Invalid number', authentic: false, status: 'invalid_number', code, items: [], source: `the fixed length of an ${kind}`, as_of: new Date().toISOString(), answer: `No: ${code} is not an ${kind}. An ${kind} has ${words}, and this has ${code.length}. Part of the number may be missing: copy it again from the product.`.replace(/\ban (UPC|GTIN)\b/g, 'a $1').replace(/\bAn (UPC|GTIN)\b/g, 'A $1') };
 }
+/** "the address 0x123": the start of an address, and not all of it. */
+export function shortAddress(asked: string): Record<string, unknown> | null {
+  const all = [...asked.matchAll(/(?<![\w])0x([0-9a-zA-Z]{1,70})(?![\w.…-])/g)]; if (all.length !== 1) return null; const x = all[0]![1]!, hex = /^[0-9a-f]+$/i.test(x); if (hex && (x.length === 40 || x.length === 64) || !/\b(?:address|wallet|account|balance|hold)/i.test(asked)) return null;
+  return { status: 'not_an_address', address: null, balance: null, source: 'the form of an address', as_of: new Date().toISOString(), answer: `0x${x} is not an address: an address on Ethereum and chains like it has 0x and then 40 signs from 0 to 9 and a to f. ${hex ? `This one has ${x.length}, so ${x.length < 40 ? 'a part of it is missing' : 'it is too long'}` : 'This one has other signs'}. Copy the whole address again.` };
+}
 /** "0x... holds no ETH at all, right?" */
 export function emptySaid<T extends object>(asked: string, a: T): T {
   const r = a as Record<string, unknown>, n = typeof r.balance === 'number' ? r.balance : NaN; if (!/\b(?:holds?|has|have|contains?|with)\s+no\b|\b(?:is|was)\b[^.?]{0,80}\bempty\b/i.test(asked) || /\bnot\b|n['’]t\s+(?:empty|hold|have)/i.test(asked) || !Number.isFinite(n)) return a;

@@ -24,6 +24,12 @@ export function lead(s: string, names: [string, string], x: number, y: number, w
   return `${a ? names[0] : names[1]} is ${word}: ${show(a ? x : y)} against ${show(a ? y : x)} for ${a ? names[1] : names[0]}. `;
 }
 
+/** "Which certificate expires first?" */
+export function sooner(s: string, names: [string, string], x: unknown, y: unknown): string {
+  const a = Date.parse(String(x)), b = Date.parse(String(y)); if (!Number.isFinite(a) || !Number.isFinite(b) || !/\b(?:expir\w*|runs? out|ends?|valid|lasts?)\b/i.test(s) || !/\b(?:first|sooner|earlier|earliest|before|later|longer|longest|last)\b/i.test(s)) return '';
+  const day = (t: number) => new Date(t).toISOString().slice(0, 10), i = a < b ? 0 : 1; return a === b ? `Both end at the same moment, on ${day(a)}. ` : `The certificate of ${names[i]} expires first, on ${day(Math.min(a, b))}; that of ${names[1 - i]} runs until ${day(Math.max(a, b))}. `;
+}
+
 const HOST = /(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|io|dev|app|ai|co|gov|edu|xyz|info|me|jp|uk|de|fr|eu|us|ca|ch|nl|ton)(?:\.[a-z]{2})?(?![\w-])/gi;
 const COINS: Record<string, string> = { bitcoin: 'BTC', btc: 'BTC', ether: 'ETH', ethereum: 'ETH', eth: 'ETH', solana: 'SOL', sol: 'SOL', toncoin: 'TON', ton: 'TON', dogecoin: 'DOGE', doge: 'DOGE', xrp: 'XRP', ripple: 'XRP', bnb: 'BNB', cardano: 'ADA', ada: 'ADA', litecoin: 'LTC', ltc: 'LTC', chainlink: 'LINK', link: 'LINK', avalanche: 'AVAX', avax: 'AVAX', polkadot: 'DOT', dot: 'DOT' };
 export const coinsOf = (s: string) => items(s, new RegExp(`\\b(?:one |a |1 )?(${Object.keys(COINS).join('|')})s?\\b`, 'gi'), (m) => COINS[m[1]!.toLowerCase()]!);
