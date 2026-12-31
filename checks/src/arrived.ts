@@ -20,3 +20,16 @@ export function arrived(question: string): Answer | null {
   return { status: n > 0 ? 'arrived_late' : n < 0 ? 'arrived_early' : 'arrived_on_time', risk_level: null, delay_probability: null, days_late: n, promised: show(a), delivered: show(b), source: 'the two dates in the question', as_of: new Date().toISOString(),
     answer: `${n === 0 ? 'It came on the promised day' : `It came ${days} ${n > 0 ? 'late' : 'early'}`}: promised for ${show(a)}, delivered on ${show(b)}.${n ? ` These are calendar days. Without Saturdays and Sundays it is ${work}; public holidays are not taken out.` : ''} Both dates are from your question, and we did not check them with the carrier.` };
 }
+
+/** "Due on 5 January and still in transit. Is it late yet?" The day decides, and no forecast. */
+export function lateYet(question: string, now = Date.now()): Answer | null {
+  const text = clean(question, 1500); if (!/\b(?:is|are) (?:it|they|this|my \w+|the \w+) (?:already |now )?(?:late|overdue|delayed)(?: yet| already| now)?\s*\?/i.test(text) || /\b(?:was|were|been|got) (?:delivered|received)|\barrived\b/i.test(text)) return null;
+  const all = [...text.matchAll(new RegExp(String.raw`(?<!\d)${DATE}(?!\d)`, 'gi'))], before = (m: RegExpMatchArray) => text.slice(Math.max(0, m.index! - 40), m.index).split(/[.;?!]\s/).at(-1)!;
+  const today = all.find((m) => /\b(?:today|now|it) is\s+(?:the\s+)?$/i.test(before(m))), due = all.filter((m) => m !== today); if (due.length !== 1 || !/\b(?:due|promised|expected|estimated|scheduled|guaranteed)\b[^.;?!]{0,30}$/i.test(before(due[0]!))) return null;
+  const a = dayOf(due[0]!), t = today ? dayOf(today) : Math.floor(now / DAY) * DAY; if (a === null || t === null) return null;
+  const n = Math.round((t - a) / DAY), show = (x: number) => new Date(x).toISOString().slice(0, 10), days = `${Math.abs(n)} ${Math.abs(n) === 1 ? 'day' : 'days'}`;
+  // An hour on the promised day itself is finer than the days that are counted here.
+  if (n === 0 && /\b\d{1,2}(?::\d\d)?\s?(?:[ap]\.?m\b|o'clock)|\b\d{1,2}:\d\d\b|\b(?:noon|midnight|morning)\b/i.test(text)) return null;
+  return { status: n > 0 ? 'overdue' : 'not_late_yet', risk_level: null, delay_probability: null, days_late: Math.max(0, n), promised: show(a), delivered: null, source: 'the dates in the question', as_of: new Date(now).toISOString(),
+    answer: `${n > 0 ? `Yes, it is ${days} overdue` : n === 0 ? 'Not yet: today is the promised day' : `No, not yet: the promised day is ${days} ahead`}. Promised for ${show(a)}, and ${today ? 'by your question today is' : 'today (UTC) is'} ${show(t)}. ${n > 0 ? 'Ask the carrier for a trace.' : 'It is late only if it has not come by the end of that day.'} We do not see the tracking of the parcel.` };
+}

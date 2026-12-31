@@ -10,13 +10,15 @@ const KIND = { p: 'person', e: 'organisation', v: 'ship', a: 'aircraft' };
 const FORMS = new Set('llc ltd limited inc incorporated co company corp corporation plc sa ag gmbh jsc pjsc ojsc cjsc pao ooo oao zao ao bv nv srl spa sarl fze fzc fzco pte pty kk kg as ab oy the of and for de la el al bin ibn mr mrs ms dr'.split(' '));
 const MAX_AGE_DAYS = 7;
 /** Every word of a name, with nothing left out, to see if two names are really written the same. */
-const full = (s: string) => fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const full = (s: string) => shortForm(fold(s)).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const within = (a: string[], b: string[]) => { const left = [...b]; return a.every((w) => { const i = left.indexOf(w); if (i < 0) return false; left.splice(i, 1); return true; }); };
 
 const fold = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/ı/g, 'i').replace(/ß/g, 'ss').replace(/ø/g, 'o').replace(/ł/g, 'l').replace(/['’`ʼ.]/g, '');
+/** A legal form that is written out becomes its short form: "Gazprombank Joint Stock Company" is Gazprombank, and "joint" and "stock" are no part of the name. */
+const shortForm = (s: string) => s.replace(/\b(?:(public|open|closed)[\s-]+)?joint[\s-]+stock[\s-]+(?:company|co|society)\b/g, (_, k?: string) => (k === 'public' ? 'pjsc' : k === 'open' ? 'ojsc' : k === 'closed' ? 'cjsc' : 'jsc')).replace(/\blimited[\s-]+liability[\s-]+company\b/g, 'llc').replace(/\bpublic[\s-]+limited[\s-]+company\b/g, 'plc');
 /** Words that carry the name. Legal forms and small words go, unless nothing else is left. */
 export function words(s: string): string[] {
-  const all = fold(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const all = shortForm(fold(s)).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const kept = all.filter((w) => !FORMS.has(w));
   return [...new Set(kept.length ? kept : all)];
 }
@@ -224,9 +226,11 @@ export function sanctions(q: { name: string; list: string; question?: string }, 
   // Asked for one list only: a name that another list here has is said, so that a "No" for one list is not read as a clearance.
   const beside = picks.length ? find(text, lists).filter((h) => !shown.includes(h.entry.l) && h.level !== 'partial' && !h.weak) : [];
   const also = beside.length ? ` You asked for ${shown.length > 1 ? 'these lists' : 'this list'} only. Another list that we hold does have ${beside[0]!.level === 'same' ? 'this name' : 'a name like it'}: ${clean(beside[0]!.entry.n[0]!, 80)} on ${[...new Set(beside.map((h) => TITLE[h.entry.l]))].join(', ')}.` : '';
+  // "No" for a short company name must not hide a longer one that holds all of its words.
+  const own = words(asked), longer = [...new Set(hits.filter((h) => h.entry.t === 'e' && own.length > 0 && own.every((w) => words(h.name).includes(w))).map((h) => clean(h.name, 80)))].slice(0, 3), hint = longer.length ? ` Longer names there do hold ${own.length > 1 ? 'these words' : 'this word'}: ${longer.join('; ')}. Check if one of them is the company that you mean.` : '';
   const partial = hits.slice(0, 3).map((h) => ({ list: NAME[h.entry.l], id: h.entry.i, name: clean(h.name, 100) })); // no birth date: this is another person
   return { ...base, status: unsure ? 'undetermined' : 'no_match', listed: unsure ? null : false, matched: unsure ? null : false, lists: [], matches, partly_alike: partial, match_score: unsure ? null : 0,
     ...(beside.length ? { on_other_lists: beside.slice(0, 5).map((h) => row(h.entry, h.name, h.level)) } : {}),
     limits: `A company can be blocked without being named, because a listed person owns half of it. Searched: ${dates}.${missing}${narrow}`,
-    answer: `${aside || (unsure ? 'Not clear: ' : 'No: ')}"${asked}" does not match any entry on ${shown.map((l) => TITLE[l]).join(', ').replace(/, ([^,]+)$/, ' or $1')}.${also}${old}${gap} This covers names only, not companies that a listed person owns. Searched: ${dates}.` };
+    answer: `${aside || (unsure ? 'Not clear: ' : 'No: ')}"${asked}" does not match any entry on ${shown.map((l) => TITLE[l]).join(', ').replace(/, ([^,]+)$/, ' or $1')}.${hint}${also}${old}${gap} This covers names only, not companies that a listed person owns. Searched: ${dates}.` };
 }

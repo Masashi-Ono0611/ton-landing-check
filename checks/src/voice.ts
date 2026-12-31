@@ -42,6 +42,8 @@ const RULES: [RegExp, (m: string[]) => string | null][] = [
   [/(?<![\d/])(\d{1,2})\/(\d{1,2})\/((?:1[1-9]|20)\d\d)(?![\d/])/, (m) => { const [mo, d] = +m[1]! > 12 ? [+m[2]!, +m[1]!] : [+m[1]!, +m[2]!]; return mo > 0 && mo < 13 && d > 0 && d < 32 ? `${MONTHS[mo - 1]} ${ordinal(d)}, ${year(+m[3]!)}` : null; }],
   [/(?<![\d.-])(\d{1,4}(?:\.\d+)?)%?\s?[-–]\s?(\d{1,4}(?:\.\d+)?)\s?(%|km\/h|kWh|°C|°F|°|km|cm|mm|kg|mg|lbs|lb|oz|ft|mph|GB|MB|TB|GHz|mins|min|hrs|hr|secs|sec|ms|ml|m|g)(?![\w/])/, (m) => `${number(m[1]!)} to ${number(m[2]!)} ${m[3] === '%' ? 'percent' : UNIT[m[3]!]![1]}`],
   [/(?<![\w.])(-?)((?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?)\s?%/, (m) => `${m[1] ? 'minus ' : ''}${number(m[2]!)} percent`],
+  // "4 g/day": a dose with its rate. Half of it spoken as letters is a risk.
+  [/(?<![\w.])((?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?)\s?(kg|mg|ml|km|g|m)\/(day|week|month|year|dose|kg|ml|min|hr|h|s)(?![\w/])/, (m) => `${number(m[1]!)} ${UNIT[m[2]!]![m[1] === '1' ? 0 : 1]} per ${({ kg: 'kilogram', ml: 'milliliter', min: 'minute', hr: 'hour', h: 'hour', s: 'second' } as Record<string, string>)[m[3]!] ?? m[3]!}`],
   [/(?<![\w.])(-?)((?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?)\s?(km\/h|kWh|°C|°F|°|km|cm|mm|kg|mg|lbs|lb|oz|ft|mph|GB|MB|TB|GHz|mins|min|hrs|hr|secs|sec|ms|ml|m|g)(?![\w/])/, (m) => `${m[1] ? 'minus ' : ''}${number(m[2]!)} ${UNIT[m[3]!]![m[2] === '1' ? 0 : 1]}`],
   [/\b(\d{1,4})(?:st|nd|rd|th)\b/, (m) => ordinal(+m[1]!)],
   [/(?<![\d/.])1\/2(?![\d/])/, () => 'one half'], [/(?<![\d/.])([13])\/4(?![\d/])/, (m) => (m[1] === '1' ? 'one quarter' : 'three quarters')],
