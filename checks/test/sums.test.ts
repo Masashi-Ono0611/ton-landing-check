@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { landing, lockEnd, multibuy, scoreMoved, transit, allowed, arrived, cardUse, oneCard, circular, morePct, noSuchDay, partPaid, twoVersions, uptimeOf, changeFee, monthly, tipped, twoBooks, hourLock, paidFor, savings, coolingOff, floorOf, outages, overhead, publicOrNot, statement, twoSellers, variance, voyage, workdays } from '../src/sums.ts';
+import { billed, strays, workHold, yearly, landing, lockEnd, multibuy, scoreMoved, transit, allowed, arrived, cardUse, oneCard, circular, morePct, noSuchDay, partPaid, twoVersions, uptimeOf, changeFee, monthly, tipped, twoBooks, hourLock, paidFor, savings, coolingOff, floorOf, outages, overhead, publicOrNot, statement, twoSellers, variance, voyage, workdays } from '../src/sums.ts';
 import { after, settle } from '../src/asks.ts';
 import { plan } from '../src/claims.ts';
 
@@ -128,5 +128,20 @@ describe('sums that the question holds in full', () => {
   it('leaves a deadline and a clock with PM alone', () => {
     const now = Date.UTC(2027, 0, 1); expect(transit('Shipping takes 3 to 5 calendar days. When should I ship to arrive by 15 March 2027?', now)).toBeNull(); expect(landing('Flight leaves London at 6:00 PM on 12 July 2027 and flies 13 hours to Singapore. When does it land, local time?', now)).toBeNull();
     expect(landing('Flight leaves Tokyo at 22:00 JST on 5 January 2027 and flies 14 hours to Chicago. Will it arrive before 18:00?', now)).toMatchObject({ in_time: false, risk_level: 'high' });
+  });
+  it('checks an invoice with a discount from a sum on', () => {
+    const q = 'We ordered 250 units at 4.40 with 5% off orders over 1,000, plus 60.00 freight. The invoice says 1,160.00. Is that right?';
+    expect(billed(q)).toMatchObject({ expected_total: 1105, difference: 55, verified: false }); expect(billed(q.replace('1,160.00', '1,105.00'))?.verified).toBe(true); expect(billed(q.replace('over 1,000', 'over 1,100'))?.expected_total).toBe(1160); expect(billed(q.replace('freight', 'freight and 20% VAT'))).toBeNull(); expect(billed('We ordered 10 shirts at $20 and 2 hats at $50 with 20% off hats only. The invoice says $240. Is that right?')).toBeNull();
+  });
+  it('finds what two lists do not share', () => {
+    const q = "Bank statement shows 450.00, 129.99, 450.00 and 75.25. Our books show 450.00, 129.99 and 75.52. What doesn't reconcile?";
+    expect(strays(q)).toMatchObject({ reconciled: false, difference: 449.73, only_in_bank: [450, 75.25], only_in_books: [75.52] }); expect(strays('Bank shows 10.00 and 20.00. Our books show 20.00 and 10.00. Ok?')?.reconciled).toBe(true); expect(strays(q.replace('75.52.', '75.52, minus 3 fees.'))).toBeNull();
+  });
+  it('counts a hold in business days', () => {
+    const now = Date.UTC(2027, 0, 1), q = 'A supplier holds our price for 10 business days counted from the day after Monday 21 December 2026, with 25 December and 1 January off. What is the last day, and is it still held today?';
+    expect(workHold(q, now)).toMatchObject({ locked: true, locked_until: '2027-01-06' }); expect(workHold('Quote valid for 5 business days from Monday 14 December 2026. Still good?', now)).toMatchObject({ locked: false, locked_until: '2026-12-21' }); expect(workHold('Our quote is valid for 5 business days starting on 11 January 2027. Is it still valid today?', now)).toBeNull(); expect(workHold('Our 45 day lock started on 1 December 2026. When does it end?', now)).toBeNull();
+  });
+  it('takes the PUE from the energy of a year', () => {
+    const q = 'Our site drew 8,760 MWh over the whole of 2026 and the average IT load was 700 kW. What was the PUE, and is it under 1.5?'; expect(yearly(q)).toMatchObject({ pue: 1.429, power_kw: 1000, meets_limit: true }); expect(yearly(q.replace('the whole of 2026', 'one quarter of 2026'))).toBeNull(); expect(yearly(q.replace('average ', ''))).toBeNull();
   });
 });
