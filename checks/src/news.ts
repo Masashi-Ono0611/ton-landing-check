@@ -100,11 +100,12 @@ async function gdelt(k: string[], from: number, to: number, now: number, more = 
   const seen = new Set<string>(); return (r?.articles ?? []).filter((a) => /^https?:\/\//.test(a.url) && !seen.has(plain(a.title)) && seen.add(plain(a.title))).map((a) => ({ day: `${a.seendate.slice(0, 4)}-${a.seendate.slice(4, 6)}-${a.seendate.slice(6, 8)}`, category: 'Article', story: '', text: clean(a.title.replace(/\s+([,.:;!?])/g, '$1'), 200), url: a.url, paper: a.domain }));
 }
 /** The lines that hold the wanted words. Names in the question must be there. The best lines come first, then the newest. */
+const ACT = /^(?:strikes?|walkouts?|layoffs?|recalls?|mergers?|earthquakes?|floods?|wildfires?|protests?|elections?|hacks?|breach(?:es)?|outages?|lawsuits?|bankruptc(?:y|ies)|tariffs?|sanctions?|explosions?|crash(?:es)?)$/;
 export function pick(all: Item[], k: string[], names: string[] = []): Item[] {
   if (!k.length) return all;
   const wide = k.map((w) => ALIAS[w] ?? w), re = k.map(test), must = k.map((w, n) => names.includes(w) && !WIDE[wide[n]!]);
   const has = (i: Item, n: number) => { const h = HEAD[wide[n]!], line = `${i.text} ${i.story}`; if (h && h.test(i.category)) return 2; if (wide[n] === 'sport') return 0; return re[n]!.test(line) ? (h ? 1 : 2) : 0; };
-  const need = k.length < 3 ? k.length : Math.ceil(k.length * 0.6), hit = all.map((i) => { const g = k.map((_, n) => has(i, n)); return { i, n: g.filter(Boolean).length, sum: g.reduce<number>((a, b) => a + b, 0), ok: g.every((x, n) => x || !must[n]) }; }).filter((h) => h.ok && h.n >= need);
+  /* "strikes at European ports": a line without the event is about something else. */ const act = k.map((w) => ACT.test(w)); const need = k.length < 3 ? k.length : Math.ceil(k.length * 0.6), hit = all.map((i) => { const g = k.map((_, n) => has(i, n)); return { i, n: g.filter(Boolean).length, sum: g.reduce<number>((a, b) => a + b, 0), ok: g.every((x, n) => x || !must[n] && !(act[n] && act.filter(Boolean).length === 1)) }; }).filter((h) => h.ok && h.n >= need);
   return hit.sort((a, b) => b.sum - a.sum || b.i.day.localeCompare(a.i.day)).map((h) => h.i);
 }
 /** Words that start with a capital inside the question: "OpenAI", "Cuba". */
@@ -180,7 +181,7 @@ export async function news(q: { query: string }, now = Date.now()): Promise<Answ
   // Many words and nothing found: the names alone, and then the longest words, which are the rare ones. The answer says which words were searched.
   const first = r.down;
   if (!r.hits.length && r.k.length > 2 && !/\b(?:yesterday|today|last|past|since|(?:19|20)\d\d)\b/i.test(query)) {
-    const names = named(frame(query), r.k), tries = [names, [...r.k].sort((a, b) => b.length - a.length).slice(0, 2)].filter((t, i, a) => t.length > 0 && t.length < r.k.length && a.findIndex((o) => o.join(' ') === t.join(' ')) === i);
+    const names = named(frame(query), r.k), tries = [names, [...r.k].sort((a, b) => b.length - a.length).slice(0, 2)].filter((t, i, a) => t.length > 0 && t.length < r.k.length && (t.some((w) => ACT.test(w)) || !r.k.some((w) => ACT.test(w))) && a.findIndex((o) => o.join(' ') === t.join(' ')) === i);
     for (const t of tries) { const again = await read(t.join(' '), 21, now); if (again.hits.length) { fewer = ` ${r.down ? `The index did not answer for all of "${said(r.k)}"` : `Nothing has all of "${said(r.k)}"`}, so we searched for "${t.join(' ')}" alone: look if a line is about your subject.`; r = again; break; } }
   }
   const lost = r.down ?? first;

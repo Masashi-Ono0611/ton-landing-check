@@ -1,6 +1,9 @@
 /** The first word of an answer must fit the direction of the question. "Is it under-collateralised?" must not get "Yes" for "it is covered". */
 const NOT = /\bnot\b|n['’]t\b|\bnever\b/i;
 export function direction(path: string, question: string, answer: string): string {
+  // "Is it false that X is on the list?" asks for the opposite of "Is X on the list?".
+  const turned = ['/sla', '/sanctions', '/reserves', '/cert'].includes(path) ? /^\W*(?:is it|would it be|am i|are we)\s+(wrong|false|incorrect|untrue|a lie|a mistake)\s+(?:(?:to (?:say|claim|think|state|write)|in saying)\s+)?that\s+([^]+)$/i.exec(question) : null;
+  if (turned) { const own = direction(path, turned[2]!, answer), m = /^(Yes|No)\b[,:]?\s*/.exec(own), not = own === answer && /\b(?:not|never|no longer)\b|n['’]t\b/i.test(turned[2]!.split(/[.?!]/)[0]!); return m ? `${(m[1] === 'Yes') !== not ? 'No, that is not' : 'Yes, that is'} ${turned[1]!.toLowerCase()}. ${own.slice(m[0].length).replace(/^[a-z]/, (c) => c.toUpperCase())}` : own; }
   const q = question.trim(); if (!q || NOT.test(q)) return answer;
   if (path === '/reserves') {
     if (!/\b(?:under[- ]?collaterali[sz]ed|under[- ]?backed|unbacked|insolvent|(?:short|out) of reserves|shortfall|(?:gap|hole) in (?:the |its )?reserves)\b/i.test(q) || /^No, the report does not show/.test(answer)) return answer;

@@ -30,6 +30,8 @@ const TWO: Record<string, string> = { read: '"reed" now, "red" in the past', lea
 
 type Part = { as: string; say: string };
 const RULES: [RegExp, (m: string[]) => string | null][] = [
+  // "Flight BA117" is read by its letters and digits, "gate B32" as a letter and a number.
+  [/(?<=\b[Ff]light\s(?:number\s|no\.\s)?)([A-Z]{2})\s?(\d{1,4})\b/, (m) => `${[...m[1]!].join(' ')} ${digits(m[2]!)}`], [/(?<=\b(?:[Gg]ate|[Ss]eat|[Rr]oom|[Pp]latform|[Tt]erminal|[Dd]esk|[Bb]ay)\s)([A-Z])(\d{1,3})\b/, (m) => `${m[1]} ${number(m[2]!)}`],
   [/https?:\/\/(?:www\.)?([^\s<>")]*[^\s<>").,;:!?])|\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|ai|gov|edu|xyz)\b/, (m) => (m[1] ?? m[0]!).replace(/-/g, ' dash ').replace(/\d+/g, (d) => ` ${d.length > 4 ? digits(d) : say(+d)} `.trimEnd()).replace(/\//g, ' slash ').replace(/\?/g, ' question mark ').replace(/=/g, ' equals ').replace(/&/g, ' and ').replace(/_/g, ' underscore ').replace(/@/g, ' at ').replace(/\./g, ' dot ')],
   [/\b(\d{4})-(\d\d)-(\d\d)\b/, (m) => (+m[2]! >= 1 && +m[2]! <= 12 && +m[3]! >= 1 && +m[3]! <= 31 ? `${MONTHS[+m[2]! - 1]} ${ordinal(+m[3]!)}, ${year(+m[1]!)}` : null)],
   [new RegExp(`\\b((?:${MON})[a-z]*)\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+((?:1[1-9]|20)\\d\\d))?\\b`), (m) => { const mo = MONTHS.find((x) => x === m[1] || x.slice(0, 3) === m[1] || (m[1] === 'Sept' && x === 'September')); return mo && +m[2]! > 0 && +m[2]! < 32 ? `${mo} ${ordinal(+m[2]!)}${m[3] ? `, ${year(+m[3])}` : ''}` : null; }],
