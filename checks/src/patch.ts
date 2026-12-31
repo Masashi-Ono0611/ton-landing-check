@@ -1,4 +1,5 @@
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
+import { grabJson, list } from './get.ts';
 
 /**
  * A green tick on a commit can mean "all tests passed", "every job was skipped" or "nothing ran at all".
@@ -54,6 +55,20 @@ export const github = (key?: string): Api => async <T>(path: string) => {
 const some = (l: string[]) => `${l.slice(0, 4).map((x) => `"${clean(x, 60)}"`).join(', ')}${l.length > 4 ? ` and ${l.length - 4} more` : ''}`;
 const n = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`;
 
+type Osv = { aliases?: string[]; affected?: { package?: { name?: string; ecosystem?: string }; ranges?: { type?: string; events?: { introduced?: string; fixed?: string }[] }[] }[] };
+/** "Which version fixes CVE-2021-44228 in log4j-core?": the ranges of the public OSV record, and not the memory of a model. Null when it is no such question. */
+export async function fixes(text: string, read = (id: string) => grabJson<Osv>(`https://api.osv.dev/v1/vulns/${id}`, {}, 10).catch(() => null)): Promise<Answer | null> {
+  const cves = [...new Set((text.match(/\bCVE-\d{4}-\d{4,7}\b/gi) ?? []).map((x) => x.toUpperCase()))], cve = cves[0];
+  if (cves.length !== 1 || !cve || /github\.com|\b[\w.-]+\/[\w.-]+\b/i.test(text) || !/\b(?:versions?|fix\w*|patch\w*|upgrade|update)\b/i.test(text)) return null;
+  const first = await read(cve), more = await Promise.all((first?.aliases ?? []).filter((x) => x.startsWith('GHSA-')).slice(0, 2).map(read)), asked = text.toLowerCase();
+  const rows = [first, ...more].flatMap((r) => r?.affected ?? []).flatMap((a) => { const name = a.package?.name; if (!name || !a.package?.ecosystem) return []; return (a.ranges ?? []).filter((r) => r.type !== 'GIT').flatMap((r) => (r.events ?? []).flatMap((e, i, all) => (e.fixed ? [{ name, home: a.package!.ecosystem!, from: all.slice(0, i).reverse().find((x) => x.introduced)?.introduced ?? '0', fixed: e.fixed }] : []))); });
+  const named = rows.filter((r) => r.name.toLowerCase().split(/[:/@]/).some((w) => w.length > 2 && asked.includes(w))), all = [...new Map((named.length ? named : rows).map((r) => [`${r.home}|${r.name}|${r.from}|${r.fixed}`, r])).values()].slice(0, 8), as_of = new Date().toISOString();
+  if (!all.length && (!first || more.some((r) => !r))) return { status: 'source_not_available', cve, fixed: [], source: 'OSV', as_of, answer: `Not checked: the public OSV record of ${cve} could not be read now, or it has none. We do not give a version from memory.` };
+  if (!all.length) return { status: 'no_fixed_version', cve, fixed: [], source: 'OSV', as_of, answer: `The public OSV record of ${cve} names no fixed version of a package, so we do not give one from memory. Look in the advisory of the maker.` };
+  const homes = new Set(all.map((r) => r.home)).size > 1, title = (r: { name: string; home: string }) => (homes ? `${r.name} in ${r.home}` : r.name), names = [...new Set(all.map(title))];
+  return { status: 'fixed_versions', cve, fixed: all, source: 'OSV (open source vulnerabilities)', as_of,
+    answer: `${cve} is fixed in: ${names.map((n) => `${clean(n, 80)} ${list(all.filter((r) => title(r) === n).map((r) => `${clean(r.fixed, 30)}${r.from === '0' ? '' : ` (for versions from ${clean(r.from, 30)})`}`))}`).join('; ')}. This is what the public OSV record says for this one flaw. A later flaw in the same package can need a newer version, so take the newest release of your line.` };
+}
 export async function patch(q: { patch: string }, api: Api = github()): Promise<Answer> {
   if (!q.patch.trim()) throw new InputError('Give "patch": a repository with a commit, pull request or CI run.');
   if (q.patch.length > 600) throw new InputError('"patch" is too long.');

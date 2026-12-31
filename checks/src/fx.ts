@@ -1,3 +1,4 @@
+import { digitsOf } from './digits.ts';
 import { InputError, UpstreamError, type Answer } from './errors.ts';
 import { ago, cached, COMMON, esc, late, minute, only, readFeed, type Feed, type Open, type ReadFeed } from './price.ts';
 
@@ -35,6 +36,9 @@ export const currencyOf = (s: string): string => CODES.filter((c) => c !== 'USD'
 /** "How many Swedish kronor do I get for 250 euros?" gives EUR to SEK. Null when the sentence does not name exactly two currencies. */
 export function pairOf(s: string): { from_currency: string; to_currency: string; amount: string } | null {
   s = s.replace(/(?<![\d.,])\d{1,3}(?:\.\d{3})+,\d{1,2}(?![\d.,]*\d)/g, (x) => x.replace(/\./g, '').replace(',', '.'));
+  // "One million yen", and "not US dollars" is no currency of the question.
+  s = s.replace(/,?\s+(?:and\s+)?not\s+(?:(?:into|to|in)\s+)?(?:[A-Z]{3}|(?:\p{Lu}\p{L}+\s+){0,2}\p{L}+)(?=\s*[?.,]|\s*$)/gu, '');
+  s = digitsOf(s);
   const seen: { code: string; at: number; end: number }[] = [];
   for (let at = 0; at < s.length; at++) { if (/[A-Za-z]/.test(s[at]!) && /[A-Za-z]/.test(s[at - 1] ?? ' ')) continue; const x = SIGNS.find(({ r }) => { r.lastIndex = at; return r.test(s); }); if (!x) continue; const end = x.r.lastIndex, w = s.slice(at, end); if (x.code === w.toUpperCase() && w !== w.toUpperCase() && /^(?:all|try|top|cup|mop|pen|mad)$/i.test(w)) continue; seen.push({ code: x.code, at, end }); at = end - 1; }
   const codes = [...new Set(seen.map((x) => x.code))]; if (codes.length !== 2) return null;

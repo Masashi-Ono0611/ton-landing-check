@@ -1,0 +1,50 @@
+import { digitsOf } from './num';
+
+const SIZE: Record<string, number> = { thousand: 1e3, million: 1e6, billion: 1e9, trillion: 1e12 };
+
+/** "Is it below 10 million?", "above 100 gwei?": the figure is compared with the one in the question, and not left to the reader. `kind` says what must follow the number. */
+export function limit<T extends object>(asked: string, a: T, field = 'total_supply', kind = String.raw`(?!\s*(?:%|per ?cent|dollars?|usd|euros?|days?|hours?|holders?|years?))`, unit = ''): T {
+  const all = [...asked.matchAll(new RegExp(String.raw`\b(?:below|under|less than|fewer than|above|over|more than|higher than|lower than|at least|exceeds?)\s+(\d[\d,]*(?:\.\d+)?)(?!\w|[.,]\d|\s*(?:thousand|million|billion|trillion)\b)${kind}|\b(?:below|under|less than|fewer than|above|over|more than|at least|exceeds?)\s+(\d[\d,]*(?:\.\d+)?)\s*(thousand|million|billion|trillion)\b${kind}`, 'gi'))];
+  const have = (a as Record<string, unknown>)[field], m = all[0], n = m?.[1] ?? m?.[2] ?? '';
+  if (all.length !== 1 || !m || /,\d{1,2}(?!\d)/.test(n) || typeof have !== 'number' || !Number.isFinite(have)) return a;
+  const line = Number(n.replace(/,/g, '')) * (SIZE[m[3]?.toLowerCase() ?? ''] ?? 1), side = have === line ? 'exactly' : have < line ? 'below' : 'above';
+  return { ...a, compared_with: line, answer: `It is ${side} ${line.toLocaleString('en-US')}${unit}. ${(a as Record<string, unknown>).answer}` };
+}
+
+/** "When is the next halving?" is a sum on the height of the chain. A model answered it from memory, with an old height. */
+export async function halving(asked: string, read: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown> | null> {
+  if (!/\bhalving\b/i.test(asked) || /\b(?:litecoin|ltc|dogecoin|bitcoin cash|bch|bitcoin sv|bsv|bittensor|tao|zcash|zec|dash|ethereum classic|kaspa|ravencoin)\b/i.test(asked) || !/\b(?:next|upcoming|coming|until|away|left|remain\w*)\b/i.test(asked)) return null;
+  const now = await read(), height = Number(now.block); if (!Number.isInteger(height) || height < 840_000) return null;
+  const at = (Math.floor(height / 210_000) + 1) * 210_000, left = at - height, paid = (h: number) => Math.floor(50e8 / 2 ** Math.floor(h / 210_000)) / 1e8, days = Math.round(left / 144), when = new Date(Date.now() + left * 600_000);
+  return { status: 'counted', network: 'bitcoin', block: height, block_height: height, next_halving_block: at, blocks_left: left, block_subsidy_btc: paid(height), subsidy_after_btc: paid(at), source: now.source, as_of: now.as_of,
+    answer: `The next Bitcoin halving is at block ${at.toLocaleString('en-US')}. The chain is at block ${height.toLocaleString('en-US')}, so ${left.toLocaleString('en-US')} blocks are left. The subsidy is ${paid(height)} BTC now and will be ${paid(at)} BTC from that block on. At 10 minutes per block that is about ${days.toLocaleString('en-US')} days, near ${when.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}; real blocks come a little faster or slower.` };
+}
+
+/** "Was the value 31337 ETH and the gas price 50 gwei?": each figure that is told is set against the one of the chain, with a plain yes or no first. */
+export function claims<T extends object>(asked: string, a: T): T {
+  const r = a as Record<string, unknown>, said: string[] = [], N = String.raw`(\d[\d,]*(?:\.\d+)?)`;
+  if (r.tx_status !== 'succeeded' && r.tx_status !== 'failed' || /\d,\d{1,2}(?!\d)/.test(asked)) return a;
+  const near = (x: number, y: number, exact: boolean) => exact ? x === y : Math.abs(x - y) <= Math.max(Math.abs(y) * 0.005, 1e-18);
+  const told = (what: string, form: RegExp, have: unknown, unit: string, exact = false) => {
+    const m = form.exec(asked), is = have === null || have === undefined || have === '' ? NaN : Number(have);
+    if (!m || !Number.isFinite(is)) return;
+    const v = Number(m[1]!.replace(/,/g, '')), show = typeof have === 'string' ? have : String(have);
+    said.push(near(v, is, exact) ? `yes, the ${what} was ${m[1]}${unit}` : `no, the ${what} was not ${m[1]}${unit} but ${show}${unit}`);
+  };
+  const is = String.raw`\s*(?:was|is|of|were|=|:)?\s*(?:really\s+|about\s+)?`, gas = /at (\d+(?:\.\d+)?) gwei/.exec(String(r.answer))?.[1];
+  told('native value', new RegExp(`\\bvalue${is}${N}\\s*(?:ETH|ether)\\b`, 'i'), r.value_eth, ' ETH');
+  told('gas price', new RegExp(`\\bgas price${is}${N}\\s*gwei\\b`, 'i'), gas, ' gwei');
+  told('nonce', new RegExp(`\\bnonce${is}${N}\\b`, 'i'), r.nonce, '', true);
+  told('block', new RegExp(`\\b(?:in|was) block\\s+(?:number\\s+)?${N}\\b`, 'i'), r.block_number, '', true);
+  if (!said.length) return a;
+  const text = said.join('; ');
+  return { ...a, answer: `${text[0]!.toUpperCase()}${text.slice(1)}. ${r.answer}` };
+}
+
+/** "Will I get at least 99 DAI?": yes or no, by the output that we read just now. */
+export function enough<T extends object>(asked: string, a: T): T {
+  const text = String((a as Record<string, unknown>).answer ?? ''), out = /Expected output: (\d[\d,]*(?:\.\d+)?) ([A-Za-z]+)/.exec(text), m = [...digitsOf(asked).matchAll(/\b(?:at least|more than|no less than|not less than|a minimum of)\s+(\d[\d,]*(?:\.\d+)?)\s*([A-Za-z]+)/gi)];
+  if (!out || m.length !== 1 || m[0]![2]!.toUpperCase() !== out[2]!.toUpperCase() || /,\d{1,2}(?!\d)/.test(m[0]![1]!)) return a;
+  const have = Number(out[1]!.replace(/,/g, '')), want = Number(m[0]![1]!.replace(/,/g, '')), yes = /^more/i.test(m[0]![0]) ? have > want : have >= want;
+  return { ...a, enough: yes, answer: `${yes ? 'Yes' : 'No'}, by the quote of now: ${out[1]} ${out[2]} against the ${m[0]![1]} ${out[2]} that you ask for. The rate can move before your trade. ${text}` };
+}
