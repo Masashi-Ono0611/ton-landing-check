@@ -113,11 +113,23 @@ async function php(name: string): Promise<Versions | null> {
   return { versions: all.map((x) => ({ versionKey: { version: x.version }, isDefault: x === best, isDeprecated: !!all[0].abandoned })) };
 }
 
-export async function packages(q: { target: string }): Promise<Answer> {
+const ECO = String.raw`npm|npmjs|node(?:\.js)?|pypi|pip|python|cargo|crates(?:\.io)?|rust|rubygems|gems?|ruby|nuget|maven|packagist|composer|golang`, VER = String.raw`v?(\d+\.\d+(?:\.\d+)?(?:[-+.][\w.]+)?)`, PKG = String.raw`(@?[a-z0-9][\w.-]*(?:\/[\w.-]+)?)`;
+/** The package, its version and its registry inside a plain sentence: "Our register lists npm minimist 1.2.8", "requests 2.32.4 exists on PyPI". Null when the sentence names no such triple. */
+export function spot(text: string): string | null {
+  const t = clean(text, 600), home = (w: string) => WORDS.find(([r]) => r.test(w.replace(/^gems$/i, 'gem')))?.[1];
+  const a = new RegExp(String.raw`\b(${ECO})\b(?:\s+(?:package|module|library|crate|gem))?[\s:]+${PKG}(?:\s+(?:package|module|library))?\s*(?:@|==|\s+(?:version|release|at)\s+|\s+)${VER}(?![\w.])`, 'i').exec(t);
+  if (a && home(a[1]!)) return `${home(a[1]!)}:${a[2]}@${a[3]!.replace(/\.+$/, '')}`;
+  const b = new RegExp(String.raw`(?<![\w@/.-])${PKG}\s*(?:@|==|\s+(?:version|release)\s+|\s+)${VER}(?![\w.])[^.?!]{0,60}?\b(?:on|from|in|at|of)\s+(?:the\s+)?(${ECO})\b`, 'i').exec(t);
+  if (b && home(b[3]!) && !/^(?:version|release|v|is|was|at|to|and|or|the|of|cve)$/i.test(b[1]!)) return `${home(b[3]!)}:${b[1]}@${b[2]!.replace(/\.+$/, '')}`;
+  return null;
+}
+
+export async function packages(q: { target: string; question?: string }): Promise<Answer> {
   if (!clean(q.target)) throw new InputError('Give "target": a package and its version, for example npm lodash 4.17.20.');
   const base = { source: 'OSV.dev for the flaws, deps.dev (CC BY 4.0) for the released versions, Packagist for those of PHP packages', as_of: new Date().toISOString() };
   const none = { package: null as string | null, ecosystem: null as string | null, version: null as string | null, verdict: null, vulnerability_count: null, issues: [] as string[] };
-  const t = target(q.target);
+  const sentence = `${q.target} ${q.question ?? ''}`, found0 = clean(q.target).split(/\s+/).length > 4 ? spot(q.target) : null, cve = /\bCVE-\d{4}-\d{4,7}\b/i.exec(sentence)?.[0].toUpperCase() ?? null;
+  const t = found0 ? target(found0) : target(q.target) ?? (spot(sentence) ? target(spot(sentence)!) : null);
   if (!t) {
     const say = 'We review only a published package by name: npm, PyPI, crates.io, Go, Maven, NuGet, RubyGems or Packagist. We did not look at this code, contract or site, so we have no opinion on it. No finding here is not a pass.';
     return { ...base, status: 'not_covered', ...none, summary: say, answer: say };
@@ -171,11 +183,24 @@ export async function packages(q: { target: string }): Promise<Answer> {
     if (gone.length) return { ...base, status: 'malicious', ...none, package: t.name, ecosystem: HOMES[home][0], version: t.version, verdict: 'Insecure', vulnerability_count: gone.length, issues: gone.slice(0, 20).map((f) => f.id), summary: say, answer: say };
   }
   if (!pick) {
-    const say = t.version ? `${label} has no version ${t.version}. A database would show 0 flaws for it, and that 0 means nothing.${unsure()}${newest ? ` The default version is ${newest.versionKey.version}.` : ''}` : `${label} has no default version. Give the version that you use.`;
+    const say = t.version ? `Not published: ${label} has no version ${t.version} in the list of versions of the registry, so no advisory search for it means anything. A database would show 0 flaws for it, and that 0 says nothing.${unsure()}${newest ? ` The default version is ${newest.versionKey.version}.` : ''}` : `${label} has no default version. Give the version that you use.`;
     return { ...base, status: 'no_such_version', ...none, package: t.name, ecosystem: HOMES[home][0], version: t.version, summary: say, answer: say };
   }
   const version = pick.versionKey.version;
-  const flaws = merge(await known(home, home === 'composer' ? t.name.toLowerCase() : t.name, version));
+  const raw = await known(home, home === 'composer' ? t.name.toLowerCase() : t.name, version), flaws = merge(raw);
+  // "Does it include the fix for CVE-X?": the flaw is open in this version, or its record names the version that fixed it.
+  let fix = '', cve_affects: boolean | null = null;
+  if (cve) {
+    if (raw.some((v) => !v.withdrawn && [v.id, ...(v.aliases ?? [])].includes(cve))) { cve_affects = true; fix = ` ${cve} is among the flaws that OSV lists for ${version}, so its fix is not in this version.`; }
+    else {
+      const rec = await grabJson<{ aliases?: string[]; affected?: { package?: { name?: string; ecosystem?: string }; ranges?: { events?: { fixed?: string }[] }[] }[] }>(`https://api.osv.dev/v1/vulns/${cve}`, {}, 10).catch(() => null);
+      const same = (n?: string) => (n ?? '').toLowerCase() === t.name.toLowerCase(), alias = rec && !rec.affected?.some((a) => same(a.package?.name)) ? rec.aliases?.find((x) => x.startsWith('GHSA-')) : null, full = alias ? await grabJson<typeof rec>(`https://api.osv.dev/v1/vulns/${alias}`, {}, 10).catch(() => null) : rec;
+      const fixed = [...new Set((full?.affected ?? []).filter((a) => same(a.package?.name) && (a.package?.ecosystem ?? '').toLowerCase().startsWith(HOMES[home][0].toLowerCase())).flatMap((a) => (a.ranges ?? []).flatMap((r) => (r.events ?? []).flatMap((e) => (e.fixed ? [e.fixed] : [])))))];
+      if (fixed.length) { cve_affects = false; const nums = (v: string) => v.replace(/^v/, '').split(/[.+-]/).map((x) => (/^\d+$/.test(x) ? Number(x) : 0)), later = (x: string, y: string) => { const p = nums(x), q2 = nums(y); for (let i = 0; i < Math.max(p.length, q2.length); i++) if ((p[i] ?? 0) !== (q2[i] ?? 0)) return (p[i] ?? 0) > (q2[i] ?? 0); return true; };
+        fix = ` ${cve}: OSV does not list it for ${version}. Its record gives the fix in ${list(fixed)}, and ${version} is outside the affected range, ${fixed.some((f) => later(version, f)) ? 'so the fix is in this version' : 'but it is older than each fixed version: the flaw came in later, so this version is not affected and also holds no fix'}.`; }
+      else fix = ` ${cve}: OSV does not list it for ${version}, but we found no record that ties it to ${t.name} with a fixed version, so we cannot confirm that the fix is in it.`;
+    }
+  }
   const worst = flaws[0]?.rank ?? -2;
   const count = (s: string) => flaws.filter((f) => f.severity === s).length;
   const parts = ['MALICIOUS', 'CRITICAL', 'HIGH', 'MODERATE', 'LOW'].filter(count).map((s) => `${count(s)} ${s.toLowerCase()}`);
@@ -187,5 +212,6 @@ export async function packages(q: { target: string }): Promise<Answer> {
     ? `OSV knows no flaw in ${label} ${version}, and the version is real. This means "nothing reported yet", not "secure": nobody checked the code for this answer.${old}${free}`
     : worst === 9 ? `${label} ${version} is reported as MALICIOUS (${flaws[0].id}). Do not install it. If you did, treat the machine and its keys as stolen.${free}`
       : `${label} ${version} has ${flaws.length} known flaw${flaws.length === 1 ? '' : 's'}: ${list(parts)}. ${flaws.length === 1 ? 'It' : open ? 'One of them' : 'The most serious'} is ${flaws[0].id}${flaws[0].summary ? ` (${flaws[0].summary})` : ''}.${newest && newest !== pick ? ` The default version is now ${newest.versionKey.version}.` : ''}${old}${free} If your program does not use the weak part, it may not be in danger; we cannot see that.`;
-  return { ...base, status: !flaws.length ? 'no_known_flaw' : worst === 9 ? 'malicious' : 'known_flaws', package: t.name, ecosystem: HOMES[home][0], version, verdict: !flaws.length ? null : worst >= 2 ? 'Insecure' : 'Needs changes', vulnerability_count: flaws.length, issues: flaws.slice(0, 20).map((f) => f.id), summary: say, answer: say };
+  const lead = t.version ? `${label} ${version} is published${pick.publishedAt ? ` (${pick.publishedAt.slice(0, 10)})` : ''}, by the list of versions of the registry.${fix} ` : fix ? `${fix.trim()} ` : '';
+  return { ...base, status: !flaws.length ? 'no_known_flaw' : worst === 9 ? 'malicious' : 'known_flaws', version_published: true, ...(cve ? { cve, cve_affects_version: cve_affects } : {}), package: t.name, ecosystem: HOMES[home][0], version, verdict: !flaws.length ? null : worst >= 2 ? 'Insecure' : 'Needs changes', vulnerability_count: flaws.length, issues: flaws.slice(0, 20).map((f) => f.id), summary: say, answer: `${lead}${say}` };
 }

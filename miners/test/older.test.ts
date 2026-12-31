@@ -21,6 +21,6 @@ it.each([false, true])('asks a second node for an old transaction when the first
   const found = await older('bsc', hash);
   expect(found?.receipt?.status).toBe('success');
   expect(found?.tx?.blockNumber).toBe(5n);
-  expect(found?.via).toBe('bsc-dataseed.bnbchain.org');
+  expect(found?.via).toBe('bsc-rpc.publicnode.com');
   expect(asked[0]).toBe('bsc.drpc.org');
 }, 15_000);

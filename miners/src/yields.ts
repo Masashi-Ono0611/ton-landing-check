@@ -74,15 +74,37 @@ async function growth(list: Growth[]): Promise<Yield[]> {
     const abi = [{ type: 'function', name: g.fn, stateMutability: 'view', inputs: g.bare ? [] : [{ type: 'uint256' }], outputs: [{ type: 'uint256' }] }];
     const call = { address: g.address, abi, functionName: g.fn, args: g.bare ? [] : [10n ** 18n] } as const;
     const [now, before] = await Promise.all([latest.readContract({ ...call, blockNumber: head.number }), archive.readContract({ ...call, blockNumber: past.number })]) as [bigint, bigint];
-    return { protocol: g.label, pool: g.symbol, chain: 'ethereum', apy: annual(now, before, seconds), how: `measured from how much the ${g.symbol} rate grew over the last ${(seconds / 86400).toFixed(1)} days`, size: null };
+    return { protocol: g.label, pool: g.symbol, chain: 'ethereum', apy: annual(now, before, seconds), how: `measured from how much the ${g.symbol} rate grew over the last ${(seconds / 86400).toFixed(1)} days: by ${((Number(now) / Number(before) - 1) * 100).toFixed(4)}%, which is compounded to one year`, size: null };
   }));
 }
 
 /** SparkLend runs the Aave V3 code. */
 const SPARK: Hex = '0xC13e21B648A5Ee794902342038FF3aDAB66BE987';
 
-async function lending(chain: string, asset: string, which: 'aave' | 'compound' | 'spark'): Promise<Yield | null> {
-  const client = evm(chain, undefined, true);
+type Reading = { readContract: ReturnType<typeof evm>['readContract'] };
+/** The last block before a moment. The block time of a chain can change, so each guess is corrected by the block that it found. */
+export async function blockBefore(chain: string, time: number): Promise<{ number: bigint; time: number; client: Reading }> {
+  const node = evm(chain, EVM[chain].archive), head = await node.getBlock(); let low = { n: 0n, t: 0 }, high = { n: head.number, t: Number(head.timestamp) };
+  if (time >= high.t) throw new InputError('This day has not come yet.');
+  const first = await node.getBlock({ blockNumber: 1n }); low = { n: 1n, t: Number(first.timestamp) };
+  if (time <= low.t) throw new InputError(`${LABEL(chain)} did not exist on that day.`);
+  for (let i = 0; i < 40 && high.n - low.n > 1n && time - low.t > 60; i++) {
+    const share = i % 3 === 2 ? 0.5 : (time - low.t) / (high.t - low.t), step = BigInt(Math.floor(Number(high.n - low.n) * share)), n = low.n + (step < 1n ? 1n : step >= high.n - low.n ? high.n - low.n - 1n : step), t = Number((await node.getBlock({ blockNumber: n })).timestamp);
+    if (t <= time) low = { n, t }; else high = { n, t };
+  }
+  return { number: low.n, time: low.t, client: { readContract: ((args: Parameters<typeof node.readContract>[0]) => node.readContract({ ...args, blockNumber: low.n } as Parameters<typeof node.readContract>[0])) as Reading['readContract'] } };
+}
+const LABEL = (chain: string) => chain[0]!.toUpperCase() + chain.slice(1);
+
+/** A past day that the question names. "How was it on 2024-03-01" must not get the rate of today. */
+export function dayIn(text: string, now = Date.now()): string | null {
+  const M = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?', iso = /\b(20\d\d)-(\d\d)-(\d\d)\b/.exec(text), a = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${M})\\.?,?\\s+(20\\d\\d)\\b`, 'i').exec(text), b = new RegExp(`\\b(${M})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(20\\d\\d)\\b`, 'i').exec(text), month = (w: string) => ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(w.slice(0, 3).toLowerCase());
+  const t = iso ? Date.UTC(+iso[1]!, +iso[2]! - 1, +iso[3]!) : a ? Date.UTC(+a[3]!, month(a[2]!), +a[1]!) : b ? Date.UTC(+b[3]!, month(b[1]!), +b[2]!) : NaN;
+  return Number.isNaN(t) || t > now - 24 * 3600_000 ? null : new Date(t).toISOString().slice(0, 10);
+}
+
+async function lending(chain: string, asset: string, which: 'aave' | 'compound' | 'spark', then?: { client: Reading; day: string }): Promise<Yield | null> {
+  const client: Reading = then?.client ?? evm(chain, undefined, true), moment = then ? `at the end of ${then.day} (UTC)` : 'right now';
   const symbol = asset.trim().toUpperCase() === 'ETH' ? 'WETH' : asset.trim();
   if (which === 'compound') {
     const known = Object.entries(COMPOUND[chain] ?? {}).find(([s]) => s === symbol.toUpperCase() || tokenBySymbol(chain, s)?.toLowerCase() === symbol.toLowerCase());
@@ -90,7 +112,7 @@ async function lending(chain: string, asset: string, which: 'aave' | 'compound' 
     const market = { address: known[1], abi: LEND_ABI } as const;
     const [use, supplied, decimals] = await Promise.all([client.readContract({ ...market, functionName: 'getUtilization' }), client.readContract({ ...market, functionName: 'totalSupply' }), client.readContract({ ...market, functionName: 'decimals' })]);
     const rate = Number(await client.readContract({ ...market, functionName: 'getSupplyRate', args: [use] })) / 1e18;
-    return { protocol: 'Compound V3', pool: known[0], chain, apy: (Math.exp(rate * YEAR) - 1) * 100, how: 'the supply rate right now, without COMP rewards', size: `${Math.round(Number(supplied) / 10 ** decimals).toLocaleString('en-US')} ${known[0]} supplied` };
+    return { protocol: 'Compound V3', pool: known[0], chain, apy: (Math.exp(rate * YEAR) - 1) * 100, how: `the supply rate ${moment}, without COMP rewards`, size: `${Math.round(Number(supplied) / 10 ** decimals).toLocaleString('en-US')} ${known[0]} supplied` };
   }
   const market = which === 'spark' ? (chain === 'ethereum' ? SPARK : undefined) : AAVE[chain];
   if (!market) return null;
@@ -112,7 +134,7 @@ async function lending(chain: string, asset: string, which: 'aave' | 'compound' 
   if (/^0x0+$/.test(data.aTokenAddress)) return null; // not listed on Aave
   const [supplied, decimals, label] = await Promise.all([
     client.readContract({ address: data.aTokenAddress, abi: LEND_ABI, functionName: 'totalSupply' }), client.readContract({ address: address, abi: LEND_ABI, functionName: 'decimals' }), client.readContract({ address: address, abi: ABI, functionName: 'symbol' })]);
-  return { protocol: which === 'spark' ? 'SparkLend' : 'Aave V3', pool: label, chain, apy: (Math.exp(Number(data.currentLiquidityRate) / 1e27) - 1) * 100, how: 'the supply rate right now, without extra reward tokens', size: `${Math.round(Number(supplied) / 10 ** decimals).toLocaleString('en-US')} ${label} supplied` };
+  return { protocol: which === 'spark' ? 'SparkLend' : 'Aave V3', pool: label, chain, apy: (Math.exp(Number(data.currentLiquidityRate) / 1e27) - 1) * 100, how: `the supply rate ${moment}, without extra reward tokens`, size: `${Math.round(Number(supplied) / 10 ** decimals).toLocaleString('en-US')} ${label} supplied` };
 }
 
 /** Any ERC-4626 vault, such as a Morpho vault, given its address. */
@@ -200,7 +222,7 @@ async function ton(protocol: string, asset: string): Promise<Answer> {
   });
 }
 
-export async function yields(q: { protocol: string; asset: string; chain: string | null }): Promise<Answer> {
+export async function yields(q: { protocol: string; asset: string; chain: string | null; question?: string }): Promise<Answer> {
   const protocol = q.protocol.replace(/[-_]+/g, ' '); // "aave-v3" and "rocket-pool" are common spellings
   const { asset } = q;
   if (!protocol.trim() && !asset.trim()) throw new InputError('Send "protocol", "asset" or both.');
@@ -221,8 +243,18 @@ export async function yields(q: { protocol: string; asset: string; chain: string
   // A staking token named by itself is a question about staking. Its lending rate is close to zero and would mislead.
   const itself = !protocol.trim() && staking.some((g) => g.symbol.toUpperCase() === asset.trim().toUpperCase() || /^wsteth$/i.test(asset.trim()));
   const open = !protocol.trim() && !!asset.trim() && !itself;
-  const lend = [...(aave || open ? ['aave' as const] : []), ...(compound || open ? ['compound' as const] : []), ...(onSpark ? ['spark' as const] : [])];
-  const results = await Promise.allSettled([growth(staking), ...(share && !named ? [vault(chain, share).then((v) => (v ? [v] : []))] : []), ...lend.map(async (w) => [await lending(chain, asset, w)].filter((x) => x !== null)), ...(onMorpho || open ? [morpho(chain, asset)] : [])]);
+  // Two protocols by name in the question: both are read, and the difference comes first.
+  const pair = open ? (['aave', 'compound', 'spark'] as const).filter((w) => new RegExp(`\\b${w}`, 'i').test(q.question ?? '')) : [], versus = pair.length === 2 ? pair : null;
+  const lend = versus ? [...versus] : [...(aave || open ? ['aave' as const] : []), ...(compound || open ? ['compound' as const] : []), ...(onSpark ? ['spark' as const] : [])];
+  const day = dayIn(q.question ?? '');
+  if (day) {
+    if (!lend.length) throw new InputError(`We can read the rate of a past day (${day}) only for Aave V3, Compound V3 and SparkLend. The rate of today would be the wrong answer.`);
+    const past = await blockBefore(chain, Date.parse(`${day}T23:59:59Z`) / 1000), got = (await Promise.all(lend.map((w) => lending(chain, asset, w, { client: past.client, day })))).filter((x) => x !== null), one = got[0];
+    if (!one) throw new InputError(`No supported market for ${asset.trim() || protocol.trim()} on ${chain} on ${day}.`);
+    return { status: 'past_rate', apy_percent: Math.round(one.apy * 10000) / 10000, protocol: one.protocol, pool: one.pool, chain, method: one.how, pool_size: one.size, block: Number(past.number), others: got.slice(1).map((y) => ({ protocol: y.protocol, pool: y.pool, chain: y.chain, apy_percent: Math.round(y.apy * 10000) / 10000 })), source: `the protocol's own contract, read from an archive node of ${chain} at block ${past.number}`, as_of: new Date(past.time * 1000).toISOString(),
+      answer: `${one.protocol} ${one.pool} on ${chain} paid ${one.apy.toFixed(2)}% APY on ${day}: ${one.how}, read from the contract itself at block ${past.number}${one.size ? ` (${one.size})` : ''}. ${got.length > 1 ? `For comparison, on the same day: ${got.slice(1).map((y) => `${y.protocol} ${y.pool} ${y.apy.toFixed(2)}%`).join('; ')}. ` : ''}The rate moves within a day, so a site that shows a daily average can differ.` } as unknown as Answer;
+  }
+  const results = await Promise.allSettled([growth(versus ? [] : staking), ...(share && !named ? [vault(chain, share).then((v) => (v ? [v] : []))] : []), ...lend.map(async (w) => [await lending(chain, asset, w)].filter((x) => x !== null)), ...(!versus && (onMorpho || open) ? [morpho(chain, asset)] : [])]);
   const found = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
   const broken = results.find((r) => r.status === 'rejected');
   if (!found.length) {
@@ -232,8 +264,8 @@ export async function yields(q: { protocol: string; asset: string; chain: string
   const [main, ...others] = found, top = found.reduce((a, y) => (y.apy > a.apy ? y : a), main);
   const show = (y: Yield) => `${y.protocol} ${y.pool} on ${y.chain} ${y.apy.toFixed(2)}%`;
   return { apy_percent: Math.round(main.apy * 10000) / 10000, protocol: main.protocol, pool: main.pool, chain: main.chain, method: main.how, pool_size: main.size, others: others.map((y) => ({ protocol: y.protocol, pool: y.pool, chain: y.chain, apy_percent: Math.round(y.apy * 10000) / 10000 })), source: `the protocols' own contracts, read from ${main.chain} nodes${found.some((y) => y.protocol === 'Morpho') ? ', and the Morpho API' : ''}`, as_of: new Date().toISOString(),
-    answer: `${main.protocol} ${main.pool} on ${main.chain} yields ${main.apy.toFixed(2)}% APY, ${main.how}${main.size ? ` (${main.size})` : ''}.`
+    answer: `${versus && others.length === 1 ? main.apy.toFixed(2) === others[0]!.apy.toFixed(2) ? `${main.protocol} and ${others[0]!.protocol} pay the same now, ${main.apy.toFixed(2)}%. ` : `${top.protocol} pays more now: ${top.apy.toFixed(2)}% against ${(top === main ? others[0]! : main).apy.toFixed(2)}% at ${(top === main ? others[0]! : main).protocol}, a difference of ${Math.abs(main.apy - others[0]!.apy).toFixed(2)} percentage points. ` : ''}${main.protocol} ${main.pool} on ${main.chain} yields ${main.apy.toFixed(2)}% APY, ${main.how}${main.size ? ` (${main.size})` : ''}.`
       + (others.length ? `${top === main ? ' That is the highest rate of those that we read.' : ` The highest rate of those that we read is ${show(top)}.`} For comparison: ${others.map(show).join('; ')}.` : '')
       + (broken ? ' Another market could not be read, so the comparison is incomplete.' : '')
-      + (found.some((y) => y.protocol === 'Morpho') ? ' Morpho rates are from the Morpho API; everything else is read from the contracts themselves.' : ' It is read from the contracts themselves.') + ' The rate changes over time.' };
+      + (found.some((y) => y.protocol === 'Morpho') ? ' Morpho rates are from the Morpho API; everything else is read from the contracts themselves.' : ' It is read from the contracts themselves.') + ` Read at ${new Date().toISOString().slice(0, 16)}Z. The rate changes over time.` };
 }

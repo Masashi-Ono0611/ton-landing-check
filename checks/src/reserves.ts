@@ -25,7 +25,7 @@ const OTHER: Record<string, string> = { DAI: 'collateral in smart contracts and 
 const RPC: Record<Chain, string[]> = {
   Ethereum: ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org'], Base: ['https://base-rpc.publicnode.com', 'https://base.drpc.org'],
   Arbitrum: ['https://arbitrum-one-rpc.publicnode.com', 'https://arbitrum.drpc.org'], Solana: ['https://solana-rpc.publicnode.com', 'https://api.mainnet-beta.solana.com'],
-  'BNB Chain': ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org'],
+  'BNB Chain': ['https://bsc-dataseed.bnbchain.org', 'https://bsc-rpc.publicnode.com'],
 };
 export async function rpc(chain: Chain, method: string, params: unknown[]): Promise<any> {
   for (const url of RPC[chain]) {
@@ -88,9 +88,20 @@ export function find(text: string): { feed?: Feed; report?: Report; other?: stri
   return hits.length ? Object.assign({}, ...hits) : null;
 }
 
-export async function reserves(q: { asset: string }, read: Read = live, now = Date.now()): Promise<Answer> {
+/**
+ * A question that asks if the report proves more than it shows: redemption, solvency, a guarantee, or the cover of today.
+ * A report of one day proves none of these, so the answer must start with No, and the figures come after.
+ */
+export function beyond(text: string): string | null {
+  const t = text.toLowerCase();
+  const more = /\b(?:redeem\w*|redemptions?|withdraw\w*|cash out)\b/.test(t) ? 'that any holder can redeem' : /\b(?:in)?solven\w*|\bbankrupt\w*|\bcannot fail\b|\bfinancially (?:sound|healthy)\b/.test(t) ? 'that the issuer is solvent' : /\bguarantee\w*|\brisk[- ]?free\b|\b(?:never|cannot|can't) (?:de-?peg|lose)\b|\b(?:100%|completely|perfectly|absolutely) safe\b/.test(t) ? 'a guarantee' : /\b(?:today|right now|at this moment|this minute|currently|at present|as of now|live)\b/.test(t) && /\b(?:prov\w+|proof|justif\w+|establish\w*|certif\w+|confirm\w*|demonstrat\w+|show(?:s|n)? that|conclude|means? that|therefore)\b/.test(t) ? 'the cover of today' : null;
+  return more;
+}
+
+export async function reserves(q: { asset: string; question?: string }, read: Read = live, now = Date.now()): Promise<Answer> {
   if (!q.asset) throw new InputError('Give "asset": a stablecoin or a tokenized asset, for example USDC, USDT, WBTC or stETH.');
-  if (q.asset.length > 200) throw new InputError('"asset" is too long.');
+  if (q.asset.length > 600) throw new InputError('"asset" is too long.');
+  const claim = beyond(`${q.asset} ${q.question ?? ''}`);
   const as_of = new Date(now).toISOString(), hit = find(q.asset);
   const known = [...REPORTS.map((r) => r.asset), ...FEEDS.map((f) => f.asset)];
   const none = { backed: null, reserves: null, attested_reserve: null, supply: null, ratio: null, unit: null, reserves_as_of: null, attested_by: null, report_url: null, supply_complete: null, as_of };
@@ -113,11 +124,13 @@ export async function reserves(q: { asset: string }, read: Read = live, now = Da
     const lead = { undetermined: `Not clear: the reserve feed for ${f.asset} is late or carries a wrong time, so it is not relied on.`, short: `No: the reported reserves of ${f.asset} are smaller than ${of}, at ${pct}.`, slightly_below: `${whole ? 'Almost' : 'Not confirmed'}: the reported reserves of ${f.asset} are ${pct} of ${of}. The two numbers may be from different times, so a small gap can be timing.`, covered: `Yes, by the latest numbers: the reported reserves of ${f.asset} cover its supply, at ${pct}. The two numbers may be from different times, and changes in between are not seen.`, covered_where_read: ratio < 1.05 ? `Yes for the supply that was read: the reported reserves of ${f.asset} are at least as large. The full supply is not confirmed.` : `The reserve is ${pct} of the supply on ${list(got.map((s) => s.chain))}, but full backing is not confirmed: the reserves back ${f.asset} on other chains too.` }[status];
     const gap = whole ? '' : ` ${f.asset} on ${list([...lost, ...(f.rest ? [f.rest] : [])])} was not read, and the reserves must cover that as well. Counting it can only lower the ratio.`;
     return { asset: f.asset, status, backed: status === 'covered' ? true : status === 'short' ? false : null, reserves: plain(r.reserve), attested_reserve: micro(r.reserve), supply: plain(supply), ratio, unit: f.what, reserves_as_of: timed ? new Date(r.at * 1000).toISOString() : null, block: r.block ?? null, attested_by: `Chainlink proof-of-reserve feed; from ${f.by}`, report_url: null, supply_complete: whole, supply_by_chain: Object.fromEntries(got.map((s) => [s.chain, plain(s.amount)])), source: `Chainlink feed ${f.feed} and the token contracts, read from public nodes`, as_of,
-      answer: `${first} ${lead} ${sum}${gap} The feed does not show debts, who controls the keys, or that you can redeem.` };
+      ...(claim ? { claim_supported: false } : {}),
+      answer: `${claim ? `No, the reserve figure does not show ${claim}: it is a counted reserve beside a supply at one moment, and it says nothing of debts, of who controls the keys, or of what happens when many holders redeem at once. What it does show: ` : ''}${first} ${lead} ${sum}${gap} The feed does not show debts, who controls the keys, or that you can redeem.` };
   }
 
   const r = hit.report!, days = Math.floor((now - Date.parse(`${r.as_of}T00:00:00Z`)) / 86_400_000), ratio = Math.round((r.reserves / r.circulation) * 1e6) / 1e6, ok = r.reserves >= r.circulation;
   const money = (n: number) => (r.unit === 'USD' ? `$${Math.round(n).toLocaleString('en-US')}` : r.unit === 'EUR' ? `€${Math.round(n).toLocaleString('en-US')}` : `${n.toLocaleString('en-US')} ${r.unit}`);
   return { asset: r.asset, status: ok ? 'covered_at_report_date' : 'short_at_report_date', backed: ok, reserves: String(r.reserves), attested_reserve: Math.round(r.reserves * 1e6), supply: String(r.circulation), ratio, unit: r.unit, reserves_as_of: r.as_of, attested_by: r.firm, report_url: r.url, supply_complete: true, days_since_report_date: days, source: `published report: ${r.url}`, as_of,
-    answer: `${ok ? 'Yes' : 'No'}, as of ${day(r.as_of)}: the latest report that we have read shows reserves of ${money(r.reserves)} for ${r.circulation.toLocaleString('en-US')} ${r.asset} in circulation (${(ratio * 100).toFixed(2)}%). ${r.firm} signed it (${r.engagement}). That was ${days} days ago${days > 100 ? ', which is old' : ''}, and it is a picture of one day: nothing here shows the reserves or the supply of today. A newer report may exist at ${r.page}.${r.note ? ` ${r.note}` : ''} It does not show that the company as a whole is healthy, or that every holder can redeem.` };
+    ...(claim ? { claim_supported: false } : {}),
+    answer: `${claim ? `No, the report does not show ${claim}. It is a picture of one day, ${day(r.as_of)}, ${days} days ago: it shows neither the reserves nor the supply of today, and more assets than tokens on that day is no promise that every holder is paid at once and in full. What it does show: ` : `${ok ? 'Yes' : 'No'}, `}as of ${day(r.as_of)}${claim ? ',' : ':'} the latest report that we have read shows reserves of ${money(r.reserves)} for ${r.circulation.toLocaleString('en-US')} ${r.asset} in circulation (${(ratio * 100).toFixed(2)}%). ${r.firm} signed it (${r.engagement}). That was ${days} days ago${days > 100 ? ', which is old' : ''}, and it is a picture of one day: nothing here shows the reserves or the supply of today. A newer report may exist at ${r.page}.${r.note ? ` ${r.note}` : ''} It does not show that the company as a whole is healthy, or that every holder can redeem.` };
 }

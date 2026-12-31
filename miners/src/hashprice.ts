@@ -110,7 +110,7 @@ function fromQuestion(text: string, part: RegExp, name: string): string {
   return found[0] ?? '';
 }
 
-export async function hashprice(q: { network: string; unit: string; efficiency: string; block_height?: string }): Promise<Answer> {
+export async function hashprice(q: { network: string; unit: string; efficiency: string; block_height?: string; fees?: string }): Promise<Answer> {
   const unitLetter = fromQuestion(q.unit, /(?<![\w-])(?<![JW]\/)([TPE])H(?:\/s(?:ec(?:ond)?)?|ps)?\b/gi, 'unit');
   q = {
     ...q,
@@ -127,7 +127,7 @@ export async function hashprice(q: { network: string; unit: string; efficiency: 
   const asked = q.block_height?.trim() ?? '', named = asked.replace(/^(?:block\s*)?#?/i, '');
   if (asked) {
     if (!/^(\d{1,9}|\d{1,3}(,\d{3}){1,2})$/.test(named)) throw new InputError('"block_height" must be the number of a Bitcoin block, for example 800000.');
-    return atHeight(Number(named.replace(/,/g, '')), UNITS[unit], unit);
+    return atHeight(Number(named.replace(/,/g, '')), UNITS[unit], unit, /average/.test(q.fees ?? ''));
   }
   const [{ tip: last, first, name }, round] = await Promise.all([
     read(async (s) => {
@@ -169,19 +169,22 @@ export async function hashprice(q: { network: string; unit: string; efficiency: 
 }
 
 /** The hashprice of one past block: its whole subsidy and fees, at the difficulty that it was mined at. */
-async function atHeight(at: number, scale: number, unit: string): Promise<Answer> {
+async function atHeight(at: number, scale: number, unit: string, mean = false): Promise<Answer> {
   const own = await read(async (s) => {
     const tip = await s.tip();
     if (at > tip.height && tip.behind) throw new UpstreamError('Bitcoin node: it is behind');
     if (at > tip.height) throw new InputError(`Bitcoin has no block ${at} yet. The latest one is ${tip.height}.`);
     return { ...(await s.block(at)), since: tip.height - at };
   });
+  // The caller can ask for the fees of the 144 blocks up to this one. They can lie in another epoch of difficulty, so the difficulty of the last one counts.
+  const day = mean && at >= DAY_BLOCKS ? await averageFees(at).catch(() => null) : null;
+  if (day) own.fees = Math.round(day.fees);
   const { difficulty } = own, subsidy = subsidyAt(at), reward = subsidy + own.fees, perPh = btcPerPh(difficulty, reward), amount = perPh * scale;
   const round = (n: number) => Number((n * 1e8).toFixed(6)), when = new Date(own.time * 1000).toISOString();
   const text = (n: number) => round(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
   return {
     network: 'bitcoin', unit: `${unit}H/s per day`, hashprice_sats_per_ph_day: round(perPh), hashprice_usd_per_ph_day: null, hashprice_usd: null, hashprice_btc: Number(amount.toPrecision(10)), btc_usd: null, hashrate_eh_s: Number(network(difficulty).toPrecision(12)), difficulty,
-    block_subsidy_btc: subsidy / 1e8, block_fees_btc: own.fees / 1e8, fee_share_percent: reward ? Number(((own.fees / reward) * 100).toFixed(2)) : 0, fees_from: 'this block', block: at, blocks_since: own.since, source: own.name, as_of: when,
-    answer: `At block ${at} (${when}), the Bitcoin hashprice was ${text(perPh)} satoshis per PH/s per day (${coins(perPh)} BTC). It takes all that this block could pay, ${subsidy / 1e8} BTC of subsidy and ${coins(own.fees / 1e8) || '0'} BTC of fees, at its difficulty of ${difficulty < 1e9 ? difficulty.toLocaleString('en-US') : `${(difficulty / 1e12).toFixed(2)}T`}, which stands for a network of ${network(difficulty).toLocaleString('en-US', { maximumSignificantDigits: 5 })} EH/s. The fees of one block jump up and down, so blocks next to it can differ. No value in dollars is given, because the price at that time was not read. It is income before electricity and pool fees.`,
+    block_subsidy_btc: subsidy / 1e8, block_fees_btc: own.fees / 1e8, fee_share_percent: reward ? Number(((own.fees / reward) * 100).toFixed(2)) : 0, fees_from: day ? `average of the ${day.blocks} blocks up to this one` : 'this block', block: at, blocks_since: own.since, source: own.name, as_of: when,
+    answer: `At block ${at} (${when}), the Bitcoin hashprice was ${text(perPh)} satoshis per PH/s per day (${coins(perPh)} BTC)${unit === 'P' ? '' : `, which is ${text(amount)} satoshis (${amount.toFixed(12).replace(/0+$/, '')} BTC) per ${unit}H/s per day`}. It takes ${day ? `the subsidy and the average fees of the ${day.blocks} blocks that end at this one` : 'all that this block could pay'}, ${subsidy / 1e8} BTC of subsidy and ${coins(own.fees / 1e8) || '0'} BTC of fees, at its difficulty of ${difficulty < 1e9 ? difficulty.toLocaleString('en-US') : `${(difficulty / 1e12).toFixed(2)}T`}, which stands for a network of ${network(difficulty).toLocaleString('en-US', { maximumSignificantDigits: 5 })} EH/s. ${day ? '' : `${mean ? 'The average fees of the 144 blocks could not be read now, so the fees are those of this one block. ' : ''}The fees of one block jump up and down, so blocks next to it can differ. `} No value in dollars is given, because the price at that time was not read. It is income before electricity and pool fees.`,
   };
 }

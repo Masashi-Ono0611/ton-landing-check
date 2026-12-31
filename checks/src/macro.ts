@@ -43,7 +43,7 @@ const NAMES: [string, string][] = [...PLACES.map((p): [string, string] => [plain
 type Indicator = { id: string; name: string; ask: RegExp; note: string; /** Percent when it is not given. */ unit?: 'USD' | 'people' };
 export const INDICATORS: Indicator[] = [
   { id: 'SL.UEM.TOTL.ZS', name: 'unemployment rate', ask: /(total )?unemployment(, total)?( rate)?( ?\((% of total labou?r force|%)\))?( ?\(model+ed ilo estimate\))?|jobless rate|sl\.uem\.totl\.zs/g, note: 'It is an estimate from a model of the ILO for the whole year, so it differs from the monthly national figure in the news.' },
-  { id: 'FP.CPI.TOTL.ZG', name: 'inflation rate', ask: /(consumer price |cpi |annual )?inflation( rate)?(, consumer prices)?( ?\((annual )?%\))?|fp\.cpi\.totl\.zg/g, note: 'It is the average change of consumer prices over the whole year, so it differs from the monthly figure in the news.' },
+  { id: 'FP.CPI.TOTL.ZG', name: 'inflation rate', ask: /(consumer[- ]prices? |cpi |annual |yearly )*inflation( rate)?(, consumer prices)?( ?\((annual )?%\))?|fp\.cpi\.totl\.zg/g, note: 'It is the average change of consumer prices over the whole year, so it differs from the monthly figure in the news.' },
   { id: 'NY.GDP.MKTP.KD.ZG', name: 'GDP growth rate', ask: /(real |annual )*gdp (annual )?growth( rate)?( ?\((annual )?%\))?|growth( rate)? of (the )?(real )?gdp|gdp rate|economic growth( rate)?|ny\.gdp\.mktp\.kd\.zg/g, note: 'It is the growth over the whole year without price changes. Statistics offices still revise such figures later.' },
   { id: 'NY.GDP.PCAP.CD', name: 'GDP per person', unit: 'USD', ask: /(nominal )?gdp (per capita|per person|per head)( ?\((current )?(us ?\$|usd)\))?|ny\.gdp\.pcap\.cd/g, note: 'It is in US dollars of that year (nominal), so the exchange rate changes it too, and it is not what a person earns.' },
   { id: 'GC.DOD.TOTL.GD.ZS', name: 'debt of the central government as a share of GDP', ask: /central government debt(,? total)?( ?\(% of gdp\)| to gdp( ratio)?| as (a )?(%|percent|percentage|share) of gdp)?|gc\.dod\.totl\.gd\.zs/g, note: 'It counts the central government only, so it is lower than figures of general government debt. Many countries do not report it.' },
@@ -51,7 +51,7 @@ export const INDICATORS: Indicator[] = [
   { id: 'NY.GDP.MKTP.CD', name: 'GDP', unit: 'USD', ask: /(nominal |total )*(gdp|gross domestic product)( ?\((nominal|(current )?(us ?\$|usd))\))?|ny\.gdp\.mktp\.cd/g, note: 'It is in US dollars of that year (nominal), so the exchange rate changes it too. Statistics offices still revise such figures later.' },
   { id: 'SP.POP.TOTL', name: 'population', unit: 'people', ask: /(total )?population( size|, total)?|number of (people|inhabitants)|sp\.pop\.totl/g, note: 'It is an estimate for the middle of the year.' },
 ];
-const ASK = `${COMMON} was were rate annual yearly data figure how much percent percentage % on did have has newest`;
+const ASK = `${COMMON} was were rate annual yearly data figure how much percent percentage % on did have has newest observed actual official historical`;
 
 /** Codes that are also English words. */
 const WORDS = new Set(`${ASK} and at be but by my no per so am`.toUpperCase().split(' ').filter((w) => w !== 'US'));

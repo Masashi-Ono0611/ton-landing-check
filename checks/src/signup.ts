@@ -25,7 +25,7 @@ const RULES: [string, number, RegExp][] = [
   ['a stolen or reused identity', 0.6, /\b(?:(?:synthetic|frankenstein) identit(?:y|ies)|(?:deceased|dead) (?:person|people|individual|holder|man|woman|child)|(?:fabricated|fictitious|made-?up|invented|fake) (?:name|person|address|identity|persona)|(?:breached?|leaked|stolen)[- ](?:data|database|records?|details|list)|data breach|account takeover|stolen (?:card|identity|credentials)|credential stuffing|leaked (?:password|credentials)|identity (?:mismatch|does not match)|fake (?:id|document|identity)|blacklisted|previously banned|known fraud(?:ster)?)\b/i],
   ['trial of card numbers', 0.6, /\b(?:incrementing|sequential|consecutive|enumerat(?:ed|ing)|generated) (?:card|bin|pan)s?\b(?: numbers?)?|\b(?:card testing|carding|bin attack|card enumeration)\b|\b(?:rapid|repeated|(?:[2-9]|\d{2,3}) (?:rapid|failed|quick))\b[^.;\n]{0,20}\b(?:checkout|payment|card)\b[^.;\n]{0,15}\b(?:retries|attempts|tries|declines)\b/i],
   ['value that cannot be called back', 0.25, /\b(?:gift ?cards?|prepaid (?:\w+ )?(?:card|bin)s?|anonymous (?:\w+ )?(?:card|bin|wallet)s?|privacy coins?|crypto(?:currency)? (?:mixer|tumbler))\b/i],
-  ['places that do not fit together', 0.35, /\b(?:impossible travel|geo(?:location)?[ -]?mismatch|(?:country|location|time ?zone|billing|shipping|language|locale|address)\b[^.;\n]{0,30}\b(?:mismatch(?:es)?|does(?: not|n't) match|differs?(?: from)?|inconsistent))\b|\b(?:third|different|another|other) country\b/i],
+  ['places that do not fit together', 0.35, /\b(?:impossible travel|geo(?:location)?[ -]?mismatch|(?:country|location|time ?zone|billing|shipping|language|locale|address)\b[^.;\n]{0,30}\b(?:mismatch(?:es)?|does(?: not|n't) match|differs?(?: from)?|inconsistent))\b|\bmismatch(?:es)? (?:between|of|in)\b[^.;\n]{0,40}\b(?:country|location|geolocation|time ?zone|language|address)\b|\b(?:third|different|another|other) country\b/i],
   ['a changed or spoofed device', 0.4, /\b(?:spoofed|emulator|rooted|jailbroken|tampered|anti-?detect(?: browser)?|canvas (?:noise|blocked)|virtual machine|cloned device)\b/i],
   ['speed that no person has', 0.35, /\b(?:form|fields?|sign-?up|registration|checkout|session)\b[^.;\n]{0,40}\b(?:in|within|under|completed in|took)\s+(?:only |just )?(?:0?\.\d+|[0-4](?:\.\d+)?)\s*(?:s|sec|seconds?)\b|\b(?:password|details|fields|form|data)\b(?:(?!\b(?:not|never|without)\b)[^.;\n]){0,12}\b(?:pasted|auto-?filled by a script)\b|\bno (?:mouse|cursor) (?:movements?|events?|activity)\b/i],
   ['a number that anybody can rent', 0.25, /\b(?:voip|virtual) (?:phone|number)(?: number)?\b/i],
@@ -35,6 +35,8 @@ const RULES: [string, number, RegExp][] = [
 ];
 const CALM: [string, RegExp][] = [
   ['the identity was verified', /\b(?:kyc|id(?:entity)?|passport|document)\b[^.;\n]{0,20}\b(?:passed|verified|approved|complete[d]?)\b|\bverified (?:id|identity|phone|customer)\b/i],
+  ['the mail or the phone was confirmed', /\b(?:e-?mail|phone|sms)(?: address| number)? (?:verification|check|confirmation)\b[^.;,\n]{0,12}\b(?:passed|complete[d]?|done|succeeded|ok)\b|\b(?:e-?mail|phone)(?: address| number)? (?:was |is )?(?:verified|confirmed)\b/i],
+  ['only one sign-up from the device', /\b(?:one|1|single|first) (?:registration|sign-?up|account)s? (?:from|on|with) (?:this|the|that) (?:device|address|ip)\b/i],
   ['a long history without trouble', /\b(?:[2-9]|\d\d)[ -]years?(?:[ -]old)?\b[^.;\n]{0,30}\b(?:account|customer|history|member)\b|\b(?:account|customer|member)\b[^.;\n]{0,25}\b(?:for |since |age:? ?)?(?:[2-9]|\d\d) years\b|\bno (?:prior |previous |past )?(?:chargebacks?|disputes?|fraud)\b/i],
   ['a known device and place', /\b(?:known|usual|recogni[sz]ed|familiar|same) (?:device|location|browser|ip)(?: (?:as|like) (?:before|always|usual))\b|\b(?:known|usual|recogni[sz]ed|familiar) (?:device|location|browser|ip)\b/i],
   ['a second proof at log-in', /\b(?:mfa|2fa|passkey|two-factor)\b[^.;\n]{0,15}\b(?:passed|enabled|used|ok|on|completed)\b/i],
@@ -54,9 +56,9 @@ type Reputation = (q: { ip: string }) => Promise<Answer>;
 export async function signup(q: { subject: string }, throwaway: (domain: string) => Promise<boolean>, rep: Reputation = reputation, ask: Look = look): Promise<Answer> {
   const text = clean(q.subject, 4000), as_of = new Date().toISOString(); if (!text) throw new InputError('Give "subject": what is known about the account: the address, the mail, the device and what it did.');
   let found = signs(text); const facts: string[] = [], open: string[] = [], calm = CALM.filter(([, re]) => { const m = re.exec(text); return m && !denied(text, m.index, m.index + m[0].length); }).map(([w]) => w);
-  const ips = [...new Set((text.match(/(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])|(?<![\w:])(?=[0-9a-f:]*::|(?:[0-9a-f]{1,4}:){7})[0-9a-f:]{3,39}(?![\w:])/gi) ?? []).filter((x) => num(x)))].slice(0, 2);
+  const ips = [...new Set((text.match(/(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?!\d|\.\d)|(?<![\w:])(?=[0-9a-f:]*::|(?:[0-9a-f]{1,4}:){7})[0-9a-f:]{3,39}(?![\w:])/gi) ?? []).filter((x) => num(x)))].slice(0, 2);
   // "mail a@b.com" and "mail domain b.com"
-  const mails = [...new Set([...text.matchAll(/[\w.+%-]+@((?:[a-z0-9-]+\.)+[a-z]{2,})|\b(?:(?:e-?)?mail|inbox)(?: address)?(?: domain| provider)?[\s:=("']{1,3}(?:is |from |at |on )?(?![\w.+%-]+@)((?:[a-z0-9-]+\.)+[a-z]{2,})\b/gi)].map((m) => (m[1] ?? m[2])!.toLowerCase()))].slice(0, 2);
+  const mails = [...new Set([...text.matchAll(/[\w.+%-]+@((?:[a-z0-9-]+\.)+[a-z]{2,})|\b(?:(?:e-?)?mail|inbox)(?: address)?(?: domain| provider)?[\s:=("']{1,3}(?:is |of |from |at |on )?(?![\w.+%-]+@)((?:[a-z0-9-]+\.)+[a-z]{2,})\b/gi)].map((m) => (m[1] ?? m[2])!.toLowerCase()))].slice(0, 2);
   const masked = /\b\d{1,3}\.\d{1,3}\.(?:\d{1,3}|x+|\*+)\.(?:x+|\*+)/i.exec(text)?.[0];
   await Promise.all([
     ...ips.map(async (x) => {

@@ -191,7 +191,7 @@ async function gift(slug: string, id: number): Promise<Finding> {
     text: `${look} is a genuine Telegram gift. Telegram's own collection contract ${collection} gives ${item.at} as the address of number ${id}, and that contract is live. The holder is ${item.nft.owner ?? 'not set'}. A copy can show the same picture and name, so compare the address before you buy.` };
   const known = meta.found ? null : await page(slug, id);
   if (meta.found || known?.found) return { ...base, verdict: 'genuine', owner: null, product: meta.found?.name ?? null,
-    text: `${look} is a gift that Telegram issued, but it is not on the blockchain now: its contract address ${item.at} ${state}. It exists only inside Telegram, so an NFT that is sold with this name today is not genuine. If the owner moves it to TON, it will be at that address.` };
+    text: `${look} is a gift that Telegram issued, but it is not on the blockchain now: its contract address ${item.at} ${state}. The gift itself is real, and it exists only inside Telegram. So an NFT that is offered under this name on TON today is not this gift. If the owner moves it to TON, it will be at that address.` };
   if (meta.down || known?.down) return { ...base, verdict: 'undetermined', text: `No issued item exists for ${code} in Telegram's collection on TON, and ${known?.down ? "Telegram's page for it" : 'the Fragment record'} could not be read, so it is not known if the gift exists inside Telegram.` };
   return { ...base, verdict: 'not_genuine', text: `Telegram has no gift ${code}. The collection is real, but neither Telegram's own page nor Fragment knows this number, and its contract address ${state} on TON.` };
 }

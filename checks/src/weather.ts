@@ -19,6 +19,13 @@ export function placeOnly(text: string): string {
   const short = t.replace(new RegExp(String.raw`(?:[\s,;:-]+(?:${TIME}|(?:weather\s+)?forecast|weather))+$`, 'i'), '').replace(/^(?:the\s+)?(?:weather|forecast)(?:\s+forecast)?\s+(?:for|in|at)\s+/i, '');
   return /\p{L}{2}|\d/u.test(short) ? short : t;
 }
+/** "between noon and 6 pm" or "afternoon" inside one named day: the hours of that day, from 0 to 24. */
+export function partOf(text: string): [number, number] | null {
+  const t = text.toLowerCase().replace(/\bnoon\b|\bmidday\b/g, '12 pm').replace(/\bmidnight\b/g, '24:00'), T = '(\\d{1,2})(?::(\\d{2}))?(?:\\s*([ap])\\.?m\\b\\.?)?';
+  const m = new RegExp(`\\b(?:between|from)\\s+${T}\\s*(?:to|and|until|till|-|–)\\s*${T}(?![\\d°%])`).exec(t);
+  if (m && (m[3] || m[6] || (m[2] && m[5]))) { const at = (h: string, half?: string) => (half ? (+h % 12) + (half === 'p' ? 12 : 0) : +h), b = at(m[4]!, m[6]), a = at(m[1]!, m[3] ?? (m[6] && at(m[1]!, m[6]) < b ? m[6] : undefined)), late = m[5] && +m[5] ? 1 : 0, end = b === 0 && !late ? 24 : b + late; if (a % 24 < end && end <= 24) return [a % 24, end]; }
+  return /\bafternoon\b/.test(t) ? [12, 18] : /\bmorning\b/.test(t) ? [6, 12] : /\bevening\b/.test(t) ? [18, 24] : null;
+}
 /** The hours that the caller asked for. The answer always repeats them. */
 export function span(text: string, zone: string | null, now: number): { from: number; to: number; label: string } {
   const t = clean(text, 300).toLowerCase();
@@ -121,6 +128,8 @@ export async function forecast(q: { location: string; window_hours: string; ques
   // A day in the question says more than a number of hours that somebody counted from it.
   const asked = clean(q.question ?? '', 800), named = new RegExp(`\\b(?:tomorrow|tonight|weekend|${WEEK.join('|')})\\b`, 'i').test(asked) && (p.zone || !/tomorrow/i.test(asked));
   const w = span(named ? asked.replace(/\b\d+[\s-]*(?:hours?|hrs?|h|days?)\b/gi, ' ') : q.window_hours || asked || `${after.length > 3 && q.location.trim().startsWith(place) ? after : q.location} `.replace(/^\s*-?\d+(?:\.\d+)?\s*$/, 'place'), p.zone, now);
+  const piece = named && p.zone && w.to - w.from >= 20 * HOUR && w.to - w.from <= 25 * HOUR ? partOf(asked) : null;
+  if (piece) { const day = localDay(w.to - 12 * HOUR, p.zone!), two = (h: number) => `${String(h).padStart(2, '0')}:00`, from = Math.max(now, moment(day, `${String(piece[0]).padStart(2, '0')}:00:00`, p.zone!)), to = piece[1] === 24 ? w.to : moment(day, `${String(piece[1]).padStart(2, '0')}:00:00`, p.zone!); if (from < to) { w.from = from; w.to = to; w.label = `${day}, ${two(piece[0])} to ${two(piece[1])} (local time)`; } }
   const [met, us] = await Promise.all([global(p, open), american(p).catch(() => undefined)]);
   const a = read(met.timeseries, w.from, w.to);
   const theirs = top(cells(us?.probabilityOfPrecipitation, w.from, w.to, 'percent'));
@@ -131,12 +140,20 @@ export async function forecast(q: { location: string; window_hours: string; ques
   const high = top(heat), low = heat.length ? Math.min(...heat.map((x) => x.value)) : null;
   const gap = high === null || low === null ? null : round(Math.max(Math.abs(high - a.max), Math.abs(low - a.min)));
   const apart = gap !== null && gap >= 3;
+  // The hour of the lowest temperature, in the time of the place. Only when a reading of an hour is that low: a low of a block of six hours has no hour.
+  const cold = met.timeseries.map((s) => ({ at: Date.parse(s.time), t: s.data.instant.details.air_temperature })).filter((x) => x.at >= w.from - HOUR && x.at < w.to).sort((x, y) => x.t - y.t)[0];
+  const lowAt = cold && Math.abs(cold.t - a.min) < 0.051 ? `${cold.at.valueOf() <= now ? 'now, in the hour from ' : ''}${new Intl.DateTimeFormat('en-GB', { timeZone: p.zone || 'UTC', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(cold.at)} ${p.zone ? 'local time' : 'UTC'}` : null;
+  const windy = met.timeseries.map((s) => ({ at: Date.parse(s.time), v: s.data.instant.details.wind_speed })).filter((x) => x.at >= w.from - HOUR && x.at <= w.to).sort((x, y) => y.v - x.v)[0], windAt = windy && round(windy.v * 3.6) === a.wind ? `${new Intl.DateTimeFormat('en-GB', { timeZone: p.zone || 'UTC', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(windy.at)} ${p.zone ? 'local time' : 'UTC'}` : null;
+  // A question about a chance that the source does not give has no yes or no: "Unknown" comes first, and 0 mm is not 0%.
+  const odds = /\b(?:probabilit\w+|chances?|likelihood|odds|percent|\d+\s*%)/i.test(asked), blind = odds && chance === null;
+  // The two sources on rain: an amount from one and a chance from the other. They disagree when one is dry and the other expects rain.
+  const wet = a.rain >= 0.2, both = theirs !== null ? ` On rain: ${MET} gives about ${a.rain} mm${a.chance === null ? '' : ` and a chance of up to ${round(a.chance)}%`}, and the ${NWS} a chance of up to ${round(theirs)}%. ${wet && theirs < 20 || !wet && theirs >= 50 ? 'The two do not agree on rain, so plan for rain.' : 'The two agree on rain.'} One is an amount and the other a chance, so they are not the same measure.` : us ? '' : /\b(?:national weather service|nws|noaa|compare|both|second)\b/i.test(asked) ? ` The ${NWS} covers only the United States, so there is no second forecast for this place.` : '';
   return {
-    status: apart ? 'forecasts_differ' : 'forecast', location: p.name, when: w.label, temp_max_c: a.max, temp_min_c: a.min,
+    status: apart ? 'forecasts_differ' : 'forecast', location: p.name, temp_min_at: lowAt, ...(blind ? { asked_probability: 'unknown' } : {}), when: w.label, temp_max_c: a.max, temp_min_c: a.min,
     precipitation_probability_pct: chance, precipitation_mm: a.rain, condition: a.sky, wind_max_kmh: a.wind,
     second_temp_max_c: high === null ? null : round(high), second_temp_min_c: low === null ? null : round(low), largest_difference_c: gap,
     source: us ? `${MET} (CC BY 4.0) and ${NWS}` : `${MET} (CC BY 4.0)`, issued_at: met.meta.updated_at, as_of: new Date(now).toISOString(),
-    answer: `${plan(asked, { max: a.max, min: a.min, mm: a.rain, chance, sky: a.sky, wind: a.wind, gust: a.gust }, p.country)}${p.name}, ${w.label}: high ${a.max}°C, low ${a.min}°C${p.country === 'US' ? ` (${Math.round(a.max * 1.8 + 32)}°F and ${Math.round(a.min * 1.8 + 32)}°F)` : ''}, ${a.sky ?? 'sky not given'}, about ${a.rain} mm of rain or melted snow, wind up to ${a.wind} km/h${a.gust ? ` with gusts up to ${a.gust} km/h` : ''}.${chance === null ? ' The source gives no chance of rain for this place, so we give none.' : ` ${theirs === null ? MET : `The ${NWS}`} gives a highest chance of rain of ${chance}% in any part of it.`}${gap === null ? us === undefined || us ? ' The second forecast could not be read in full.' : ' This is one forecast, and we had no second one to compare.' : apart ? ` A second forecast (${NWS}) says ${round(high!)} and ${round(low!)}°C: the two differ by up to ${gap}°C, so plan for both.` : ` A second forecast (${NWS}) is within ${gap}°C.`}${which(p)}`,
+    answer: `${blind ? `Unknown: ${MET} gives no chance of rain for this place, so we cannot say if the chance stays under a limit. It gives about ${a.rain} mm for the window, and an amount of 0 is not a chance of 0%. ` : plan(asked, { max: a.max, min: a.min, mm: a.rain, chance, sky: a.sky, wind: a.wind, gust: a.gust, windAt }, p.country)}${p.name}, ${w.label}: high ${a.max}°C, low ${a.min}°C${lowAt ? ` (at ${lowAt})` : ''}${p.country === 'US' ? ` (${Math.round(a.max * 1.8 + 32)}°F and ${Math.round(a.min * 1.8 + 32)}°F)` : ''}, ${a.sky ?? 'sky not given'}, about ${a.rain} mm of rain or melted snow, wind up to ${a.wind} km/h${a.gust ? ` with gusts up to ${a.gust} km/h` : ''}.${chance === null ? ' The source gives no chance of rain for this place, so we give none.' : ` ${theirs === null ? MET : `The ${NWS}`} gives a highest chance of rain of ${chance}% in any part of it.`}${gap === null ? us === undefined || us ? ' The second forecast could not be read in full.' : ' This is one forecast, and we had no second one to compare.' : apart ? ` A second forecast (${NWS}) says ${round(high!)} and ${round(low!)}°C: the two differ by up to ${gap}°C, so plan for both.` : ` A second forecast (${NWS}) is within ${gap}°C.`}${both} Source: ${MET}, forecast issued ${String(met.meta.updated_at).slice(0, 16).replace('T', ' ')} UTC${us ? `, and the ${NWS}` : ''}.${which(p)}`,
   };
 }
 
@@ -407,6 +424,6 @@ export async function temperature(q: { location: string }, cities: Cities, now =
   }
   return {
     ...base, status: apart ? 'sources_differ' : 'measured', temperature_c: c, temperature_f: f(c), measured: true, observed_at: new Date(best.s.obsTime * 1000).toISOString(), age_minutes: age, station: `${best.s.icaoId} ${clean(best.s.name)}`, station_distance_km: round(best.km), model_c: model, difference_c: gap, source: model === null ? source.split(', and')[0] : source,
-    answer: `It is ${c}°C (${f(c)}°F) in ${p.name}, measured ${age} minutes ago at ${clean(best.s.name)}, ${round(best.km)} km from the centre.${model === null ? '' : apart ? ` The weather model of ${MET} says ${model}°C for the centre now, which is ${gap}°C away, so the city itself can differ from the airport.` : ` The weather model of ${MET} says ${model}°C for the centre now${gap! <= 1.5 ? ', so the two agree' : `, which is ${gap}°C away`}.`}${which(p)}`,
+    answer: `It is ${c}°C (${f(c)}°F) in ${p.name}, measured ${age} minutes ago at ${clean(best.s.name)}, ${round(best.km)} km from the centre.${model === null ? '' : apart ? ` The weather model of ${MET} says ${model}°C for the centre now, which is ${gap}°C away, so the city itself can differ from the airport.` : ` The weather model of ${MET} says ${model}°C for the centre now, a difference of ${gap}°C${gap! <= 1.5 ? ', so the two agree' : ''}.`}${which(p)}`,
   };
 }

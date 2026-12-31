@@ -44,6 +44,17 @@ const skipBusy = (url: string): typeof fetch => async (input, init) => {
   return res;
 };
 
+/** A node that accepts a question and never answers. For a minute its questions go to the next node at once. */
+const silent = new Map<string, number>();
+/** The name of the node that answers for this chain at the moment. */
+export const nodeOf = (chain: string) => ((silent.get(EVM[chain]?.rpc ?? '') ?? 0) > Date.now() ? 'dRPC' : chain === 'bsc' ? 'the public node of BNB Chain' : 'PublicNode');
+export const orNext = (url: string, next: string, wait = 4000): typeof fetch => async (input, init) => {
+  if ((silent.get(url) ?? 0) > Date.now()) return fetch(next, init);
+  const mine = AbortSignal.timeout(wait);
+  try { return await fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, mine]) : mine }); }
+  catch (e) { if (!mine.aborted) throw e; silent.set(url, Date.now() + 60_000); return fetch(next, init); }
+};
+
 /** `batch` sends calls made together as one HTTP request, for work that needs dozens of them. Clients with the same name share it.
  * `merge` puts contract reads made together into calls to Multicall3 of at most that many bytes, because PublicNode limits the number of calls. */
 export function evm(chain: string, rpc?: string, batch: boolean | string = false, merge = 0): PublicClient {
@@ -54,7 +65,7 @@ export function evm(chain: string, rpc?: string, batch: boolean | string = false
   // `mainnet` only supplies the ENS contract addresses; other chains need no chain object for reads.
   // viem merges batched calls of all clients with the same URL, and a Worker request must not wait on another one's fetch.
   const name = batch ? `#${batch === true ? ++clients : batch}` : '';
-  const main = (retryCount: number) => http(`${rpc ?? c.rpc}${name}`, { timeout: 8000, retryCount, retryDelay: rpc ? 500 : 150, batch: batch ? { wait: GATHER } : false, ...(shared ? { fetchFn: skipBusy(`${rpc ?? c.rpc}${name}`) } : {}) });
+  const main = (retryCount: number) => http(`${rpc ?? c.rpc}${name}`, { timeout: 8000, retryCount, retryDelay: rpc ? 500 : 150, batch: batch ? { wait: GATHER } : false, ...(shared ? { fetchFn: skipBusy(`${rpc ?? c.rpc}${name}`) } : rpc || batch ? {} : { fetchFn: orNext(c.rpc, c.archive) }) });
   return createPublicClient({
     chain: chain === 'ethereum' ? mainnet : merge ? ({ contracts: { multicall3: { address: MULTICALL } } } as unknown as Chain) : undefined,
     batch: merge ? { multicall: { batchSize: merge, wait: GATHER } } : undefined,

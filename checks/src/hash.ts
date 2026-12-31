@@ -11,13 +11,27 @@ const EMPTY = new Set(['d41d8cd98f00b204e9800998ecf8427e', 'da39a3ee5e6b4b0d3255
 const EICAR = new Set(['44d88612fea8a8f36de82e1278abb02f', '3395856ce81f2b7382dee72602f798b642f14140', '275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f']);
 const text = (v: unknown, max = 100) => (typeof v === 'string' && v && v !== 'NULL' ? clean(v, max) : null);
 
+/** Short texts that people hash to try a tool. Lists of malware hold some of them, and a file of four letters is no malware. */
+const TINY = ['test', 'Test', 'TEST', 'hello', 'Hello', 'hello world', 'Hello World', 'Hello, World!', 'Hello, world!', 'Hello World!', 'hello world!', 'abc', 'a', 'foo', 'bar', 'foobar', 'admin', 'password', '123456', 'secret', '0', '1', 'null', 'The quick brown fox jumps over the lazy dog', 'The quick brown fox jumps over the lazy dog.', ''];
+async function tiny(h: string, name: string): Promise<{ say: string; feed: boolean; size: number } | null> {
+  const kind = name === 'MD5' ? 'MD5' : name;
+  for (const feed of [false, true]) for (const say of TINY) {
+    const b = new TextEncoder().encode(feed ? `${say}\n` : say);
+    // MD5 is known to the runtime of Cloudflare only. Elsewhere it is no reason to stop.
+    const d = await crypto.subtle.digest(kind, b).catch(() => null); if (!d) return null;
+    if ([...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, '0')).join('') === h) return { say, feed, size: b.length };
+  }
+  return null;
+}
 export async function hash(q: { indicator: string }, look: Look = live): Promise<Answer> {
   const found = [...new Set((q.indicator.slice(0, 4000).match(/(?<![0-9a-z])(?:[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})(?![0-9a-z])/gi) ?? []).map((x) => x.toLowerCase()))];
   if (!found.length) throw new InputError('No file hash was found. Give an MD5 (32 characters), SHA-1 (40) or SHA-256 (64), only 0-9 and a-f. We do not check addresses or domains here.');
   if (found.length > 1) throw new InputError('More than one hash was given. Ask for one at a time.');
   const h = found[0]!, [kind, name] = KIND[h.length]!, as_of = new Date().toISOString(), url = `https://hashlookup.circl.lu/lookup/${kind}/${h}`, base = { hash: h, kind: name, as_of, source: 'CIRCL hashlookup (CC BY), https://www.circl.lu/services/hashlookup/' };
-  if (EMPTY.has(h)) return { ...base, status: 'empty_file', malicious: false, known_as: null, answer: `Not malicious: this is the ${name} of an empty file, with no content at all. It often means that the hash was made from a file that was not read. Make the hash again.` };
+  if (EMPTY.has(h)) return { ...base, status: 'empty_file', malicious: false, known_as: null, answer: `This is the ${name} of an empty file: 0 bytes, so there is no code in it that could do harm. It says nothing about the file that you meant to check. It often means that the hash was made from a file that was not read, so make the hash again. No list has to be asked for this. In general, "no match" on a list is not a clean verdict, and a list that did not answer is an unknown, not a third "no match".` };
   if (EICAR.has(h)) return { ...base, status: 'test_file', malicious: true, known_as: 'EICAR test file', source: 'the published hashes of the EICAR test file', answer: `Yes, it is flagged: this ${name} is the EICAR test file, which antivirus programs report as malware by agreement, to test that they work. It does no harm itself.` };
+  const word = await tiny(h, name);
+  if (word) return { ...base, status: 'known_text', malicious: false, known_as: `the text "${word.say}"`, source: 'calculated by us', answer: `Harmless content: this ${name} is the hash of a file that holds only the text "${word.say}"${word.feed ? ' and a line feed' : ''}, ${word.size} bytes. We calculated it ourselves. Such a small text cannot run or do harm. Some lists of malware name this hash all the same, because people upload such test files: that is a mistake of the list and no finding. Check that the file on your disk really has this hash and size.` };
   const r = await look(kind, h);
   if (!r || (r.message && !r['SHA-1'] && !r.MD5)) return { ...base, status: 'unknown', malicious: null, known_as: null, answer: `Unknown: this ${name} is neither in the list of known malware nor among the known software files of CIRCL hashlookup. That is not a sign that the file is clean: new and changed malware is unknown to every list at first. Do not run it on the strength of this answer; scan the file itself.` };
   const back = text(r[name === 'MD5' ? 'MD5' : name], 64)?.toLowerCase(); if (back !== h) return { ...base, status: 'unknown', malicious: null, known_as: null, answer: 'Not checked: the source did not repeat the hash that we asked for, so we give no result.' };

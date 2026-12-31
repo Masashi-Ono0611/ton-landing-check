@@ -230,7 +230,7 @@ async function web(name: string, wanted: string): Promise<{ text: string; exists
     const own = (r: Reply) => r.records.filter((x) => x.type === TYPES[q.type] && (!q.only || q.only.test(x.data)));
     const main = good.find((g) => own(g).length) ?? good.find((g) => g.status === 0) ?? good[0] ?? got[0];
     const key = (r: Reply) => JSON.stringify([r.status, ...own(r).map((x) => (q.type === 'TXT' ? x.data : x.data.toLowerCase())).sort()]);
-    return { ...q, main, list: own(main), alias: main.records.find((r) => r.type === TYPES.CNAME), differ: good.length === 2 && key(good[0]) !== key(good[1]), alone: good.length < 2 };
+    return { ...q, main, list: q.type === 'MX' ? own(main).sort((a, b) => parseInt(a.data) - parseInt(b.data)) : own(main), alias: main.records.find((r) => r.type === TYPES.CNAME), differ: good.length === 2 && key(good[0]) !== key(good[1]), alone: good.length < 2 };
   }));
   const bad = rows.filter((r) => r.main.status !== 0 && r.main.status !== 3);
   if (bad.length === rows.length) {
@@ -238,7 +238,7 @@ async function web(name: string, wanted: string): Promise<{ text: string; exists
   }
   const missing = rows.filter((r) => r.main.status === 3);
   if (missing.length === rows.length) return { text: `${rows[0].name} does not exist in the public DNS (NXDOMAIN).`, exists: false, records: [], signed: missing[0].main.signed, differ: [] };
-  const parts = rows.filter((r) => r.list.length).map((r) => `${r.label ?? r.type}${r.name === name ? '' : ` at ${r.name}`}: ${r.list.slice(0, 12).map((x) => x.data).join(', ')}${r.list.length > 12 ? ` and ${r.list.length - 12} more` : ''} (TTL ${r.list[0].ttl} s)`);
+  const parts = rows.filter((r) => r.list.length).map((r) => `${r.label ?? r.type}${r.name === name ? '' : ` at ${r.name}`}: ${r.list.slice(0, 12).map((x) => x.data).join(', ')}${r.list.length > 12 ? ` and ${r.list.length - 12} more` : ''} (TTL ${r.list[0].ttl} s)${r.type === 'MX' && r.list.length > 1 ? '. A sender tries the lowest number first and the next one only if that server fails' : ''}`);
   const empty = rows.filter((r) => !r.list.length && !bad.includes(r)).map((r) => (r.label ?? r.type));
   const alias = rows.find((r) => r.alias && r.type !== 'CNAME')?.alias;
   const differ = rows.filter((r) => r.differ).map((r) => r.type);

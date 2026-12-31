@@ -2,7 +2,7 @@ import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 import { grab, grabJson } from './get.ts';
 import { cached, type Open } from './price.ts';
 
-export type Point = { pct: number; date: string; low?: number };
+export type Point = { pct: number; date: string; low?: number; /** The first day with this value, when the history that we read shows the change. */ since?: string };
 export type Table = Record<string, Point>;
 type Rate = { source: 'nyfed' | 'ecbkey' | 'estr' | 'boe' | 'boc' | 'ust' | 'h15'; key: string; name: string; by: string; note: string; fresh?: number };
 const LOAN = 'It is a benchmark, not a loan offer: your contract says what you pay on top of it.';
@@ -134,10 +134,10 @@ const READ: Record<Rate['source'], (now: number) => Promise<Table>> = {
   async h15() { return h15(await text('https://www.federalreserve.gov/releases/h15/', 25)); },
   async boe(now) {
     const M = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const d = new Date(now - 30 * 864e5);
+    const d = new Date(now - 400 * 864e5);
     const rows = csv(await text(`https://www.bankofengland.co.uk/boeapps/database/_iadb-fromshowcolumns.asp?csv.x=yes&Datefrom=${String(d.getUTCDate()).padStart(2, '0')}/${M[d.getUTCMonth()]}/${d.getUTCFullYear()}&Dateto=now&SeriesCodes=IUDBEDR,IUDSOIA&CSVF=TN&UsingCodes=Y&VPD=Y&VFD=N`, 25));
     const out: Table = {};
-    for (const r of rows) for (const k of ['IUDBEDR', 'IUDSOIA']) { const n = number(r[k]); const m = /^(\d{2}) (\w{3}) (\d{4})$/.exec(r.DATE); if (n !== null && m) out[k] = { pct: n, date: `${m[3]}-${String(M.indexOf(m[2]) + 1).padStart(2, '0')}-${m[1]}` }; }
+    for (const r of rows) for (const k of ['IUDBEDR', 'IUDSOIA']) { const n = number(r[k]); const m = /^(\d{2}) (\w{3}) (\d{4})$/.exec(r.DATE); if (n !== null && m) { const date = `${m[3]}-${String(M.indexOf(m[2]) + 1).padStart(2, '0')}-${m[1]}`, was = out[k]; out[k] = { pct: n, date, ...(was && was.pct !== n ? { since: date } : was?.since ? { since: was.since } : {}) }; } }
     return out;
   },
 };
@@ -156,8 +156,9 @@ function dated(t: string): { y: number | null; m: number | null; d: number | nul
   return { y: y ? +y : null, m, d: a ? +a[2] : b ? +b[1] : null };
 }
 
-export async function rates(q: { rate: string }, read: ReadRates = reader(), now = Date.now()): Promise<Answer> {
-  const t = clean(q.rate, 300);
+export async function rates(q: { rate: string; question?: string }, read: ReadRates = reader(), now = Date.now()): Promise<Answer> {
+  // "Our UK treasury dashboard" is a team and no kind of debt.
+  const t = clean(q.rate, 300).replace(/\btreasury (?=(?:dashboard|team|desk|department|report|system|policy|model|function|page)s?\b)/gi, '');
   if (!t) throw new InputError('Give "rate", for example SOFR, federal funds, ECB deposit rate or SONIA.');
   const as_of = new Date(now).toISOString();
   const none = { rate_pct: null, rate_low_pct: null, date: null, source: null, as_of };
@@ -171,7 +172,9 @@ export async function rates(q: { rate: string }, read: ReadRates = reader(), now
   const all = await read(hit.source, now), p = all[hit.key];
   if (!p || !(p.pct > -5 && p.pct < 100)) throw new UpstreamError(`${hit.source}: no value for ${hit.key}`);
   const day = dated(t), [py, pm, pd] = p.date.split('-').map(Number);
-  const other = (day.y !== null && day.y !== py) || (day.m !== null && day.m !== pm) || (day.d !== null && day.d !== pd);
+  // A day between the newest value and today has no value of its own yet: the newest one is the answer, with its date.
+  const asked = day.y && day.m && day.d ? Date.UTC(day.y, day.m - 1, day.d) : null, soon = asked !== null && asked >= Date.parse(p.date) && asked <= now;
+  const other = !soon && ((day.y !== null && day.y !== py) || (day.m !== null && day.m !== pm) || (day.d !== null && day.d !== pd));
   const past = /\b(yesterday|ago|last (week|month|quarter|year|january|february|march|april|may|june|july|august|september|october|november|december)|history|historical|average for)\b/i.test(t);
   // An old date needs the history, and we read only the newest value.
   // 03/02 is a day in March for some and in February for others.
@@ -190,6 +193,6 @@ export async function rates(q: { rate: string }, read: ReadRates = reader(), now
   }
   return {
     status: late ? 'stale' : 'published', rate: hit.name, rate_pct: late ? null : lower ? p.low! : p.pct, rate_low_pct: range && !late ? p.low! : null, last_rate_pct: p.pct, date: p.date, age_days: days, source: hit.by, terms: TERMS[hit.source], as_of,
-    answer: `${hit.name[0].toUpperCase()}${hit.name.slice(1)} is ${range ? `${p.low}% to ${p.pct}%` : `${p.pct}%`}, published by ${hit.by} for ${p.date}.${range ? ` The single number in this answer is the ${lower ? 'bottom' : 'top'} of the range.` : ''}${late ? ` That is ${days} days old, later than normal, so we give no current rate.` : ''} ${hit.note}`,
+    answer: `${hit.name[0].toUpperCase()}${hit.name.slice(1)} is ${range ? `${p.low}% to ${p.pct}%` : `${p.pct}%`}, published by ${hit.by} for ${p.date}, the newest day that its data had when we read it${hit.note === MARGIN ? '. That is the day of the value and not the day on which the rate was set' : ''}.${p.since && hit.note === MARGIN ? ` The value has been the same in these data since ${p.since}.` : ''}${range ? ` The single number in this answer is the ${lower ? 'bottom' : 'top'} of the range.` : ''}${late ? ` That is ${days} days old, later than normal, so we give no current rate.` : ''} ${hit.note}`,
   };
 }

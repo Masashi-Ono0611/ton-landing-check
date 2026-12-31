@@ -1,9 +1,9 @@
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 
 export type Score = { by: string; version: string; score: number; severity: string };
-export type Cve = { id: string; state: 'published' | 'rejected' | 'missing' | 'unread'; title: string; scores: Score[]; /** CISA's own reading of the exploitation: none, poc or active. */ seen: string | null };
+export type Cve = { id: string; state: 'published' | 'rejected' | 'missing' | 'unread'; title: string; scores: Score[]; /** CISA's own reading of the exploitation: none, poc or active. */ seen: string | null; /** For a rejected number: the CVE that stands for it now. */ now?: string };
 type Kev = { added: string; /** null: CISA does not know. */ ransomware: true | null };
-export type Sources = { record(id: string): Promise<Cve>; /** null: could not be read. */ nvd(id: string): Promise<Score[] | null>; kev(): Promise<Map<string, Kev> | null>; epss(ids: string[]): Promise<Map<string, number> | null> };
+export type Sources = { record(id: string): Promise<Cve>; /** null: could not be read. */ nvd(id: string): Promise<Score[] | null>; kev(): Promise<Map<string, Kev> | null>; /** `day`: the date of the values, when the source gave one. */ epss(ids: string[]): Promise<(Map<string, number> & { day?: string }) | null> };
 
 const NOTICE = 'This product uses the NVD API but is not endorsed or certified by the NVD.';
 const word = (score: number) => (score === 0 ? 'none' : score < 4 ? 'low' : score < 7 ? 'medium' : score < 9 ? 'high' : 'critical');
@@ -24,7 +24,8 @@ export function readRecord(id: string, r: any): Cve {
   const metrics = boxes.flatMap(({ by, c }) => (Array.isArray(c?.metrics) ? c.metrics : []).map((m: any) => ({ by, m })));
   const ssvc = (Array.isArray(r?.containers?.adp) ? r.containers.adp : []).filter((c: any) => c?.providerMetadata?.orgId === CISA).flatMap((c: any) => (Array.isArray(c.metrics) ? c.metrics : [])).find((m: any) => m?.other?.type === 'ssvc')?.other.content?.options;
   const en = r?.containers?.cna?.descriptions?.find((d: any) => /^en/i.test(d?.lang ?? ''))?.value;
-  return { id, state, title: clean(String(r?.containers?.cna?.title ?? en ?? ''), 140), seen: ((x) => (typeof x === 'string' ? x.toLowerCase() : null))(Array.isArray(ssvc) ? ssvc.map((o: any) => o?.Exploitation).find(Boolean) : null),
+  const cna = r?.containers?.cna, next = [...(Array.isArray(cna?.replacedBy) ? cna.replacedBy : []), ...(Array.isArray(cna?.rejectedReasons) ? cna.rejectedReasons : []).map((x: any) => /\bduplicate of (CVE-\d{4}-\d{4,})/i.exec(String(x?.value ?? ''))?.[1])].find((x) => /^CVE-\d{4}-\d{4,19}$/.test(String(x)) && x !== id);
+  return { id, state, ...(state === 'rejected' && next && { now: String(next) }), title: clean(String(r?.containers?.cna?.title ?? en ?? ''), 140), seen: ((x) => (typeof x === 'string' ? x.toLowerCase() : null))(Array.isArray(ssvc) ? ssvc.map((o: any) => o?.Exploitation).find(Boolean) : null),
     scores: metrics.flatMap(({ by, m }) => ['cvssV4_0', 'cvssV3_1', 'cvssV3_0', 'cvssV2_0'].flatMap((k) => scored(by, m?.[k]))) };
 }
 export const readNvd = (r: any): Score[] => {
@@ -48,7 +49,7 @@ const live: Sources = {
   },
   nvd: (id) => soft(json(`https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=${id}`, 3600).then((r) => (r?.totalResults >= 0 ? readNvd(r) : null))),
   kev: () => soft(json('https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json', 3600).then((r) => (r?.vulnerabilities?.length > 1000 ? new Map<string, Kev>(r.vulnerabilities.map((v: any) => [v.cveID, { added: v.dateAdded, ransomware: v.knownRansomwareCampaignUse === 'Known' || null }])) : null))),
-  epss: (ids) => soft(json(`https://api.first.org/data/v1/epss?cve=${ids.join(',')}`, 3600).then((r) => (r?.status === 'OK' ? new Map<string, number>(r.data.filter((d: any) => /^(0(\.\d+)?|1(\.0+)?)$/.test(d?.epss)).map((d: any) => [d.cve, Number(d.epss)])) : null))),
+  epss: (ids) => soft(json(`https://api.first.org/data/v1/epss?cve=${ids.join(',')}`, 3600).then((r) => (r?.status === 'OK' ? Object.assign(new Map<string, number>(r.data.filter((d: any) => /^(0(\.\d+)?|1(\.0+)?)$/.test(d?.epss)).map((d: any) => [d.cve, Number(d.epss)])), { day: r.data.map((d: any) => String(d?.date ?? '')).find((d: string) => /^\d{4}-\d\d-\d\d$/.test(d)) }) : null))),
 };
 
 const ids = (text: string) => [...new Set([...text.matchAll(/(?<![\w-])CVE[-\s_\u2010-\u2015]?((?:19|20)\d{2})[-\s_\u2010-\u2015](\d{4,19})(?![\w])/gi)].map((m) => `CVE-${m[1]}-${m[2]}`))];
@@ -71,13 +72,13 @@ export async function cve(q: { cve: string; version: string }, from: Sources = l
   const none = { cvss_score: null, score: null, severity: null, cvss_version: null, scored_by: null, exploited: null, epss: null };
   const listed = kev?.get(id), p = epss?.get(id) ?? null;
   if (r.state === 'missing' && !nvd?.length && !listed && p === null) return { ...base, ...none, status: 'not_found', answer: `${id} has no record in the CVE Program. The number may be wrong, or it may be reserved and not yet published. That does not mean that the software is safe.` };
-  if (r.state === 'rejected') return { ...base, ...none, status: 'rejected', answer: `${id} was rejected by the CVE Program, so it has no valid score. A rejected number is often a duplicate of another CVE.` };
+  if (r.state === 'rejected') return { ...base, ...none, status: 'rejected', duplicate_of: r.now ?? null, answer: `${id} was rejected by the CVE Program, so it has no valid score. ${r.now ? `Its record names it a duplicate of ${r.now}: ask for that number, because no score of it belongs to ${id}.` : 'A rejected number is often a duplicate of another CVE.'} No score is not a low score.` };
   if (r.state === 'unread' && nvd === null) throw new UpstreamError('the CVE record could not be read');
-  const all = [...(nvd ?? []), ...r.scores].filter((s) => !want || s.version.startsWith(want)), top = best(all);
+  const all = [...(nvd ?? []), ...r.scores], top = best(all.filter((s) => !want || s.version.startsWith(want)));
   const exploited = listed || r.seen === 'active' ? true : null; // no list can prove that nobody attacks it
   const attack = listed ? `Attackers are known to use it: CISA put it on the list of exploited vulnerabilities on ${listed.added}${listed.ransomware ? ', and ransomware groups use it' : ''}.` : r.seen === 'active' ? 'CISA has marked it as actively exploited.' : kev ? `It is not on the CISA list of exploited vulnerabilities${r.seen === 'poc' ? ', but attack code is public' : ''}.` : 'The CISA list of exploited vulnerabilities could not be read.';
-  const chance = p === null ? '' : ` EPSS gives ${pct(p)} for the chance of attacks in the next 30 days.`;
-  const extra = { exploited, in_kev: kev ? !!listed : null, epss: p, all_scores: all, cvss_score: third([...(nvd ?? []), ...r.scores])?.score ?? null };
+  const chance = p === null ? '' : ` EPSS${epss?.day ? ` of ${epss.day}` : ''} gives ${p.toFixed(5).replace(/0+$/, '').replace(/\.$/, '.0')} (${pct(p)}) for the chance of attacks in the next 30 days.`;
+  const extra = { exploited, in_kev: kev ? !!listed : null, epss: p, epss_date: epss?.day ?? null, all_scores: all, cvss_score: third([...(nvd ?? []), ...r.scores])?.score ?? null };
   const unread = nvd === null ? ' NVD could not be read just now, so its own score may differ.' : r.state === 'missing' ? ' The CVE Program has no record under this number, so check that it is right.' : '';
   if (!top) return { ...base, ...none, ...extra, status: 'no_score', answer: `${id} has no ${want ? `CVSS ${want}` : 'CVSS'} score in the sources that were read.${unread} No score is not a low score. ${attack}${chance}` };
   const others = all.filter((s, i) => s !== top && (s.score !== top.score || s.version !== top.version) && all.findIndex((o) => o.by === s.by && o.version === s.version && o.score === s.score) === i);
@@ -112,7 +113,7 @@ export async function triage(q: { cves: string }, from: Sources = live, now = Da
     const dead = r.state === 'rejected' || (r.state !== 'published' && !known && p === null && !s); // nothing shows that it exists
     const tier = dead ? 4 : known ? 1 : (p ?? 0) >= 0.1 ? 2 : 3;
     const why = r.state === 'rejected' ? 'rejected number, nothing to fix under it' : dead ? (r.state === 'missing' ? 'no such record, check the number' : 'its record could not be read, so it has no place in the order')
-      : [listed ? `attacks are known (on the CISA list since ${listed.added}${listed.ransomware ? ', used by ransomware' : ''})` : r.seen === 'active' ? 'CISA marks it as actively exploited' : r.seen === 'poc' ? 'attack code is public' : '', p === null ? 'no EPSS value' : `EPSS ${pct(p)}`, s ? `CVSS ${s.score.toFixed(1)}` : unasked.has(r.id) ? 'CVSS score not read' : 'no CVSS score found'].filter(Boolean).join(', ');
+      : [listed ? `attacks are known (on the CISA list since ${listed.added}${listed.ransomware ? ', used by ransomware' : ''})` : r.seen === 'active' ? 'CISA marks it as actively exploited' : r.seen === 'poc' ? 'attack code is public' : '', p === null ? 'no EPSS value' : `EPSS ${pct(p)}${epss?.day ? ` on ${epss.day}` : ''}`, s ? `CVSS ${s.score.toFixed(1)}` : unasked.has(r.id) ? 'CVSS score not read' : 'no CVSS score found'].filter(Boolean).join(', ');
     return { cve: r.id, tier, exploited: known ? true : null, ransomware: listed?.ransomware ?? null, epss: p, cvss: s?.score ?? null, why };
   }).sort((a, b) => a.tier - b.tier || Number(b.ransomware ?? 0) - Number(a.ransomware ?? 0) || (b.epss ?? 0) - (a.epss ?? 0) || (b.cvss ?? -1) - (a.cvss ?? -1));
   const real = rows.filter((r) => r.tier < 4), byScore = [...real].sort((a, b) => (b.cvss ?? -1) - (a.cvss ?? -1))[0], first = real[0];
@@ -120,7 +121,10 @@ export async function triage(q: { cves: string }, from: Sources = live, now = Da
   const gaps = `${kev ? '' : ' The CISA list could not be read, so known attacks may be missing.'}${epss ? '' : ' The EPSS values could not be read.'}${unasked.size ? ` The NVD score of ${[...unasked].join(', ')} was not read, so ${one ? 'the score can differ' : 'the order among equals can change'}.` : ''}${list.length > 3 ? ' In a list of more than three, NVD is asked only where the CVE record has no score.' : ''}`;
   // For a list, the score belongs to the one to fix first, as in its line of the ranking.
   const lead = main ?? (one ? undefined : best(records.find((r) => r.id === first?.cve)?.scores ?? []));
+  // "CVE-2021-44228X" is no number, and a list from a table can hold one twice.
+  const odd = [...new Set((q.cves.match(/\bCVE[-_ ]\d{4}[-_ ]\d{4,}[A-Za-z]\w*/gi) ?? []).map((x) => clean(x, 40)))], twice = list.filter((id) => (q.cves.toUpperCase().match(new RegExp(`${id}(?!\\w)`, 'g')) ?? []).length > 1);
+  const notes = `${odd.length ? ` Not a valid CVE number, so left out and not guessed: ${odd.join(', ')}. Correct it at its source.` : ''}${odd.length && twice.length ? ` ${twice.join(', ')} is counted once.` : ''}`;
   const whole = kev && epss && !unasked.size && !records.some((r) => r.state === 'unread');
   return { status: !first ? 'nothing_to_rank' : whole ? 'ranked' : 'ranked_in_part', first: first?.cve ?? null, cvss_base_score: lead?.score ?? null, scored_by: lead?.by ?? null, order: real.map((r) => r.cve), ranking: rows.map((r, i) => ({ rank: r.tier < 4 ? i + 1 : null, ...r })), source: `CISA KEV, FIRST EPSS, CVE Program records and NVD. ${NOTICE}`, as_of: new Date(now).toISOString(),
-    answer: `${first && one ? `${first.cve} ${first.tier === 1 ? 'should be fixed now' : first.tier === 2 ? 'should be fixed soon' : 'can wait behind holes that are attacked'}. ` : first ? `Fix ${first.cve} first. ` : 'None of these numbers can be put in an order. '}${one && first ? `${shown ? `Its CVSS base score is ${said(shown)}. ` : ''}The reasons: ${first.why}.` : rows.map((r, i) => `${r.tier < 4 ? `${i + 1}.` : 'Not ranked:'} ${r.cve}: ${r.why}.`).join(' ')}${twist}${gaps} The order is: known attacks (those by ransomware groups first), then the chance of attacks in the next 30 days (EPSS), then the score. It does not know your systems: a machine that is open to the internet comes before one that is not.` };
+    answer: `${first && one ? `${first.cve} ${first.tier === 1 ? 'should be fixed now' : first.tier === 2 ? 'should be fixed soon' : 'can wait behind holes that are attacked'}. ` : first ? `Fix ${first.cve} first. ` : 'None of these numbers can be put in an order. '}${one && first ? `${shown ? `Its CVSS base score is ${said(shown)}. ` : ''}The reasons: ${first.why}.` : rows.map((r, i) => `${r.tier < 4 ? `${i + 1}.` : 'Not ranked:'} ${r.cve}: ${r.why}.`).join(' ')}${twist}${notes}${gaps} The order is: known attacks (those by ransomware groups first), then the chance of attacks in the next 30 days (EPSS), then the score. It does not know your systems: a machine that is open to the internet comes before one that is not.` };
 }

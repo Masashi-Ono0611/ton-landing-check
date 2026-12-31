@@ -32,22 +32,37 @@ The other half is **False Green**: a green light that proves less than it seems.
 curl "https://false-green.ton-direct-miners.workers.dev/health?url=https%3A%2F%2Fen.wikipedia.org%2Fw%2Fapi.php%3Faction%3Dnothing%26format%3Djson"
 ```
 
+**Ask any of the 107 services** on [one page](https://false-green.ton-direct-miners.workers.dev/). Each has an example, and you can type your own question.
+
 ## State on 31 December 2026
 
-107 of our miners are switched on in the network, each for a different question. The two tables with all of them are in [miners/README.md](miners/README.md) and [checks/README.md](checks/README.md).
+107 of our miners are switched on in the network, each for a different question. No question has two miners. The two tables with all of them are in [miners/README.md](miners/README.md) and [checks/README.md](checks/README.md).
 
-Some did not pass, and we do not hide them:
+100 of them passed the graded check of the network, with 359 right answers to 429 graded questions. Two more passed a check that only looks if the service answers. For the other five the network could not grade any question, so they have no result.
 
-| Not passed | Why |
+Many did not pass at first, and we do not hide it:
+
+| What failed | What happened then |
 |---|---|
-| Swap routes, yields, invoice check | Two or three tries each. The questions of the test were about other things than our answers. We gave up |
-| Sanctions names | Three tries. The miner stays online, but the network does not send it questions |
-| Weather forecast and past weather | Our sources are not the source that the test compares with. We gave up |
-| Classes of text, obligations in a contract, regressions in code, place of an IP address (first version) | Failed once. We correct them or replaced them |
+| Finding the best swap route | Never passed. The questions of the test were about other things than our answers. We stopped work on it, and it is not among the 107 |
+| Sanctions names | Failed three times, then passed 5 of 5 on 30 December |
+| Yields, invoice check, weather forecast, past weather, classes of text, duties in a contract, place of an IP address | Failed at least once. We corrected or replaced them, and they passed later |
 
 "Passed" means that the network asked two to five questions, and more than half of the answers were right. It is a small test. When we change a registration, the network tests that miner again. In the scoring that runs all day, about half of our answers still get zero points, and some of them are plain refusals: a question without the one fact that we need.
 
 The service runs on Cloudflare Workers. It is registered on the Telegraph test network (Ethereum Sepolia), and it reads the real TON and EVM networks.
+
+## A harder test, and we failed much of it
+
+On 31 December we let another AI write 107 new questions, one for each miner. It got the description of each service and our older test questions, and it had to choose other subjects. Our services had never seen the new questions. The same AI model graded the answers in a second step.
+
+| Result | Questions |
+|---|---|
+| Right | 32 |
+| Partly right | 44 |
+| Wrong or no real answer | 31 |
+
+Half of the answers came within 2.7 seconds, and the slowest took 30. Most mistakes were in reading the question, not in the data. For example, a branch in Paris and the head office of the same bank have one name in the register, and we did not say which is which. We corrected many of these cases on the same day. Such corrections prove little about the next new question, so we do not count them as passed. All questions, answers and grades are in [evidence/new-questions-2026-12-31.jsonl](evidence/new-questions-2026-12-31.jsonl).
 
 ## Who did what
 

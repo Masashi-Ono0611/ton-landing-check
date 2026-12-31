@@ -7,7 +7,7 @@ export const CHAINS: Record<string, { id: number; coin: string; names: string[];
   arbitrum: { id: 42161, coin: 'ETH', names: ['arbitrum', 'arbitrum one'], urls: ['https://arbitrum-one-rpc.publicnode.com', 'https://arbitrum.drpc.org'] },
   optimism: { id: 10, coin: 'ETH', names: ['optimism', 'op', 'op mainnet'], urls: ['https://optimism-rpc.publicnode.com', 'https://optimism.drpc.org'] },
   polygon: { id: 137, coin: 'POL', names: ['polygon', 'matic', 'polygon pos'], urls: ['https://polygon-bor-rpc.publicnode.com', 'https://polygon.drpc.org'] },
-  'bnb chain': { id: 56, coin: 'BNB', names: ['bnb chain', 'bnb', 'bsc', 'binance smart chain', 'bnb smart chain'], urls: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org'] },
+  'bnb chain': { id: 56, coin: 'BNB', names: ['bnb chain', 'bnb', 'bsc', 'binance smart chain', 'bnb smart chain'], urls: ['https://bsc-dataseed.bnbchain.org', 'https://bsc-rpc.publicnode.com'] },
 };
 export function chainOf(text: string): string {
   const t = text.toLowerCase().replace(/[^a-z ]+/g, ' ').trim();

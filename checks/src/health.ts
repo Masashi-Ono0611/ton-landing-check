@@ -80,8 +80,10 @@ export function selfReport(v: unknown): { state: 'unhealthy' | 'degraded'; why: 
 }
 
 /** Judges one answer. `api` means the caller's address looks like an API, so a web page is the wrong kind of answer. */
-export function judge(s: Pick<Shot, 'status' | 'type' | 'body' | 'cut'> & { headers: Headers }, api: boolean, expect: string): Look {
-  const text = s.body.trim();
+export function judge(s: Pick<Shot, 'status' | 'type' | 'body' | 'cut'> & { headers: Headers }, api: boolean, wish: string): Look {
+  const text = s.body.trim(), asked = /^JSON field ([\w-]+)(?: = (.+))?$/.exec(wish), key = asked?.[1], must = asked?.[2]; if (key) wish = 'JSON';
+  // "Valid JSON" or "HTTP 200" names a kind of answer. It is no text that stands in the body.
+  const form = /^(?:an? |the |some )?(?:(?:plain|valid|well-?formed|raw|parseable|proper)\s+)*(json|html|xml)(?:\s+(?:body|response|reply|answer|object|array|data|output|document|page))*$/i.exec(wish.trim())?.[1]?.toLowerCase() ?? null, code = /^(?:http\s*|status\s*(?:code\s*)?)?(\d{3})(?:\s*(?:ok|status|response))?$/i.exec(wish.trim())?.[1] ?? null, expect = form || code || /^(?:an? )?(?:ok|success\w*|healthy|up)(?: (?:status|response|code))?$/i.test(wish.trim()) ? '' : wish;
   let value: unknown, json: boolean | null = null;
   if (text && (/json/.test(s.type) || /^[[{]/.test(text))) {
     if (s.cut) json = null;
@@ -116,9 +118,19 @@ export function judge(s: Pick<Shot, 'status' | 'type' | 'body' | 'cut'> & { head
     if (api) return say('unhealthy', `the code is a success but a web page came back where an API should answer${/log ?in|sign ?in/i.test(title) || /type=["']?password/i.test(text) ? ', and it looks like a sign-in page' : ''}`);
   }
   if (!json && !page && text.length < 300 && /\b(unavailable|error|unhealthy|failed|failure|not found|down|offline)\b/i.test(text)) return say('unhealthy', 'the code is a success but the text reports a fault');
+  if (form === 'json' && !json) return say('unhealthy', 'the code is a success but the body is not JSON');
+  if (key && !new RegExp(`"${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s*:`).test(text)) return s.cut ? say('undetermined', `the part that we read does not hold the field "${key}", and the answer is longer`) : say('unhealthy', `the body is JSON, but the field "${key}" is not in it`);
+  if (key && must) {
+    const top = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : undefined;
+    if (top === undefined || (top !== null && typeof top === 'object')) return say('undetermined', `the field "${key}" is there, but not as one plain value at the top of the JSON, so we did not compare it with "${clean(must, 80)}"`);
+    if (String(top) !== must) return say('unhealthy', `the field "${key}" holds "${clean(String(top), 80)}" and not "${clean(must, 80)}"`);
+  }
+  if (form === 'html' && !page) return say('unhealthy', 'the code is a success but the body is not a web page');
+  if (form === 'xml' && !/xml/.test(s.type) && !/^<\?xml/i.test(text)) return say('unhealthy', 'the code is a success but the body is not XML');
+  if (code && Number(code) !== s.status) return say('unhealthy', `the code is ${s.status}, not the expected ${code}`);
   if (expect && !text.includes(expect)) return s.cut ? say('undetermined', 'the expected text is not in the part that was read') : say('unhealthy', 'the code is a success but the expected text is missing');
   const board = (value as any)?.page && (value as any)?.status?.description;
-  return { ...say('healthy', `HTTP ${s.status}${json ? ' with well-formed JSON and no error inside' : page ? ' with a page that does not report an error' : ' with text that reports no fault we know'}${expect ? ', and the expected text is there' : ''}`), ...(typeof board === 'string' ? { note: ` This is a status page${/^all systems operational$/i.test(board.trim()) ? ', and it says that all systems are operational' : ''}. The company writes that page itself, so it is a statement and not a test.` } : {}) };
+  return { ...say('healthy', `HTTP ${s.status}${json ? ' with well-formed JSON and no error inside' : page ? ' with a page that does not report an error' : ' with text that reports no fault we know'}${expect ? ', and the expected text is there' : ''}${key ? `, and it holds the field "${key}"${value && typeof value === 'object' && ['string', 'number', 'boolean'].includes(typeof (value as Record<string, unknown>)[key]) ? ` with the value "${clean(String((value as Record<string, unknown>)[key]), 80)}"` : ''}` : ''}`), ...(typeof board === 'string' ? { note: ` This is a status page${/^all systems operational$/i.test(board.trim()) ? ', and it says that all systems are operational' : ''}. The company writes that page itself, so it is a statement and not a test.` } : {}) };
 }
 
 export async function health(q: { url: string; expect: string }): Promise<Answer> {
