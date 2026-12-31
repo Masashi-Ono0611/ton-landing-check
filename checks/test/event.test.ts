@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { bet, claim, election, event, valueAt } from '../src/event.ts';
+import { bet, claim, deadline, election, event, valueAt } from '../src/event.ts';
 import { COINS } from '../src/price.ts';
 
 const now = Date.UTC(2026, 11, 29, 12), T0 = 1_700_000_000, ask = async () => { throw new Error('no model in this test'); };
@@ -20,6 +20,11 @@ describe('/event', () => {
     expect(await move('Bitcoin Up or Down')).toMatchObject({ outcome: 'no', resolved_yes: false, winner: 'Down', status: 'resolved' }); expect(await move('Did Down win? Bitcoin Up or Down')).toMatchObject({ outcome: 'yes', resolved_yes: true, winner: 'Down' }); expect(await move('Did Down lose? Bitcoin Up or Down')).toMatchObject({ outcome: 'no', winner: 'Down' }); expect(await move('Did Up lose? Bitcoin Up or Down')).toMatchObject({ outcome: 'yes' });
     serve((n) => 10_000_000_000n + BigInt(n) * 1_000_000n); expect(await move('Bitcoin Up or Down')).toMatchObject({ outcome: 'yes', resolved_yes: true, winner: 'Up' });
     serve((n) => 10_000_000_000n + BigInt(n)); expect(await move('Bitcoin Up or Down')).toMatchObject({ outcome: 'unresolved', resolved_yes: null, winner: null });
+  });
+  it('knows that the last day of a question has not come', () => {
+    const at = (t: string) => deadline(t, now);
+    expect(at('Will SpaceX land humans on Mars before 2030?')).toBe('2029-12-31'); expect(at('Will it launch by June 2027?')).toBe('2027-06-30'); expect(at('Did it happen by the end of 2026?')).toBe('2026-12-31'); expect(at('Will it rain on 5 January 2027?')).toBe('2027-01-05'); expect(at('Will it ship before January 1, 2027?')).toBe('2026-12-31'); expect(at('Will it launch before the end of 2027?')).toBe('2027-12-31'); expect(at('Will it ship by Sept. 3, 2027?')).toBe('2027-09-03');
+    for (const t of ['Did Argentina win the 2022 FIFA World Cup?', 'Did it launch before 2025?', 'Did it happen on 28 December 2026?', 'Who won the 2025-26 title?', 'Did it reach 2030 points?', 'Did it announce its marketing 2030 strategy?', 'Will it launch on February 30, 2027?']) expect(at(t)).toBeNull();
   });
   it('reads a question about a price', () => {
     expect(bet('Did BTC close above $90,000 on 2026-12-25?', now)).toEqual({ coin: 'BTC', up: true, equal: false, level: 90_000, at: Date.UTC(2026, 11, 25, 23, 59, 59) / 1000, touch: false, from: null, past: true, not: false });
