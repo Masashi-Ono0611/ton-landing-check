@@ -1,7 +1,7 @@
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 
 export type Score = { by: string; version: string; score: number; severity: string };
-export type Cve = { id: string; state: 'published' | 'rejected' | 'missing' | 'unread'; title: string; scores: Score[]; /** CISA's own reading of the exploitation: none, poc or active. */ seen: string | null; /** For a rejected number: the CVE that stands for it now. */ now?: string };
+export type Cve = { id: string; state: 'published' | 'rejected' | 'missing' | 'unread'; title: string; text?: string; scores: Score[]; /** CISA's own reading of the exploitation: none, poc or active. */ seen: string | null; /** For a rejected number: the CVE that stands for it now. */ now?: string };
 type Kev = { added: string; /** null: CISA does not know. */ ransomware: true | null };
 export type Sources = { record(id: string): Promise<Cve>; /** null: could not be read. */ nvd(id: string): Promise<Score[] | null>; kev(): Promise<Map<string, Kev> | null>; /** `day`: the date of the values, when the source gave one. */ epss(ids: string[]): Promise<(Map<string, number> & { day?: string }) | null> };
 
@@ -17,6 +17,9 @@ const CISA = '134c704f-9b21-4f2e-91b3-4a467353bcc0';
 /** The short name of an organisation is one word. Anything longer is text from outside and is not passed on. */
 const giver = (c: any, other: string) => (/^[A-Za-z0-9][\w.-]{0,31}$/.test(c?.providerMetadata?.shortName ?? '') ? String(c.providerMetadata.shortName) : other);
 
+/** The first sentences of a description, up to 300 letters, cut at the end of a sentence where there is one. */
+const gist = (s: string) => { const t = clean(s, 2000); if (t.length <= 300) return t; const cut = t.slice(0, 300), at = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('.\n')); return at > 60 ? cut.slice(0, at + 1) : `${cut.replace(/\s+\S*$/, '')} ...`; };
+
 export function readRecord(id: string, r: any): Cve {
   const state = r?.cveMetadata?.cveId === id ? r.cveMetadata.state === 'PUBLISHED' ? ('published' as const) : r.cveMetadata.state === 'REJECTED' ? ('rejected' as const) : undefined : undefined;
   if (!state) return { id, state: 'unread', title: '', scores: [], seen: null };
@@ -25,7 +28,7 @@ export function readRecord(id: string, r: any): Cve {
   const ssvc = (Array.isArray(r?.containers?.adp) ? r.containers.adp : []).filter((c: any) => c?.providerMetadata?.orgId === CISA).flatMap((c: any) => (Array.isArray(c.metrics) ? c.metrics : [])).find((m: any) => m?.other?.type === 'ssvc')?.other.content?.options;
   const en = r?.containers?.cna?.descriptions?.find((d: any) => /^en/i.test(d?.lang ?? ''))?.value;
   const cna = r?.containers?.cna, next = [...(Array.isArray(cna?.replacedBy) ? cna.replacedBy : []), ...(Array.isArray(cna?.rejectedReasons) ? cna.rejectedReasons : []).map((x: any) => /\bduplicate of (CVE-\d{4}-\d{4,})/i.exec(String(x?.value ?? ''))?.[1])].find((x) => /^CVE-\d{4}-\d{4,19}$/.test(String(x)) && x !== id);
-  return { id, state, ...(state === 'rejected' && next && { now: String(next) }), title: clean(String(r?.containers?.cna?.title ?? en ?? ''), 140), seen: ((x) => (typeof x === 'string' ? x.toLowerCase() : null))(Array.isArray(ssvc) ? ssvc.map((o: any) => o?.Exploitation).find(Boolean) : null),
+  return { id, state, ...(state === 'rejected' && next && { now: String(next) }), title: clean(String(r?.containers?.cna?.title ?? en ?? ''), 140), text: gist(String(en ?? '')), seen: ((x) => (typeof x === 'string' ? x.toLowerCase() : null))(Array.isArray(ssvc) ? ssvc.map((o: any) => o?.Exploitation).find(Boolean) : null),
     scores: metrics.flatMap(({ by, m }) => ['cvssV4_0', 'cvssV3_1', 'cvssV3_0', 'cvssV2_0'].flatMap((k) => scored(by, m?.[k]))) };
 }
 export const readNvd = (r: any): Score[] => {
@@ -62,7 +65,7 @@ const pct = (p: number) => (p >= 0.9995 ? 'over 99.9%' : p < 0.001 ? 'under 0.1%
 const said = (s: Score) => `${s.score.toFixed(1)} (${s.severity}, CVSS ${s.version}, scored by ${s.by})`;
 
 /** The severity score of one CVE, with the other scores that exist and the signs of real attacks. */
-export async function cve(q: { cve: string; version: string }, from: Sources = live, now = Date.now()): Promise<Answer> {
+export async function cve(q: { cve: string; version: string; what?: boolean }, from: Sources = live, now = Date.now()): Promise<Answer> {
   const found = ids(q.cve);
   if (found.length !== 1) throw new InputError(found.length ? 'Send one CVE number at a time.' : 'Send a CVE number, for example CVE-2021-44228.');
   const want = q.version.trim() ? /^(?:cvss)?[\s:]*v?(4(?:\.0)?|3(?:\.[01])?|2(?:\.0)?)$/i.exec(q.version.trim())?.[1] : '';
@@ -83,7 +86,7 @@ export async function cve(q: { cve: string; version: string }, from: Sources = l
   if (!top) return { ...base, ...none, ...extra, status: 'no_score', answer: `${id} has no ${want ? `CVSS ${want}` : 'CVSS'} score in the sources that were read.${unread} No score is not a low score. ${attack}${chance}` };
   const others = all.filter((s, i) => s !== top && (s.score !== top.score || s.version !== top.version) && all.findIndex((o) => o.by === s.by && o.version === s.version && o.score === s.score) === i);
   return { ...base, ...extra, status: 'scored', score: top.score, severity: top.severity, cvss_version: top.version, scored_by: top.by,
-    answer: `${id} has a CVSS score of ${said(top)}.${others.length ? ` Other scores exist: ${others.slice(0, 4).map(said).join('; ')}.` : ''}${unread} The score says how bad an attack would be, not how likely it is. ${attack}${chance}` };
+    answer: `${q.what && r.text ? `The CVE record says: "${r.text}" ` : ''}${id} has a CVSS score of ${said(top)}.${others.length ? ` Other scores exist: ${others.slice(0, 4).map(said).join('; ')}.` : ''}${unread} The score says how bad an attack would be, not how likely it is. ${attack}${chance}` };
 }
 
 /** "deserialization CVE (CVSS 9.8), authorization bypass (CVSS 7.1)": without the numbers only the given scores can make an order. */
