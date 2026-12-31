@@ -110,7 +110,15 @@ function fromQuestion(text: string, part: RegExp, name: string): string {
   return found[0] ?? '';
 }
 
-export async function hashprice(q: { network: string; unit: string; efficiency: string; block_height?: string; fees?: string }): Promise<Answer> {
+/** "250 TH/s": the caller has a machine of that size and wants its income. */
+export async function hashprice(q: Parameters<typeof perUnit>[0]): Promise<Answer> {
+  const m = /(?<![\w.,/-])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*([TPE])H(?:\/s(?:ec(?:ond)?)?|ps)?\b/i.exec(q.unit), size = Number(m?.[1]!.replace(/,/g, '') ?? 1);
+  if (!m || size === 1 || !(size > 0)) return perUnit(q);
+  const a = await perUnit({ ...q, unit: q.unit.replace(m[0], `${m[2]}H/s`) }), btc = Number(a.hashprice_btc) * size, dollars = typeof a.hashprice_usd === 'number' ? a.hashprice_usd * size : null; if (!(btc > 0)) return a;
+  const mine = `${size.toLocaleString('en-US', { maximumFractionDigits: 8 })} ${m[2]!.toUpperCase()}H/s`;
+  return { ...a, your_hashrate: mine, your_income_btc_per_day: Number(btc.toPrecision(8)), your_income_usd_per_day: dollars === null ? null : Number(dollars.toPrecision(8)), answer: `${mine} earns about ${dollars === null ? `${coins(btc)} BTC` : `${usd(dollars)} (${coins(btc)} BTC)`} per day before costs. ${a.answer}` };
+}
+async function perUnit(q: { network: string; unit: string; efficiency: string; block_height?: string; fees?: string }): Promise<Answer> {
   const unitLetter = fromQuestion(q.unit, /(?<![\w-])(?<![JW]\/)([TPE])H(?:\/s(?:ec(?:ond)?)?|ps)?\b/gi, 'unit');
   q = {
     ...q,

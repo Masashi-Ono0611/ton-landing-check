@@ -96,7 +96,7 @@ const FINALS: [RegExp, string][] = [[/\bclub world cup\b/i, 'FIFA Club World Cup
 export function final(title: string, text: string): Game | null {
   const g = (k: string) => { const v = new RegExp(`\\n\\s*\\|\\s*(?:${k})\\s*=([^\\n]*)`, 'i').exec(text)?.[1]?.trim(); return v ? cell(v.replace(/<ref[\s\S]*$/, '')) : ''; }, raw = new RegExp('\\n\\s*\\|\\s*(?:date|game_date|date_game)\\s*=([^\\n]*)', 'i').exec(text)?.[1] ?? '';
   const day = dateOf(raw), a = g('team1'), b = g('team2'), x = g('team1score'), y = g('team2score'); if (day && a && b && /^\d+/.test(x) && /^\d+/.test(y)) { const p = [g('penaltyscore'), g('details')].join(' '), pens = [g('team1penalties'), g('team2penalties')]; return { day, home: a, away: b, hs: parseInt(x, 10), as: parseInt(y, 10), extra: pens[0] ? `penalties ${pens[0]}–${pens[1]}` : /^\s*\d{1,2}\s*[–-]\s*\d{1,2}/.test(p) ? `penalties ${p.trim().split(/\s*[–-]\s*|\s/).slice(0, 2).join('–')}` : /penalt/i.test(p) ? p.trim() : /extra time/i.test(p) ? 'after extra time' : null }; }
-  const v = g('visitor'), h = g('home'), sum = (side: string) => { const all = g(`${side}_total|${side}_score`); if (/^\d+$/.test(all)) return all; const q = ['qtr1', 'qtr2', 'qtr3', 'qtr4', 'ot'].map((k) => g(`${side}_${k}`)); return q.slice(0, 4).every((x) => /^\d+$/.test(x)) ? String(q.reduce((n, x) => n + (Number(x) || 0), 0)) : ''; }, vt = sum('visitor'), ht = sum('home'); return day && v && h && vt && ht && title ? { day, away: v, home: h, as: +vt, hs: +ht, extra: null } : null;
+  const v = g('visitor'), h = g('home'), sum = (side: string) => { const all = g(`${side}_total|${side}_score`); if (/^\d+$/.test(all)) return all; const q = ['qtr1', 'qtr2', 'qtr3', 'qtr4', ...(['qtr5', 'qtr6'].some((k) => Number(g(`${side}_${k}`)) > 0) ? ['qtr5', 'qtr6'] : ['ot'])].map((k) => g(`${side}_${k}`)); return q.slice(0, 4).every((x) => /^\d+$/.test(x)) ? String(q.reduce((n, x) => n + (Number(x) || 0), 0)) : ''; }, vt = sum('visitor'), ht = sum('home'); return day && v && h && vt && ht && title ? { day, away: v, home: h, as: +vt, hs: +ht, extra: ['qtr5', 'qtr6', 'ot'].some((k) => Number(g(`visitor_${k}`)) + Number(g(`home_${k}`)) > 0) ? 'after overtime' : null } : null;
 }
 const winner = (g: Game) => { const p = /penalties (\d+)–(\d+)/.exec(g.extra ?? ''); return g.hs > g.as ? g.home : g.as > g.hs ? g.away : p ? (+p[1]! > +p[2]! ? g.home : g.away) : null; };
 /** The page of a series that decides a title: "2024 NBA Finals". It has the winner and the games that each side won. */
@@ -140,6 +140,7 @@ export function lines(text: string, g: { home: string; away: string; hs: number;
   return out;
 }
 const FROM = 'Wikipedia (CC BY-SA 4.0)';
+const roman = (n: number) => ([[50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']] as const).reduce((s, [v, w]) => { while (n >= v) { s += w; n -= v; } return s; }, '');
 
 /** The answer for two teams from the public domain results. Null when they hold nothing for the days of the question. */
 async function record(all: Match[], names: string[], from: string, to: string, named: boolean, about: { source: string; url: string; kind: string }, as_of: string, words: string): Promise<Answer | null> {
@@ -165,6 +166,15 @@ export async function game(q: { game: string }, now = Date.now(), files: Files =
   if (cup && end && t.length === 2 && /\bfinal\b/i.test(text) && !/\b(?:semi|quarter)[- ]?finals?\b|\b(?:women\W?s?|youth|u-?\d\d)\b|\b(?:first|second|1st|2nd) leg\b/i.test(text)) {
     const p = (await texts({ titles: `${end} ${cup} final`, redirects: '1' }))[0], f = p && / final$/i.test(p.title) && p.title.startsWith(end) ? final(p.title, p.text) : null;
     if (f && f.day <= today && t.every((x) => isTeam(f.home, x) || isTeam(f.away, x))) return give(f, [wikiUrl(p!.title)], '', `The page of this final holds the result: ${wikiUrl(p!.title)} .`);
+  }
+  // "Super Bowl LVIII, Chiefs v 49ers": the number names the page, and the season pages of the teams can miss the game.
+  const bowl = /\bsuper bowl\s+([IVXL]{1,8}|\d{1,2})\b/i.exec(text)?.[1];
+  if (bowl) {
+    const p = (await texts({ titles: `Super Bowl ${/^\d/.test(bowl) && bowl !== '50' ? roman(Number(bowl)) : bowl.toUpperCase()}`, redirects: '1' }))[0], f = p && final(p.title, p.text);
+    if (f && f.day <= today && t.every((x) => isTeam(f.home, x) || isTeam(f.away, x))) return give(f, [wikiUrl(p!.title)], `${p!.title}: `, 'One page holds this result.');
+    // The number names one game. Another meeting of the two teams, or last year's final, is no answer to it.
+    if (f && f.day <= today) return give(f, [wikiUrl(p!.title)], `No: ${t.filter((x) => !isTeam(f.home, x) && !isTeam(f.away, x)).map((x) => x.name).join(' and ')} did not play in ${p!.title}. `, 'One page holds this result.');
+    if (p && /\bsuper bowl [IVXL]+\b/i.test(p.title) && !f) return { ...none, status: 'not_played', source: FROM, sources: [wikiUrl(p.title)], as_of, answer: `${p.title} has no final score on its page, so it is not finished yet as far as we can see: ${wikiUrl(p.title)} . We do not give the score of an earlier one in its place.` };
   }
   if (t.length && !(t.length < 2 && /\b(?:final|super bowl|world cup)\b/i.test(text))) {
     const league = t[0]!.league, aim = when?.named ? when.to : now, iso = (n: number) => new Date(n).toISOString().slice(0, 10);

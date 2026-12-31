@@ -16,9 +16,17 @@ export function normalHash(text: string): string {
   if (h) return h[1].toLowerCase();
   const b = /(?<![\w+/-])([\w+/-]{43}=)/.exec(t);
   if (b) return Buffer.from(b[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('hex');
+  const call = /(?<![0-9a-fA-F])0xa9059cbb(0{24}[0-9a-fA-F]{40})([0-9a-fA-F]{64})(?![0-9a-fA-F])/i.exec(t);
+  if (call) throw new InputError(`This is no transaction hash. It is the call data of an ERC-20 "transfer" of ${BigInt(`0x${call[2]}`)} base units to 0x${call[1]!.slice(24)}. Call data says what somebody asks for, and not that it happened. Send the hash of the transaction, 64 hex characters.`);
+  if (/^0xa9059cbb[0-9a-f]*$/i.test(t)) throw new InputError('This is no transaction hash. It begins with a9059cbb, the selector of the ERC-20 function "transfer", so it looks like a piece of call data. Send the hash of the transaction, 64 hex characters.');
   throw new InputError('Send "tx_hash" as 64 hex characters or as base64.');
 }
 
+/** "654.38" for a payment of 654.383: the claim is the exact amount, cut or rounded to the decimals that it shows. */
+export function rounded(exact: string, said: string): boolean {
+  const [w, f = ''] = said.split('.'), [x, y = ''] = exact.split('.'); if (!/^\d+$/.test(w!) || !/^\d+$/.test(f) || !/^\d+$/.test(x!) || !/^\d+$/.test(y) || y.length <= f.length || BigInt(w!) === 0n && /^0*$/.test(f)) return false;
+  const cut = BigInt(x! + y.slice(0, f.length)), want = BigInt(w! + f); return want === cut || (y[f.length]! >= '5' && want === cut + 1n);
+}
 /** True when a unit written in the amount ("10 USDT") names another asset than the token field. */
 export function conflicts(chain: string, unit: string, token: string): boolean {
   const t = token.trim();
@@ -33,6 +41,8 @@ export function conflicts(chain: string, unit: string, token: string): boolean {
 }
 
 const MAX_TOKENS = 20;
+/** The small units of a coin: the name, if it is TON, and the decimals. */
+const SMALL: [RegExp, boolean, number][] = [[/^wei$/i, false, 18], [/^gwei$/i, false, 9], [/^nano(?:tons?|grams?)?$/i, true, 9]];
 
 type Claimed = { from?: string; to?: string; amount?: string; token?: string; /** The unit written in the amount, when the token is given by its address. */ unit?: string };
 type Same = (a: string, b: string) => boolean;
@@ -58,7 +68,7 @@ export function compare(claim: Claimed, transfers: Transfer[], same: Same, chain
     const w: string[] = [];
     if (claim.to && !same(claim.to, t.to)) w.push(`recipient is ${t.to}, not ${claim.to}`);
     if (claim.from && !(t.from && same(claim.from, t.from))) w.push(`sender is ${t.from ?? 'not stated'}, not ${claim.from}`);
-    if (claim.amount && canonical(claim.amount) !== canonical(t.amount)) w.push(`amount is ${t.amount}, not ${claim.amount}`);
+    if (claim.amount && canonical(claim.amount) !== canonical(t.amount)) w.push(`amount is ${t.amount}, not ${claim.amount}${rounded(t.amount, claim.amount) ? `, which is the same amount cut or rounded to ${claim.amount.split('.')[1]!.length} decimal${claim.amount.split('.')[1]!.length === 1 ? '' : 's'}` : ''}`);
     if (claim.token && !sameAsset(claim.token, t, same, chain)) w.push(`asset is ${t.asset}${t.asset_address ? ` (${t.asset_address})` : ''}, not ${claim.token}`);
     if (claim.unit && conflicts(chain, claim.unit, t.asset)) w.push(`asset is ${t.asset}, not ${claim.unit}`);
     return w;
@@ -132,8 +142,11 @@ export async function verify(q: Claim, read?: Found & { source: string }): Promi
   const [, figure, unit] = /^([\d.,]+)\s*([A-Za-z₮]{2,10})$/.exec(q.amount.trim()) ?? [null, q.amount.trim(), '']; // "12.5 USDC"
   const amount = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(figure) ? figure.replace(/,/g, '') : figure; // "0,5" is refused, not read as 5
   if (amount && !/^\d+(\.\d+)?$/.test(amount)) throw new InputError(`"${q.amount}" is not a number.`);
-  if (unit && conflicts(chain, unit, q.token)) throw new InputError(`"amount" says ${unit} but "token" says ${q.token.trim()}.`);
-  const claim = { from: q.from.trim(), to: q.to.trim(), amount, token: q.token.trim() || unit, unit: q.token.trim() ? unit : '' };
+  if (unit && !SMALL.some(([re]) => re.test(unit)) && conflicts(chain, unit, q.token)) throw new InputError(`"amount" says ${unit} but "token" says ${q.token.trim()}.`);
+  const claim = { from: q.from.trim(), to: q.to.trim(), amount, token: q.token.trim() || unit, unit: q.token.trim() ? unit : '' }, small = SMALL.find(([re, ton]) => re.test(unit) && ton === (chain === 'ton'));
+  // "31337 wei" is a true amount of ETH, written in its smallest unit.
+  if (small && q.token.trim() && conflicts(chain, chain === 'ton' ? 'TON' : EVM[chain]!.symbol, q.token)) throw new InputError(`"amount" says ${unit}, the smallest unit of the coin of this chain, but "token" says ${q.token.trim()}.`);
+  if (small && /^\d+(?:\.\d+)?$/.test(amount)) { const [w, f = ''] = amount.split('.'), all = `${w}${f}`.padStart(small[2] + f.length + 1, '0'), cut = all.length - small[2] - f.length; claim.amount = `${all.slice(0, cut)}.${all.slice(cut)}`.replace(/\.?0+$/, ''); claim.unit = ''; claim.token = q.token.trim() || (chain === 'ton' ? 'TON' : EVM[chain]!.symbol); }
 
   if (chain === 'ton') {
     const meta = { tx_hash: hash, chain, source: 'TON liteserver (direct node read)', as_of: new Date().toISOString() };

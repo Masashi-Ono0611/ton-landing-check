@@ -20,7 +20,7 @@ const split = (t: string, by: RegExp) => t.split(by).map((x) => x.trim()).filter
 const COUNT: Record<string, (t: string) => number> = {
   words: (t) => (t.replace(/^\s*\d+[.)]\s+/gm, '').match(/[\p{L}\p{N}]+(?:['’.,\-/][\p{L}\p{N}]+)*/gu) ?? []).length,
   characters: (t) => [...t].length,
-  sentences: (t) => split(t.replace(/^\s*(?:[-*•–]|\d+[.)])\s+/gm, '').replace(/\b(?:Mr|Mrs|Ms|Dr|St|vs|etc|e\.g|i\.e)\./g, '$&\u2060').replace(/\.\u2060/g, ' '), /(?<=[.!?…]["”’)]?)\s+|(?<=[。！？][」』）]?)(?![。！？」』）])|\n+/).filter((x) => /[\p{L}\p{N}]/u.test(x)).length,
+  sentences: (t) => split(t.replace(/^\s*(?:[-*•–]|\d+[.)])\s+/gm, '').replace(/\b(?:Mr|Mrs|Ms|Dr|St|vs|etc|e\.g|i\.e)\.|\b[ap]\.m\.(?=\s+(?:[^\p{Lu}\d\s]|\d+\s(?:days?|nights?|hours?)\b))|\b(?:U\.S|U\.K|approx|No|Inc|Ltd|Co|min|max)\.(?=\s+[^\p{Lu}\s])/gu, '$&\u2060').replace(/\.\u2060/g, ' '), /(?<=[.!?…]["”’)]?)\s+|(?<=[。！？][」』）]?)(?![。！？」』）])|\n+/).filter((x) => /[\p{L}\p{N}]/u.test(x)).length,
   paragraphs: (t) => split(t, /\n\s*\n/).length,
   lines: (t) => split(t, /\n/).length,
   bullets: (t) => split(t, /\n/).filter((l) => /^(?:[-*•–]|\d+[.)])\s/.test(l)).length,

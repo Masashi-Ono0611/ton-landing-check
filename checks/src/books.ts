@@ -8,8 +8,9 @@ export type Paper = { id: string | null; vendor: string | null; currency: string
 // "(50.00)" is a negative amount in a ledger. The open bracket of "(20 tons at 5)" is not.
 const D = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`, NUM = String.raw`-?\((?:${D})\)|-?(?:${D})`, CUR = String.raw`(?:US\$|USD|EUR|GBP|JPY|CAD|AUD|CHF|INR|SGD|[$€£¥₹])`;
 const val = (s: string) => { const n = Number(s.replace(/[^\d.]/g, '')); return /^-|^\(/.test(s.trim()) ? -n : n; };
-/** 1,00,30,000 is how India writes 10,030,000. */
-const west = (t: string) => t.replace(/(?<![\d.,])\d{1,2}(?:,\d\d)+,\d{3}(?![\d]|,\d)/g, (m) => m.replace(/,/g, ''));
+/** 1,00,30,000 is how India writes 10,030,000. In much of Europe 3.450,00 is 3,450.00, and beside a currency 25,50 is 25.50. */
+const west = (t: string) => t.replace(/(?<![\d.,])\d{1,3}(?:\.\d{3})+,\d{2}(?![\d]|[.,]\d)/g, (m) => m.replace(/\./g, '').replace(',', '.'))
+  .replace(new RegExp(`(${CUR}\\s?)(\\d{1,3}),(\\d{2})(?![\\d]|[.,]\\d)|(?<![\\d.,])(\\d{1,3}),(\\d{2})(?=\\s?${CUR})(?!\\s?${CUR}\\s?\\d)`, 'g'), (_, c, a, b, x, y) => (c ? `${c}${a}.${b}` : `${x}.${y}`)).replace(/(?<![\d.,])\d{1,2}(?:,\d\d)+,\d{3}(?![\d]|,\d)/g, (m) => m.replace(/,/g, ''));
 const cash = (s: string) => Math.round(val(s) * U);
 const SIGNS: Record<string, string> = { '$': 'USD', 'US$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY', '₹': 'INR' };
 const M = `${CUR}?\\s*(${NUM})\\s*${CUR}?`;
@@ -18,15 +19,16 @@ const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').repl
 /** "36C77622P0157" is a number of a contract, not 36 of something. */
 const coded = (m: string) => /[A-Z]/.test(m) && (m.match(/\d/g) ?? []).length >= 4 && !/^(?:US|USD|EUR|GBP|JPY|CAD|AUD|CHF|INR|SGD)\d|\d(?:USD|EUR|GBP|JPY|CAD|AUD|CHF|INR|SGD)$/.test(m);
 /** Order numbers, dates, accounts and payment terms hold digits that are no quantity and no amount. */
-const bare = (t: string) => t.replace(/[^\S\n]+/g, ' ').replace(/\b[A-Z0-9][A-Z0-9-]{7,39}\b/g, (m) => (coded(m) ? ' ' : m)).replace(/\b(?:order|po|invoice|contract|requisition|vendor|supplier)\s{0,3}(?:(?:no\.?|number|id|#|:)\s{0,3})?\d{4,}\b(?![.,]\d)/gi, ' ').replace(/\b[A-Z]{1,8}(?:-[A-Z0-9]+)*-\d[\w-]*|#\s*\d[\w-]*|\b(?:PO|INV|GRN|SO)\s?\d[\w-]*/gi, ' ')
+const bare = (t: string) => t.replace(/[^\S\n]+/g, ' ').replace(/\b[A-Z0-9][A-Z0-9-]{7,39}\b/g, (m) => (coded(m) ? ' ' : m)).replace(/\b(?:order|po|invoice|rechnung|facture|contract|requisition|vendor|supplier)\s{0,3}(?:(?:no\.?|number|id|#|:)\s{0,3})?\d{4,}\b(?![.,]\d)/gi, ' ').replace(/\b[A-Z]{1,8}(?:-[A-Z0-9]+)*-\d[\w-]*|#\s*\d[\w-]*|\b(?:PO|INV|GRN|SO)\s?\d[\w-]*/gi, ' ')
   .replace(/\b\d{4}-\d\d(?:-\d\d)?\b|\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?\b|\b\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:\s+\d{4})?\b/gi, ' ')
+  .replace(/\b(?:invoice|bill|rechnung)\s*(?:no\.?\s*|#\s*)?\d{1,3}(?=\s+(?:for|over|of|from|total|dated)\b[^;\n]*\d)/gi, ' ')
   .replace(/\b\d+\s+(?:line )?(?:items?|lines?|products?)\s*:/gi, ' ')
   .replace(/\b(?:account|acct\.?|line|item|page|batch|cost cent(?:er|re))\s+(?:no\.?\s*)?\d+\b:?|\bnet[- ]?\d+\b(?![.,]\d)|\b\d+\s+days?\b/gi, ' ');
 const PRICED = new RegExp(`(?:(${CUR}\\s?(?:${D}))\\s+for\\s+)?(\\d[\\d,]*(?:\\.\\d+)?\\s*(?:x|units?|pcs|pieces|[a-z]{1,12})?\\s*@\\s*${CUR}?\\s?(?:${D}))\\s*(?:\\+|plus)\\s*(\\d{1,2}(?:\\.\\d+)?)\\s?%\\s?(VAT|GST|(?:sales )?tax)\\b(?:\\s*=\\s*(${CUR}?\\s?(?:${D})))?`, 'gi');
 /** Reads one paper: "10 x Widget @ 25.00 = 250.00; subtotal 250; tax 8%; total 270", or a table with | between the cells. */
 export function read(text: string): Paper {
   // "100 + 18% GST (18) = 118" is a net amount, its tax and a total.
-  const t = west(text).replace(/[–—−]/g, '-').replace(/[×✕]/g, 'x')
+  const t = west(text).replace(/[–—−]/g, '-').replace(/[×✕]/g, 'x').replace(/\b(?:(?:have|has|had|were|was|only)\s+)?(?:arrived|came in|turned up)\b/gi, 'received')
     // "$6,480.00 for 80 units @ $75.00 + 8% VAT" and "80 units @ $75.00 + 8% VAT = $6,480.00": the tax belongs to the line and not to the price of one.
     .replace(PRICED, (_, first, line, rate, kind, last) => `${line}; ${kind} ${rate}%${first ?? last ? `; total ${first ?? last}` : ''}`)
     // In "24 x coffee beans, 1 kg at 14.11" the kilogram is the size of a pack, and 24 is the quantity.
@@ -36,7 +38,7 @@ export function read(text: string): Paper {
   const loose: Line[] = [];
   // A thousands comma stays inside its number. Every other comma can end a cell.
   // Long runs of blanks or digits are no paper, and they make the patterns below slow.
-  for (const raw of bare(t).replace(/[^\S\n]+/g, ' ').replace(/\d{16,}/g, ' ').split(/[;\n]|,(?!\d{3}(?!\d))\s*|\.\s+(?=[A-Z])|\band\b(?=\s+(?:tax|vat|shipping|freight|a?\s*total))/)) {
+  for (const raw of bare(t).replace(/[^\S\n]+/g, ' ').replace(/\d{16,}/g, ' ').split(/[;\n]|,(?!\d{3}(?!\d))\s*|\.\s+(?=[A-Z])|\band\b(?=\s+(?:tax|vat|shipping|freight|a?\s*total)|\s+\d[\d.,]*\s*(?:x\b|\*|@|[a-z]+(?:\s[a-z]+){0,2}\s*(?:@|x\b|at\b)))/i)) {
     const s = raw.trim(); if (!s || !/\d/.test(s)) continue;
     // A budget is what may be spent, not what was ordered.
     if (/\b(budget|authority|limit|cap|ceiling|threshold)\b/i.test(s) && !/@|\bx\b|\btotal\b/i.test(s)) continue;
@@ -50,7 +52,7 @@ export function read(text: string): Paper {
     if (cells.length >= 3 && cells.slice(1).every((x) => new RegExp(`^${M}$`).test(x))) { const n = cells.slice(1).map((x) => new RegExp(`^${M}$`).exec(x)![1]!); p.lines.push({ item: clean(cells[0]!, 60), qty: val(n[0]!), price: cash(n[1]!), total: n[2] ? cash(n[2]) : null }); continue; }
     const m = new RegExp(`(${NUM})\\s*(?:x|units?|pcs|pieces)?\\s*(?:of\\s+)?([A-Za-z][^@|]*?)?\\s*(?:@|\\bat\\b|\\bx\\b|\\*|\\bof\\b(?=\\s*${CUR}\\s*\\d)|\\bfor\\b(?=.*each))\\s*${M}(?:\\s*(?:each|per \\w+|/\\w+|a piece))?(?:[^\\d=]*(?:=|:|total(?:ing|ling)?|->)\\s*${M})?`, 'i').exec(s);
     if (m) { const lead = clean(s.slice(0, m.index).replace(/^.*?:\s*(?=\S)|\bline\s*\d*\b/gi, '').replace(/[|:-]+\s*$/, ''), 60); p.lines.push({ item: clean(m[2]?.replace(/^x\s+/i, '') || lead || `line ${p.lines.length + 1}`, 60), qty: /^\(/.test(m[1]!) ? Math.abs(val(m[1]!)) : val(m[1]!), price: cash(m[3]!), total: m[4] ? cash(m[4]) : null }); if (!/total/i.test(s.slice(m.index + m[0].length))) continue; }
-    const all = label('(?:grand |invoice |order |po |amount )?(?:total|due|amount|balance|payable|paid|posted|booked|recorded)(?: (?:of|amount|due|is))?'); if (all) { p.total = cash(all); continue; }
+    const all = label('(?:grand |invoice |order |po |amount )?(?:total|summe|gesamtbetrag|betrag|zahlung|montant|due|amount|balance|payable|paid|posted|booked|recorded)(?: (?:of|amount|due|is))?'); if (all) { p.total = cash(all); continue; }
     const only = new RegExp(`^(?:[^\\d]*?[\\s:])?${M}[^\\d]*$`).exec(s); if (only && !m) { if (/received|delivered|\bunits?\b|\bpcs\b/i.test(s) && !new RegExp(CUR).test(s)) p.lines.push({ item: clean(s.replace(new RegExp(NUM, 'g'), '').replace(/received|delivered/gi, ''), 60), qty: val(only[1]!), price: null, total: null }); else if (/\b(ledger|gl|erp|entry|record|register|invoiced?|billed|order|value|worth)\b/i.test(s) || new RegExp(CUR).test(s) || /\.\d\d$/.test(only[1]!) || /^\s*[\d,.]+\s*$/.test(s)) loose.push({ item: clean(s.slice(0, s.search(new RegExp(M))).replace(/^.*:|^.*\b(?:shows?|has|lists?|records?|contains?)\b/i, '').replace(new RegExp(`${CUR}\\s*$`), ''), 60) || `line ${loose.length + 1}`, qty: null, price: null, total: cash(only[1]!) }); }
     else { const got = new RegExp(`(${NUM})\\s*(?:units?|pcs|pieces)?\\s*(?:of\\s+)?([A-Za-z][\\w -]*?)?\\s*(?:received|delivered|ordered)?$`, 'i').exec(s); if (got && !m && !/PO|INV|date|terms|days/i.test(s)) p.lines.push({ item: clean(got[2] || `line ${p.lines.length + 1}`, 60), qty: val(got[1]!), price: null, total: null }); }
   }
@@ -189,6 +191,8 @@ export async function order(q: { po_number: string; vendor: string; order: strin
   const texts = [q.order, q.invoice, q.received].map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean), two = new Set(texts).size === 1 ? claimedIn(texts[0]!) : null; if (two) q = { ...q, order: two.file, invoice: two.claimed, received: '', limit: q.limit.length > 60 ? '' : q.limit };
   const base = { po_number: clean(q.po_number, 60) || null, vendor: clean(q.vendor, 80) || null, source: 'arithmetic on the figures that you sent', as_of: new Date(now).toISOString() };
   if (!q.invoice.trim() && !q.received.trim()) { const p = papersIn(q.order); if (/\d/.test(p.order) && /\d/.test(p.invoice + p.received)) q = { ...q, order: p.order, invoice: p.invoice, received: p.received }; }
+  // "3 widgets have not arrived" is a count of what is missing, and never of what came.
+  const lost = /[^.;,\n]*\b(?:not|never)\s+(?:yet\s+)?(?:been\s+)?(?:arrived?|delivered|received|come in|turned up)\b[^.;,\n]*/i.exec(q.received)?.[0].trim() ?? ''; if (lost) q = { ...q, received: q.received.replace(lost, ' ') };
   const po = read(q.order), inv = read(q.invoice), got = read(q.received), cap = new RegExp(M).exec(q.limit)?.[1] ?? new RegExp(`\\b(?:budget|limit|cap|ceiling)\\s{0,3}(?:(?:is|was|set|of|at|to|:|=)\\s{0,3}){0,3}${M}`, 'i').exec(q.order)?.[1] ?? null;
   const from = [q.order, q.invoice].find((t) => snapshot(t));
   if (from) {
@@ -213,11 +217,15 @@ export async function order(q: { po_number: string; vendor: string; order: strin
   const lone = !seen(inv) && !got.lines.length && !po.lines.length && !sums(po).checks && !cap && po.total !== null;
   if ((!seen(po) && !seen(inv)) || lone) return { ...base, po_number: base.po_number ?? po.id, status: 'not_verified', verified: false, amount: lone ? po.total! / U : null, currency: lone ? po.currency : null, discrepancy: null, discrepancies: [], answer: `Not verified: ${lone ? `only one figure (${show(po.total!, po.currency)}) was given, and there is nothing to compare it with. ` : ''}${base.po_number ? `${lone ? 'Purchase' : 'purchase'} order ${base.po_number}` : `${lone ? 'The' : 'the'} purchase order`} cannot be confirmed from its number alone. Most purchase orders are private records of a company or a city. ${award === undefined ? 'The public record of US federal orders did not answer.' : 'We can look up only orders of the US federal government, and this is none that we found.'} To check one, send its lines (quantity and unit price), the tax and the total, and the invoice or the receipt to compare. Do not pay on the number alone.` };
   const main = seen(po) ? po : inv, s = sums(main), cur = main.currency ?? inv.currency, what = s.gaps.map((g) => told(g, cur)); let gap = s.gaps.at(-1) ? s.gaps.at(-1)!.found - s.gaps.at(-1)!.expected : 0;
+  // The bill of another company is no bill for this order.
+  const sellers = [base.vendor ?? po.vendor, inv.vendor].map((v) => (v && !/\d|^(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|^(?:january|february|march|april|may|june|july|august|september|october|november|december|stock|warehouse|store|our|your|purchase|order|invoice)\b/i.test(v) ? firm(v) : '')) as [string, string];
+  if (sellers[0] && sellers[1] && !sellers[0].includes(sellers[1]) && !sellers[1].includes(sellers[0])) what.push(`the invoice comes from ${inv.vendor}, but the order is with ${base.vendor ?? po.vendor}`);
   if (seen(po) && seen(inv)) {
     what.push(...sums(inv).gaps.map((g) => `on the invoice, ${told(g, cur)}`)); const m = match(inv, po, 'invoice', 'order'); what.push(...m.map((x) => x.text));
     const [x, y] = [worth(inv), worth(po)]; if (x !== null && y !== null && !ok(x, y)) { gap = x - y; what.push(`the invoice asks for ${show(x, cur)} and the order is ${show(y, cur)}, a difference of ${show(Math.abs(gap), cur)}`); } else if (m.length) gap = m.reduce((n, d) => n + d.money, 0);
   }
   if (got.lines.length) for (const m of match(seen(inv) ? inv : po, { ...got, currency: null }, seen(inv) ? 'invoice' : 'order', 'receipt')) { what.push(m.text); if (!gap) gap = m.money; }
+  if (lost) what.push(`the receipt says: "${clean(lost, 160)}"`);
   const amount = worth(main); if (cap && amount !== null && amount > cash(cap)) what.push(`the amount ${show(amount, cur)} is over the limit of ${show(cash(cap), cur)}`), gap ||= amount - cash(cap);
   if (got.lines.length === 1 && got.lines[0]!.qty === 0 && !what.some((w) => w.includes('receipt'))) what.push('the receipt shows that nothing arrived');
   const checks = s.checks + (seen(po) && seen(inv) ? 1 : 0) + (got.lines.length ? 1 : 0) + (cap && amount !== null ? 1 : 0), blank = !seen(po) && !!(q.order.trim() || q.po_number.trim()), good = !what.length && checks > 0 && !blank;
@@ -228,7 +236,7 @@ export async function order(q: { po_number: string; vendor: string; order: strin
 type Entry = { id: string; amount: number };
 /** "INV-1 500.00; INV-2 300.00" as a list of numbers and amounts. Null when the text is not such a list. */
 export function entries(text: string): Entry[] | null {
-  const parts = text.split(/[;\n]|,(?!\d{3}\b)/).map((s) => s.trim()).filter(Boolean), out: Entry[] = [];
+  const parts = west(text).split(/[;\n]|,(?!\d{3}\b)/).map((s) => s.trim()).filter(Boolean), out: Entry[] = [];
   for (const s of parts) { const m = new RegExp(`\\b([A-Z]{1,6}[-#]?\\d[\\w-]*|#\\d+)\\b[^\\d]*?${M}\\s*$`, 'i').exec(s); if (m) out.push({ id: m[1]!.toUpperCase(), amount: cash(m[2]!) }); }
   // A clause that is left over can hold a charge, so it is kept under its own words. A total is not an entry.
   if (out.length < 2 || out.length < parts.length * 0.6) return null;
@@ -306,4 +314,23 @@ export async function ledger(q: { invoice: string; ledger: string; tolerance: st
   const near = !mixed && !ok(a, b) && allow > 0 && Math.abs(gap) <= allow && what.length === 1, good = !what.length || near;
   return { ...base, status: good ? near || note ? 'within_tolerance' : 'reconciled' : 'discrepancy', reconciled: good, discrepancy: mixed ? null : Math.abs(gap) / U, invoice_total: a / U, ledger_total: b / U, currency: cur, discrepancies: what, explanation: what[0] ?? 'both sides agree',
     answer: good ? `Reconciled: ${near ? `the difference of ${show(Math.abs(gap), cur)} is inside the tolerance that you gave (${clean(q.tolerance, 30)})` : `the invoice and the ledger both come to ${show(a, cur)}, and no line differs`}.${note} This compares only the figures that were sent.` : `Not reconciled. ${what.length} difference${what.length === 1 ? '' : 's'}: ${what.join('; ')}. ${mixed ? '' : `Net difference: ${show(Math.abs(gap), cur)}.`}${gap === 0 && !mixed ? ' The totals agree, but the lines do not: a check of the totals alone would miss this.' : ''}${note}` };
+}
+
+/** "Ordered 1,200 kg at USD 2.40, received 1,150 kg, invoice USD 2,880": one line, what came, and what is asked. Null when a number is left that this does not understand. */
+export function settle(question: string): Answer | null {
+  const t = question.replace(/(?<![\d.,])(\d{1,3}(?:\.\d{3})*),(\d\d)(?![\d,.]*\d)/g, (_, a: string, b: string) => `${a.replace(/\./g, '')}.${b}`).replace(/(\d),(?=\d{3}(?!\d))/g, '$1');
+  const N = '(\\d+(?:\\.\\d+)?)', C = '(US\\$|USD|EUR|GBP|JPY|CHF|CAD|AUD|[$€£¥])\\s?', find = (s: string) => new RegExp(s, 'i').exec(t);
+  const o = find(`\\b(?:order(?:ed|s)?|PO|purchase order)\\b[^.;\\d]{0,30}${N}\\s*([a-z]+)?(?:\\s+[a-z]+){0,4}?\\s*(?:@|at|for)\\s*${C}${N}\\s*(?:each|apiece|a piece|per\\s+[a-z]+|/\\s?[a-z]+)?`), got = find(`\\b(?:received|delivered|arrived)\\s*:?\\s*(?:only\\s+)?${N}(?!\\s*%)`) ?? find(`(?<![\\d.])${N}\\s*[a-z]*\\s+(?:(?:were|was|have been|has been|only)\\s+)?(?:received|delivered|arrived)\\b`), bill = find(`\\binvoice[sd]?\\b[^.;\\d]{0,40}?${C}${N}(?!\\s*(?:each|per|/))`);
+  if (!o || !got || !bill || !/\b(?:each|apiece|a piece|per\s|\/)/i.test(o[0]) && !/@|\bat\b/i.test(o[0])) return null;
+  const rate = find(`${N}\\s?%\\s*(?:sales\\s+)?(?:tax|VAT|GST)\\b`), cut = find(`${N}\\s?%\\s*(?:[a-z-]+\\s+){0,3}discount\\b|discount\\s+of\\s+${N}\\s?%`), off = cut ? Number(cut[1] ?? cut[2]) : 0;
+  const qty = Number(o[1]), price = Number(o[4]), came = Number(got[1]), asked = Number(bill[2]), sign = (c: string) => ({ $: 'USD', 'US$': 'USD', '€': 'EUR', '£': 'GBP', '¥': 'JPY' })[c.toUpperCase()] ?? c.toUpperCase(), cur = sign(o[3]!); if (sign(bill[1]!) !== cur) return null;
+  // Every number of the text must have a place. A second line, a fee or an earlier payment changes the sum.
+  const known = [qty, price, came, asked, ...(rate ? [Number(rate[1])] : []), ...(cut ? [off] : [])], left = (t.replace(/\b(?:PO|INV|invoice|order)\s*(?:no\.?|number)?[\s#-]*\d{3,}\b(?!\.)/gi, ' ').match(/\d+(?:\.\d+)?/g) ?? []).map(Number); if (left.some((n) => !known.includes(n)) || /\b(?:credit note|deposit|prepaid|already paid|shipping|freight|tolerance|damaged|rejected|returned|defective|second invoice|fees?|charges?|surcharge|handling|insurance|includ\w*|incl\.?|inclusive|gross|net|on (?:mon|tues|wednes|thurs|fri|satur|sun)day)\b|[-−]\s?(?:US\$|USD|EUR|GBP|JPY|CHF|CAD|AUD|[$€£¥])\s?\d|(?:US\$|USD|EUR|GBP|JPY|CHF|CAD|AUD|[$€£¥])\s?[-−]\s?\d/i.test(t)) return null;
+  // Two deliveries, two units or a discount that lowers the bill itself need more than this sum.
+  if ((t.match(/\b(?:received|delivered|arrived)\b/gi) ?? []).filter((_, i, l) => l.length > 1).length > 1 && (t.match(new RegExp(`(?<![\\d.])${came}(?![\\d.]*\\d)`, 'g')) ?? []).length > 1 && came !== qty) return null;
+  if (new Set((t.match(/\d\s*(kg|kilograms?|g|grams?|lbs?|pounds?|tons?|tonnes?|litres?|liters?|ml|boxes|pallets|dozens?)\b/gi) ?? []).map((x) => x.replace(/^\d\s*/, '').toLowerCase())).size > 1 || cut && !/\b(?:early|prompt|within|payment|cash)\b/i.test(t)) return null;
+  const two = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100, m = (n: number) => `${cur} ${two(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, use = Math.min(qty, came), net = two(use * price), tax = rate ? two(net * Number(rate[1]) / 100) : 0, due = two(net + tax), over = two(asked - due), pay = two(Math.min(due, asked) * (1 - off / 100));
+  const how = `${use} x ${price} = ${m(net)}${rate ? `, plus ${rate[1]}% tax of ${m(tax)} = ${m(due)}` : ''}`;
+  return { status: over > 0 ? 'discrepancy' : over < 0 ? 'under_billed' : 'verified', verified: over === 0, supported_amount: due, disputed_amount: Math.max(0, over), amount_to_pay: pay, currency: cur, discrepancy: Math.abs(over), source: 'The numbers in your question, worked out by code', as_of: new Date().toISOString(),
+    answer: `${over > 0 ? `Pay ${m(pay)}${cut ? '' : ', not the full invoice'}. ${m(due)} is supported and ${m(over)} is disputed` : over < 0 ? `The invoice is ${m(-over)} lower than the goods that came: ${m(asked)} asked, ${m(due)} supported. Pay no more than it asks, and tell the supplier` : `The invoice is right: ${m(due)}`}. ${came < qty ? `${came} of ${qty} came, so only what came is paid: ` : came > qty ? `${came} came and only ${qty} were ordered, so ${qty} count: ` : ''}${how}, and the invoice asks for ${m(asked)}.${cut ? ` The discount of ${off}% on ${m(Math.min(due, asked))} leaves ${m(pay)}, if you pay inside its time.` : ''} We used the numbers of your question and saw no paper.` };
 }

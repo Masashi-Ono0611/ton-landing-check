@@ -81,7 +81,7 @@ export function selfReport(v: unknown): { state: 'unhealthy' | 'degraded'; why: 
 
 /** Judges one answer. `api` means the caller's address looks like an API, so a web page is the wrong kind of answer. */
 export function judge(s: Pick<Shot, 'status' | 'type' | 'body' | 'cut'> & { headers: Headers }, api: boolean, wish: string): Look {
-  const text = s.body.trim(), asked = /^JSON field ([\w-]+)(?: = (.+))?$/.exec(wish), key = asked?.[1], must = asked?.[2]; if (key) wish = 'JSON';
+  const text = s.body.trim(), asked = /^(?:top )?JSON field ([\w-]+)(?: = (.+))?$/.exec(wish), topmost = /^top /.test(wish), key = asked?.[1], must = asked?.[2]; if (key) wish = 'JSON';
   // "Valid JSON" or "HTTP 200" names a kind of answer. It is no text that stands in the body.
   const form = /^(?:an? |the |some )?(?:(?:plain|valid|well-?formed|raw|parseable|proper)\s+)*(json|html|xml)(?:\s+(?:body|response|reply|answer|object|array|data|output|document|page))*$/i.exec(wish.trim())?.[1]?.toLowerCase() ?? null, code = /^(?:http\s*|status\s*(?:code\s*)?)?(\d{3})(?:\s*(?:ok|status|response))?$/i.exec(wish.trim())?.[1] ?? null, expect = form || code || /^(?:an? )?(?:ok|success\w*|healthy|up)(?: (?:status|response|code))?$/i.test(wish.trim()) ? '' : wish;
   let value: unknown, json: boolean | null = null;
@@ -120,6 +120,8 @@ export function judge(s: Pick<Shot, 'status' | 'type' | 'body' | 'cut'> & { head
   if (!json && !page && text.length < 300 && /\b(unavailable|error|unhealthy|failed|failure|not found|down|offline)\b/i.test(text)) return say('unhealthy', 'the code is a success but the text reports a fault');
   if (form === 'json' && !json) return say('unhealthy', 'the code is a success but the body is not JSON');
   if (key && !new RegExp(`"${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s*:`).test(text)) return s.cut ? say('undetermined', `the part that we read does not hold the field "${key}", and the answer is longer`) : say('unhealthy', `the body is JSON, but the field "${key}" is not in it`);
+  if (key && topmost && Array.isArray(value)) return say('unhealthy', `the body is a JSON list, so no field "${key}" stands at the top of it`);
+  if (key && topmost && value && typeof value === 'object' && !Object.hasOwn(value, key)) return say('unhealthy', `the body is JSON, but the field "${key}" is not at the top of it: it stands deeper inside. At the top there is ${keys.map((k) => `"${k}"`).join(', ') || 'nothing'}`);
   if (key && must) {
     const top = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : undefined;
     if (top === undefined || (top !== null && typeof top === 'object')) return say('undetermined', `the field "${key}" is there, but not as one plain value at the top of the JSON, so we did not compare it with "${clean(must, 80)}"`);

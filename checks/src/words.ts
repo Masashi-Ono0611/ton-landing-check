@@ -96,20 +96,21 @@ ${wanted.length ? `The only allowed categories: ${JSON.stringify(wanted)}.` : 'T
 const KINDS = ['person', 'organization', 'location', 'date', 'time', 'money', 'percent', 'product', 'event', 'law', 'email', 'phone', 'url', 'other'];
 export const entities = (q: { text: string }, ask: Ask): Promise<Answer> => quota(async () => {
   const text = input(q.text, 'text');
-  const r = await ask(`You mark the named entities in a text. ${FENCE} Form: {"first":"","last":"","entities":[{"words":"","type":"","same_as":""}]}.
-${MATERIAL} Types: ${KINDS.join(', ')}. "words": the full name as it stands in the material, copied exactly, without a title such as "CEO" and without "the". If the request asks only for some types, give only those. "same_as": the longest form of the same thing in this material if "words" is a short form of it, else "". Each different wording once, in the order of the material. A common noun is not an entity.`, text, 'entities', 'strong');
+  const r = await ask(`You mark the named entities in a text. ${FENCE} Form: {"first":"","last":"","entities":[{"words":"","type":"","same_as":"","near":""}]}.
+${MATERIAL} Types: ${KINDS.join(', ')}. "words": the full name as it stands in the material, copied exactly, without a title such as "CEO" and without "the". If the request asks only for some types, give only those. "same_as": the longest form of the same thing in this material if "words" is a short form of it, else "". Each different wording once, in the order of the material. But if one wording names two different things ("Washington" the person and "Washington" the city), give one entry for each of them, and copy into "near" the 3 to 6 words of the material around that place, with the name in it; else "near" is "". A common noun is not an entity.`, text, 'entities', 'strong');
   const { body, from } = material(text, r); let dropped = broken(r.entities); const taken: [number, number][] = [];
   const all = rows(r.entities).flatMap((e) => {
     const words = str(e.words), type = KINDS.includes(str(e.type).toLowerCase()) ? str(e.type).toLowerCase() : 'other', spots = places(body, words);
     if (!spots.length) { dropped++; return []; }
-    return [{ words, type, spots, same: str(e.same_as) }];
-  }).sort((a, b) => b.words.length - a.words.length).flatMap((e) => {
+    const near = str(e.near), zone = near && near.length > words.length ? places(body, near) : [], here = spots.filter((i) => zone.some((z) => i >= z && i + words.length <= z + near.length));
+    return [{ words, type, spots: here.length ? here : spots, same: str(e.same_as), sure: here.length > 0 }];
+  }).sort((a, b) => b.words.length - a.words.length || Number(b.sure) - Number(a.sure)).flatMap((e) => {
     // "York" inside "New York" is not a second place.
     const free = e.spots.filter((i) => !taken.some(([a, z]) => i < z && i + e.words.length > a));
     free.forEach((i) => taken.push([i, i + e.words.length]));
     return free.map((i) => ({ text: body.slice(i, i + e.words.length), type: e.type, start: i, end: i + e.words.length, same_as: e.same && flat(e.same) !== flat(e.words) && places(body, e.same).length ? e.same : null }));
   }).sort((a, b) => a.start - b.start);
-  const by = KINDS.flatMap((k) => { const names = [...new Set(all.filter((e) => e.type === k).map((e) => e.text))]; return names.length ? [`${k}: ${names.map((n) => { const f = all.find((e) => e.text === n)!; return `${clean(n, 80)} (${f.start}-${f.end}${f.same_as ? `, the same as ${clean(f.same_as, 60)}` : ''})`; }).join(', ')}`] : []; });
+  const by = KINDS.flatMap((k) => { const names = [...new Set(all.filter((e) => e.type === k).map((e) => e.text))]; return names.length ? [`${k}: ${names.map((n) => { const f = all.find((e) => e.text === n && e.type === k)!; return `${clean(n, 80)} (${f.start}-${f.end}${f.same_as ? `, the same as ${clean(f.same_as, 60)}` : ''})`; }).join(', ')}`] : []; });
   return {
     status: all.length ? 'found' : 'none_found', entities: all, count: all.length, text_start: from, dropped, source: `${MODEL}; code finds the place of each entity in the text`, as_of: now(),
     answer: `${all.length ? `${by.join('; ')}.` : 'No named entity was found in the text.'}${all.length ? ` The numbers are the first character and the end, counted from 0 at the start of the ${from ? 'passage, not of the request' : 'text'}.` : ''}${dropped ? ` ${many(dropped, 'name')} of the model did not stand in the text and ${dropped === 1 ? 'is' : 'are'} left out.` : ''}`,
@@ -120,11 +121,18 @@ ${MATERIAL} Types: ${KINDS.join(', ')}. "words": the full name as it stands in t
 export const quotedBody = (s: string): string | null => { const all = [...s.matchAll(/"([^"]+)"|“([^”]+)”|(?<![\p{L}\p{N}])'((?:[^']|'(?=[\p{L}\p{N}]))+)'(?![\p{L}\p{N}])/gu)].map((m) => (m[1] ?? m[2] ?? m[3])!.trim()).filter((t) => t.split(/\s+/).length >= 6); return all.length === 1 && s.replace(all[0]!, '').split(/\s+/).length > 4 ? all[0]! : null; };
 /** "How often does 'crate' occur?" names the words to count. */
 const toCount = (s: string, body: string) => (/\bhow (?:often|many)\b|\bcount\b/i.test(s) ? [...new Set([...s.replace(body, ' ').matchAll(/["“'‘]([\p{L}\p{N}][\p{L}\p{N} '-]{0,40}?)["”'’](?![\p{L}\p{N}])/gu)].map((m) => m[1]!.trim()))].slice(0, 8) : []);
+const LITTLE = new Set('the a an and or but of in on at to for with from by as is are was were be been it its this that these those he she they we you i his her their our your not no so too also again then than there here has have had do does did will would can could if into out up down over'.split(' '));
+/** "How often does each word appear?" asks for all of them, the most frequent first. */
+const everyWord = (s: string, body: string): string[] => {
+  if (s === body || !/\b(?:how (?:often|many times)|count|frequency)\b[^.?!:]{0,40}\b(?:each|every|all|main|words?)\b/i.test(s.replace(body, ' '))) return [];
+  const n = new Map<string, number>(); for (const w of low(body).match(/\p{L}[\p{L}\p{N}'’-]*/gu) ?? []) if (!LITTLE.has(w)) n.set(w, (n.get(w) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([w]) => w);
+};
 export const keywords = (q: { text: string }, ask: Ask): Promise<Answer> => quota(async () => {
   const request = input(q.text, 'text'), text = quotedBody(request) ?? request;
   const r = await ask(`You choose the keywords of a text. ${FENCE} Form: {"first":"","last":"","count":0,"keywords":[{"words":"","why":""}],"topic":""}.
 ${MATERIAL} "count": how many keywords the request asks for, or 0. "keywords": the words and phrases of 1 to 4 words that best say what the material is about, the most important first, copied exactly from the material; give 8 to 12 candidates, fewer if the material is short, or more if more were asked for. Each is one unbroken run of words of the material, never a new combination. Prefer a specific phrase to a general word. Nouns and noun phrases only, no filler. Even one short sentence has at least one: the place, thing or person that it is about. If the material is only a question, take the keywords of the question. "why": at most 8 words. Example: for the material "I love Paris in spring" they are "Paris" and "spring". "topic": the subject in at most 12 words. `, text, 'keywords', 'strong');
-  const { body } = text === request ? material(text, r) : { body: text }, small = low(flat(body)), counted = toCount(request, text).map((w) => ({ word: w, times: places(small, low(flat(w))).length })), max = Number(r.count) > 0 ? Math.min(30, Number(r.count)) : 8; let dropped = broken(r.keywords);
+  const { body } = text === request ? material(text, r) : { body: text }, small = low(flat(body)), counted = (toCount(request, text).length ? toCount(request, text) : everyWord(request, text)).map((w) => ({ word: w, times: places(small, low(flat(w))).length })), told = /\b(\d{1,2}|two|three|four|five|six|seven|eight|nine|ten)\s+(?:[a-z]+\s+){0,2}(?:key ?words?|key ?phrases?|tags)\b/i.exec(text === request ? '' : request.replace(text, ' '))?.[1]?.toLowerCase(), wish = told ? Number(told) || ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'].indexOf(told) + 2 : 0, max = wish > 0 ? Math.min(30, wish) : Number(r.count) > 0 ? Math.min(30, Number(r.count)) : 8; let dropped = broken(r.keywords);
   const seen = new Set<string>(), all = rows(r.keywords).flatMap((k) => {
     const words = str(k.words), w = low(flat(words)), at = places(small, w);
     if (!at.length || seen.has(w)) { if (!at.length) dropped++; return []; }
@@ -135,7 +143,7 @@ ${MATERIAL} "count": how many keywords the request asks for, or 0. "keywords": t
   if (!all.length) return { status: 'none_found', keywords: [], topic: clean(str(r.topic), 100) || null, dropped, as_of: now(), source: MODEL, answer: 'No keyword was found: the text is too short or has no clear subject.' };
   return {
     status: 'found', keywords: all.map((k) => k.keyword), details: all, counted, topic: clean(str(r.topic), 100) || null, dropped, source: `${MODEL}; code counts how often each phrase stands in the text`, as_of: now(),
-    answer: `${counted.length ? `${counted.map((c) => `"${c.word}" stands ${c.times} time${c.times === 1 ? '' : 's'} in the text as a whole word, and other forms of it are not counted`).join('; ')}. ` : ''}Keywords: ${all.map((k) => k.keyword).join(', ')}.${str(r.topic) ? ` Topic: ${end(clean(str(r.topic), 100))}.` : ''} In the text: ${all.map((k) => `${k.keyword} ${k.times}x`).join(', ')}. Each one stands in the text word for word.`,
+    answer: `${counted.length > 3 && !toCount(request, text).length ? `How often each word stands in the text: ${counted.map((c) => `${c.word} ${c.times}x`).join(', ')}. ${counted.length === 30 ? 'These are the 30 most frequent ones. ' : ''}Small words such as "the" are left out, and other forms of a word are not counted. ` : counted.length ? `${counted.map((c) => `"${c.word}" stands ${c.times} time${c.times === 1 ? '' : 's'} in the text as a whole word, and other forms of it are not counted`).join('; ')}. ` : ''}Keywords: ${all.map((k) => k.keyword).join(', ')}.${str(r.topic) ? ` Topic: ${end(clean(str(r.topic), 100))}.` : ''} In the text: ${all.map((k) => `${k.keyword} ${k.times}x`).join(', ')}. Each one stands in the text word for word.`,
   };
 }, { keywords: null });
 
@@ -176,7 +184,9 @@ ${target ? `Translate the whole text into ${JSON.stringify(target)}.` : 'The req
   const out = () => (Array.isArray(r.translations) ? r.translations : []).map(str).filter(Boolean).join('\n');
   let gone = target ? lost(text, out()) : [];
   if (!out() || gone.length) { const again = await ask(rules(gone.length ? ` Take care: ${JSON.stringify(gone.slice(0, 8))} must also be in the translation.` : ''), text, 'translations', 'strong'); if (Array.isArray(again.translations) && again.translations.map(str).join('')) { r = again; gone = target ? lost(text, out()) : []; } }
-  const done = out(); if (!done) throw new Silent('language model: no translation');
+  let done = out(); if (!done) throw new Silent('language model: no translation');
+  // "03.04.2027" with dots is the day first. An English reader can take it for the 4th of March.
+  if (/\benglish\b/i.test(target || str(r.target_language)) && !/\b(?:version|release|build|v)\.?\s*\d/i.test(done)) done = done.replace(/(?<![\d.])(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])\.((?:19|20)\d\d)(?![\d.]*\d)/g, (_, d: string, m: string, y: string) => `${+d} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][+m - 1]} ${y}`);
   const unsure = (Array.isArray(r.unsure) ? r.unsure : []).map(str).filter((u) => /\S\s*=\s*\S/.test(u)).slice(0, 2), src = clean(str(r.source_language), 40) || null, into = clean(str(r.target_language), 40) || target || null;
   const same = flat(done).toLowerCase() === flat(text).toLowerCase() && !!src && !!into && src !== into;
   return {
@@ -220,10 +230,11 @@ export const rate = (q: { task: string; output: string }, ask: Ask): Promise<Ans
   const right = n('fatal') ? 'no' : ['yes', 'no'].includes(said) ? said : 'unknown';
   // The number comes from the errors, by a rule that everybody can read. The model does not choose it.
   const top = right === 'no' ? 3 : right === 'unknown' ? 7 : 10, score = Math.max(0, top - n('fatal') - 2 * n('real') - 0.5 * n('small')) / 10;
+  const named = askedScale(task), scale = named && /\b(?:best|highest)\b[^.;]{0,30}\b(?:worst|lowest)\b/i.test(task) && new RegExp(`(?<![\\d.])${Math.min(...named)}\\s*(?:\\(|=|is|being)?\\s*(?:the )?(?:best|highest)\\b`, 'i').test(task) ? [Math.max(...named), Math.min(...named)] as [number, number] : named, grade = scale && Math.round((scale[0] + score * (scale[1] - scale[0])) * 10) / 10;
   const rating = score >= 0.85 ? 'good' : score >= 0.5 ? 'acceptable' : 'poor', strengths = (Array.isArray(r.strengths) ? r.strengths : []).map((s) => clean(str(s), 120)).filter(Boolean).slice(0, 3);
   return {
-    status: 'rated', rating, score, correct: right === 'unknown' ? null : right === 'yes', errors: errors.map((e) => `${e.words ? `${quoted(e.words, 100)}: ` : 'Missing: '}${e.problem}`), error_details: errors, strengths, own_answer: clean(str(r.own_answer), 300) || null, dropped, source: `${MODEL}; each error must quote the output, and code counts the score`, as_of: now(),
-    answer: `${rating[0].toUpperCase()}${rating.slice(1)}, ${score} of 1. ${right === 'yes' ? 'The main result is right' : right === 'no' ? 'The main result is wrong' : 'We cannot confirm the main result without a source'}.${errors.length ? ` Errors: ${errors.map((e, i) => `${i + 1}. [${e.weight}] ${e.words ? `${quoted(e.words, 80)}: ` : 'missing: '}${end(e.problem)}`).join('; ')}.` : ' No error was found.'}${str(r.own_answer) ? ` Our own solution: ${end(clean(str(r.own_answer), 300))}.` : ''}${strengths.length && rating !== 'poor' ? ` Strong: ${strengths.map(end).join('; ')}.` : ''} Rule for the score: start at 10, at 7 if we cannot confirm it, at 3 if the main result is wrong; less 2 for each real error and 0.5 for each small one.`,
+    status: 'rated', rating, score, ...(scale ? { grade, scale: `${Math.min(...scale)} to ${Math.max(...scale)}` } : {}), correct: right === 'unknown' ? null : right === 'yes', errors: errors.map((e) => `${e.words ? `${quoted(e.words, 100)}: ` : 'Missing: '}${e.problem}`), error_details: errors, strengths, own_answer: clean(str(r.own_answer), 300) || null, dropped, source: `${MODEL}; each error must quote the output, and code counts the score`, as_of: now(),
+    answer: `${scale ? `${grade} on the scale from ${scale[0]} to ${scale[1]}. ` : ''}${rating[0].toUpperCase()}${rating.slice(1)}, ${score} of 1. ${right === 'yes' ? 'The main result is right' : right === 'no' ? 'The main result is wrong' : 'We cannot confirm the main result without a source'}.${errors.length ? ` Errors: ${errors.map((e, i) => `${i + 1}. [${e.weight}] ${e.words ? `${quoted(e.words, 80)}: ` : 'missing: '}${end(e.problem)}`).join('; ')}.` : ' No error was found.'}${str(r.own_answer) ? ` Our own solution: ${end(clean(str(r.own_answer), 300))}.` : ''}${strengths.length && rating !== 'poor' ? ` Strong: ${strengths.map(end).join('; ')}.` : ''} Rule for the score: start at 10, at 7 if we cannot confirm it, at 3 if the main result is wrong; less 2 for each real error and 0.5 for each small one.`,
   };
 }, { rating: null, score: null, errors: null, strengths: null });
 
@@ -235,7 +246,9 @@ export const fulfilled = (q: { task: string; result: string }, ask: Ask): Promis
   const result = input(q.result, 'result');
   const r = await ask(`You accept or refuse finished work. ${FENCE} Form: {"parts":[{"asked":"","state":"","words":"","note":""}],"reason":""}.
 "parts": each separate thing that the task asks for: every action, number, limit, format and deadline, at most 12. "asked": it in at most 15 words. "state": "met" if the result itself shows it, "claimed" if the result only says that it was done and shows nothing, "not_met" if the result shows the opposite or something else, "absent" if the result does not speak of it. "words": the part of the result that proves the state, copied exactly, "" for absent. "note": at most 15 words. Calculate numbers yourself. "reason": at most 30 words.`, `TASK:\n${task}\n\nRESULT:\n${result}`, 'parts', 'think');
-  const parts = rows(r.parts).flatMap((p) => { const asked = clean(str(p.asked), 140); if (!asked) return []; let state = ['met', 'claimed', 'not_met', 'absent'].includes(str(p.state)) ? str(p.state) : 'absent'; const words = cited(result, str(p.words)); if (state === 'met' && !words) state = 'claimed'; return [{ asked, state, words, note: clean(str(p.note), 120) || null }]; });
+  // "Did they keep the promise?" is the question to us, and no part of the work.
+  const listed = rows(r.parts), work = listed.filter((p) => !/^(?:did|was|were|is|are|has|have) (?:they|he|she|it|we|this|the \w+|all of (?:it|this)) (?:keep|kept|do|done|met|meet|fulfil\w*|finish\w*|complet\w*|deliver\w*)\b.*\?\s*$/i.test(str(p.asked)));
+  const parts = (work.length ? work : listed).flatMap((p) => { const asked = clean(str(p.asked), 140); if (!asked) return []; let state = ['met', 'claimed', 'not_met', 'absent'].includes(str(p.state)) ? str(p.state) : 'absent'; const words = cited(result, str(p.words)); if (state === 'met' && !words) state = 'claimed'; return [{ asked, state, words, note: clean(str(p.note), 120) || null }]; });
   if (!parts.length) return { status: 'no_task', verdict: 'not_judged', score: null, reason: 'The task names nothing that can be checked.', as_of: now(), answer: 'Not judged: we found no task with a result to check. Send what was asked in "task" and what was delivered in "result".' };
   const n = (s: string) => parts.filter((p) => p.state === s).length, score = Math.round((n('met') + n('claimed') * 0.5) / parts.length * 100) / 100;
   const verdict = n('met') === parts.length ? 'fulfilled' : n('not_met') + n('absent') === 0 ? 'claimed_not_shown' : n('met') + n('claimed') === 0 ? 'failed' : 'partly_fulfilled';

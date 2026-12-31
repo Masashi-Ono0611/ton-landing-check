@@ -1,7 +1,8 @@
 import { BlockNotFoundError } from 'viem';
 import { EVM, EVM_ADDRESS, findTonAddress, resolveChain } from './chains';
+import { tokenBySymbol } from './tokens';
 import { InputError, UpstreamError } from './errors';
-import { evm, resolveOwner, type Hex } from './evm';
+import { ABI, evm, readErc20, resolveOwner, type Hex } from './evm';
 import { units } from './num';
 import type { Answer } from './services';
 import { parseTonAddress, withTon } from './ton';
@@ -36,12 +37,39 @@ export function isCount(metric: string, chain: string): boolean {
   throw new InputError('Only the balance of the native coin and the transaction count (nonce) are covered.');
 }
 
+/** The total supply of a token at the end of one past block. */
+async function supplyAt(chain: string, token: Hex, block: bigint): Promise<Answer> {
+  const reads = await Promise.allSettled(archives(chain).map(async (url) => {
+    const client = evm(chain, url);
+    const head = await client.getBlock({ blockNumber: block }).catch(async (e) => {
+      if (!(e instanceof BlockNotFoundError)) throw e;
+      const last = await client.getBlockNumber();
+      throw block > last ? new InputError(`${chain} has no block ${block} yet. The latest one is ${last}.`) : e;
+    });
+    const code = await client.getCode({ address: token, blockNumber: block });
+    if (!code || code === '0x') throw new InputError(`There was no contract at ${token} on ${chain} in block ${block}, so it had no supply.`);
+    const [t, raw] = await Promise.all([readErc20(client, token, block), client.readContract({ address: token, abi: ABI, functionName: 'totalSupply', blockNumber: block })]);
+    return { t, raw, time: Number(head.timestamp) };
+  }));
+  const good = reads.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+  if (!good.length) throw reads.map((r) => (r as PromiseRejectedResult).reason).find((e) => e instanceof InputError) ?? new UpstreamError(`no archive node returned the state of ${chain} in block ${block}`);
+  const { t, raw, time } = good[0]!, amount = units(raw, t.decimals);
+  if (good.some((r) => r.raw !== raw)) throw new UpstreamError(`two archive nodes gave different values for block ${block}, so neither is passed on`);
+  return { address: token, chain, block: Number(block), value: amount, metric: 'total supply', token_symbol: t.symbol, total_supply: Number(amount), total_supply_exact: amount, nodes_agreeing: good.length, source: `${chain} JSON-RPC, ${good.length} archive node${good.length > 1 ? 's' : ''}`, as_of: day(time),
+    answer: `At the end of block ${block} on ${chain} (${day(time)}), the total supply of ${t.symbol ?? 'the token'} (${token}) was ${amount}. ${good.length > 1 ? 'Two independent nodes gave the same value. ' : 'Only one node could be asked, so no second one confirms it. '}This is the supply on ${chain} in that block, not now.` };
+}
+
 /** The native balance and the transaction count of one address at one past block. */
 export async function atBlock(q: { address: string; block: string; chain: string | null; metric: string }): Promise<Answer> {
   if (!q.address.trim()) throw new InputError('Missing "address".');
-  const named = q.block.trim().replace(/^block\s*/i, '');
-  if (!/^#?(\d{1,12}|\d{1,3}(,\d{3}){1,3})$/.test(named)) throw new InputError(named ? 'That is not a block number. Send digits only, for example 19000000.' : 'Missing "block". For the balance now, ask for a current balance instead.');
+  const raw = q.block.trim().replace(/^block\s*/i, ''), named = /^0x[0-9a-f]{1,10}$/i.test(raw) ? String(BigInt(raw)) : raw;
+  if (!/^#?(\d{1,12}|\d{1,3}(,\d{3}){1,3})$/.test(named)) throw new InputError(named ? 'That is not a block number. Send the number, for example 19000000. We do not turn a date into a block.' : 'Missing "block": send its number, because we do not turn a date into a block. For the balance now, ask for a current balance instead.');
   const block = BigInt(named.replace(/[,#]/g, ''));
+  if (/\bsupply\b/i.test(q.metric)) {
+    const at = resolveChain(q.chain, q.address), token = at === 'ton' ? null : (EVM_ADDRESS.exec(q.address)?.[0] ?? tokenBySymbol(at, q.address.trim()));
+    if (!token) throw new InputError('The past supply is read for ERC-20 tokens only. Send the contract address and its chain.');
+    return supplyAt(at, token as Hex, block);
+  }
   const chain = resolveChain(q.chain, q.address), wantsCount = isCount(q.metric, chain);
 
   if (chain === 'ton') {

@@ -166,12 +166,12 @@ export async function rates(q: { rate: string; question?: string }, read: ReadRa
   const first = kinds[0] ?? (plain(t) && !/treasury|\b(notes?|bills?|bonds?|average|us|u\.s\.?|united states)(?!\w)/i.test(t) ? FIRST.find(([r]) => r.test(t))?.[1] : undefined) ?? release(t);
   const apart = first ? undefined : APART.find(([r]) => r.test(t));
   if (apart) return { status: apart[1], rate: t.slice(0, 80), ...none, answer: apart[2] };
-  if (/\b(will|forecast|predict\w*|expect\w*|next (week|month|quarter|year|meeting))\b/i.test(t)) return { status: 'not_covered', rate: t.slice(0, 80), ...none, answer: 'We read published rates only. Nobody has published a rate for a day that has not come, and we make no forecast.' };
+  if (/\b(will|forecast|predict\w*|expect\w*|next (week|month|quarter|year|meeting))\b/i.test(t) || /^\s*what will (?!(?:you|we|i)\b)/i.test(q.question ?? '')) return { status: 'not_covered', rate: t.slice(0, 80), ...none, answer: 'We read published rates only. Nobody has published a rate for a day that has not come, and we make no forecast.' };
   const hit = first ?? RATES.find(([r]) => r.test(t))?.[1] ?? null;
   if (!hit) return { status: 'not_covered', rate: t.slice(0, 80), ...none, answer: `"${t.slice(0, 80)}" is not a published rate that we read. We read SOFR and its averages, federal funds, OBFR, TGCR, BGCR, the ECB rates, €STR, the Bank Rate, SONIA, the US prime rate, US Treasury yields, the policy and prime rates of Canada and the average rates on US Treasury debt. We cannot give a personal loan offer: only a lender can.` };
   const all = await read(hit.source, now), p = all[hit.key];
   if (!p || !(p.pct > -5 && p.pct < 100)) throw new UpstreamError(`${hit.source}: no value for ${hit.key}`);
-  const day = dated(t), [py, pm, pd] = p.date.split('-').map(Number);
+  const said = (q.question ?? '').match(/\b(?:on|in|at|for|during|as of|since)\s+(?:(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?[A-Z][a-z]+\.?,?\s+|[A-Z][a-z]+\.?\s+(?:\d{1,2}(?:st|nd|rd|th)?,?\s+)?)?(?:19|20)\d\d\b/)?.[0], own = dated(t), day = own.y || own.m || own.d || !said ? own : dated(said), [py, pm, pd] = p.date.split('-').map(Number);
   // A day between the newest value and today has no value of its own yet: the newest one is the answer, with its date.
   const asked = day.y && day.m && day.d ? Date.UTC(day.y, day.m - 1, day.d) : null, soon = asked !== null && asked >= Date.parse(p.date) && asked <= now;
   const other = !soon && ((day.y !== null && day.y !== py) || (day.m !== null && day.m !== pm) || (day.d !== null && day.d !== pd));

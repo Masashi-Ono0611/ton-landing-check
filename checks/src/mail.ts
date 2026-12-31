@@ -178,8 +178,10 @@ function isKey(record: string): boolean {
 }
 
 /** The parts of a raw message that matter for spoofing. Every header here can be written by the sender. */
+/** "Headers: From: a@b.com, Return-Path: c@d.com" in one line of prose becomes one header on each line. */
+const inLines = (m: string) => (/(?:^|\n)From:/i.test(m) ? m : m.replace(/(?:^|[\s,;.("'])(?=(?:From|Return-Path|Reply-To|Authentication-Results|DKIM-Signature|Received-SPF|Subject|To):)/gi, '\n').replace(/^(From|Return-Path|Reply-To):([^\n]*?)[\s,;.]+$/gim, '$1:$2'));
 export function headers(message: string) {
-  const head = message.replace(/\r\n/g, '\n').replace(/\\n/g, '\n').split(/\n\n/)[0]!.replace(/\n[ \t]+/g, ' ');
+  const head = inLines(message.replace(/\r\n/g, '\n').replace(/\\n/g, '\n')).split(/\n\n/)[0]!.replace(/\n[ \t]+/g, ' ');
   const all = (n: string) => [...head.matchAll(new RegExp(`(?:^|\\n)${n}:[ \\t]*([^\\n]*)`, 'gi'))].map((m) => m[1]!.trim());
   // Quoted names and comments go first: the address that counts is the one a mail program would use.
   const plain = (v = '') => { let t = v.replace(/"(?:\\.|[^"\\])*"/g, ' '); for (let o = ''; o !== t;) { o = t; t = t.replace(/\([^()]*\)/g, ' '); } return t; };
@@ -188,6 +190,13 @@ export function headers(message: string) {
   const from = all('From'), auth = all('Authentication-Results')[0] ?? '';
   const res = (k: string) => auth.match(new RegExp(`\\b${k}=([a-z]+)`, 'i'))?.[1]?.toLowerCase() ?? null;
   return { from: dom(from[0]), many_from: from.length > 1 || boxes(from[0]).length > 1, name: from[0]?.match(/^"?([^"<]*?)"?\s*</)?.[1] ?? '', reply: dom(all('Reply-To')[0]), path: dom(all('Return-Path')[0]), signed: all('DKIM-Signature').map((d) => d.match(/\bd=([^;\s]+)/)?.[1]?.toLowerCase()).filter((x): x is string => !!x), spf: res('spf'), dkim: res('dkim'), dmarc: res('dmarc'), judged: auth.match(/\bheader\.from=([a-z0-9.-]+)/i)?.[1]?.toLowerCase().replace(/\.$/, '') ?? null };
+}
+
+/** SPF and DMARC records that the caller wrote into the message. They can differ from the DNS of now. */
+export function givenRecords(message: string) {
+  message = message.replace(/\r\n|\\n/g, '\n').split(/\n\n/)[0]!.replace(/^Subject:.*$/gim, ' '); // a record in the body of a mail is only talk about records
+  const d = /\bv=DMARC1\s*;[^'"`\n]{0,300}/i.exec(message)?.[0], s = /\bv=spf1\s[^'"`\n]{0,400}/i.exec(message)?.[0], t = d ? tags(d) : {}, one = (k: string, of: RegExp) => (of.test(t[k] ?? '') ? t[k]!.toLowerCase() : null);
+  return { pct: /^\d{1,3}$/.test(t.pct ?? '') ? Math.min(100, Number(t.pct)) : 100, policy: one('p', /^(?:none|quarantine|reject)$/i), aspf: one('aspf', /^[rs]$/i) ?? 'r', adkim: one('adkim', /^[rs]$/i) ?? 'r', all: s ? /(?:^|\s)([-~?+]?all)(?=\s|$)/i.exec(s)?.[1]?.toLowerCase() ?? null : null, any: !!(d || s) };
 }
 
 export async function mail(q: { domain: string; message: string; record_type?: string }, ask: Ask = resolver(), direct: Look = look): Promise<Answer> {
@@ -215,7 +224,7 @@ export async function mail(q: { domain: string; message: string; record_type?: s
     : d.status === 'protected' ? `${d.domain} is protected against direct spoofing of its visible sender address: receivers that follow DMARC ${d.policy === 'reject' ? 'refuse' : 'put aside'} mail that fails.`
       : d.status === 'undetermined' ? `Not clear: ${d.domain} has a DMARC policy that stops forged mail, but part of its SPF record could let anybody pass, and that part could not be read.`
       : `${d.domain} can be spoofed: ${d.status === 'monitoring_only' ? 'it has a DMARC record, but the record does not stop all forged mail' : d.spf.open ? 'its SPF record lets anybody send, so forged mail can pass the DMARC check' : 'no DMARC policy tells receivers to stop forged mail'}.`;
-  let extra = '';
+  let extra = '', lead = '';
   const flags: string[] = [];
   if (h) {
     const kin = (x: string | null) => !x || parent(x) === d.root;
@@ -227,12 +236,14 @@ export async function mail(q: { domain: string; message: string; record_type?: s
     for (const k of ['spf', 'dkim', 'dmarc'] as const) if (h[k] && !['pass', 'none', 'neutral'].includes(h[k]!)) flags.push(`${k.toUpperCase()} is reported as ${h[k]}`);
     if (h.judged && parent(h.judged) !== parent(d.domain)) flags.push(`the authentication result is about another domain, ${clean(h.judged, 60)}`);
     if (h.signed.length && !h.signed.some(kin)) flags.push('the DKIM signature belongs to another domain');
+    const told = givenRecords(q.message), apart = h.path && (told.aspf === 's' ? h.path !== d.domain : parent(h.path) !== d.root), signedBy = h.dkim === 'pass' && h.signed.some((x) => (told.adkim === 's' ? x === d.domain : kin(x)));
+    if (told.any) lead = `By the records that you sent, ${[told.policy && `the DMARC policy of ${d.domain} is "${told.policy}"${told.aspf === 's' ? ' and SPF must match the sender domain exactly' : ''}`, told.all && `SPF says "${told.all}"`].filter(Boolean).join(', and ') || 'no policy can be read'}. ${told.policy && h.path && apart && !signedBy && h.dmarc !== 'pass' ? `The mail came through ${clean(h.path, 60)}, which does not align with ${d.domain}${h.spf === 'pass' ? ', so its SPF pass does not count for DMARC' : ''}. ${h.dmarc === 'fail' || h.dkim && h.dkim !== 'pass' ? `No DKIM signature of ${d.domain} is shown as valid, so DMARC fails, and` : `Without a valid DKIM signature of ${d.domain}, and none is shown here, DMARC fails, and then`} ${told.policy === 'reject' ? 'a receiver that follows the policy refuses the mail' : told.policy === 'quarantine' ? 'a receiver that follows the policy puts the mail into spam' : 'the policy "none" still lets the mail through'}${told.pct < 100 && told.policy !== 'none' ? `, but only for ${told.pct}% of such mail` : ''}. ${h.dmarc === 'fail' || h.dkim && h.dkim !== 'pass' ? 'Treat the sender as forged' : 'Do not trust the sender until such a signature is shown'}. ` : ''}The public DNS of now is a second matter: `;
     extra = ` In the message: ${flags.length ? `${flags.join('; ')}.` : 'nothing in the headers contradicts the sender.'}${h.dmarc === 'pass' ? ' It says "dmarc=pass", but the sender can write that line too: trust it only if your own mail server added it.' : ' Headers are only text, and the sender can write any of them.'} The signature itself was not checked.`;
   }
   return {
     status: h ? (flags.length ? 'suspicious' : 'no_contradiction') : d.status, lookup_ok: one && one.status === 0, dns_status: word, domain: d.domain, spoofable: d.blind ? null : !d.enforced, dmarc_policy: d.policy, dmarc_percent: d.policy ? d.pct : null, dmarc_inherited: d.inherited, subdomain_policy: d.subdomain_policy, dmarc_record: d.record, spf_record: d.spf.record,
     spf: d.spf.state, spf_all: d.spf.all || null, spf_lookups: d.spf.lookups, dkim: d.dkim, dkim_selectors: d.selectors, receives_mail: d.receives_mail, message_flags: h ? flags : null,
     source: 'public DNS records', as_of,
-    answer: `${named}${verdict} ${d.parts.map((p) => p[0]!.toUpperCase() + p.slice(1)).join('. ')}.${d.record ? ` DMARC record, without its report addresses: ${d.record}.` : ''}${d.spf.record ? ` SPF record: ${clean(d.spf.record, 200)}.` : ''}${d.enforced && ['none', 'broken'].includes(d.spf.state) && d.dkim !== 'found' && d.receives_mail ? ' With no working SPF and no DKIM key found, its own mail may fail as well.' : ''}${d.enforced && d.subdomain_policy === 'none' ? ' Its subdomains are not covered (sp=none).' : ''}${extra} DMARC does not stop lookalike domains or a familiar name in front of a strange address.`,
+    answer: `${lead}${named}${verdict} ${d.parts.map((p) => p[0]!.toUpperCase() + p.slice(1)).join('. ')}.${d.record ? ` DMARC record, without its report addresses: ${d.record}.` : ''}${d.spf.record ? ` SPF record: ${clean(d.spf.record, 200)}.` : ''}${d.enforced && ['none', 'broken'].includes(d.spf.state) && d.dkim !== 'found' && d.receives_mail ? ' With no working SPF and no DKIM key found, its own mail may fail as well.' : ''}${d.enforced && d.subdomain_policy === 'none' ? ' Its subdomains are not covered (sp=none).' : ''}${extra} DMARC does not stop lookalike domains or a familiar name in front of a strange address.`,
   };
 }

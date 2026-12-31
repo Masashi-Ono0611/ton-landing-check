@@ -35,7 +35,7 @@ const slow = new Map<string, number>();
 export const nodesOf = (chain: string, now = Date.now()) => { const urls = CHAINS[chain]!.urls, late = (u: string) => (slow.get(u) ?? 0) > now; return [...urls.filter((u) => !late(u)).map((url) => ({ url, wait: 6000 })), ...urls.filter(late).map((url) => ({ url, wait: 4000 }))]; };
 export const asleep = (url: string, now = Date.now()) => { if ((slow.get(url) ?? 0) <= now) slow.set(url, now + 60_000); }, awake = (url: string) => slow.delete(url);
 export async function node<T = string>(chain: string, method: string, params: unknown[]): Promise<T | null> {
-  let last = '';
+  let last = '', none = false;
   for (const { url, wait } of nodesOf(chain)) {
     let ok = false;
     try {
@@ -43,6 +43,8 @@ export async function node<T = string>(chain: string, method: string, params: un
       // A large page of an error says nothing about the question, so the next node is asked.
       ok = res.ok; if (ok) awake(url); const b = JSON.parse(await read(res)) as { result?: T | null; error?: { code?: number; message?: string } };
       if (b.error) { if (b.error.code === 3 || /revert|invalid opcode|out of gas|bad jump/i.test(b.error.message ?? '')) return null; last = `error ${b.error.code}`; continue; }
+      // Some public nodes forget old transactions. "None" from one of them is no proof, so the next node is asked too.
+      if (res.ok && b.result === null && method === 'eth_getTransactionByHash' && !none) { none = true; continue; }
       if (res.ok && b.result !== undefined) return b.result;
       last = `HTTP ${res.status}`;
     } catch (e) { last = String(e); if (e instanceof TooLarge && ok) throw e; if ((e as Error).name === 'TimeoutError') asleep(url); }

@@ -6,6 +6,8 @@ import type { Lists } from './sanctions.ts';
 type Sign = { why: string; weight: number };
 const HEX = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g;
 const arg = (data: string, i: number) => data.slice(10 + i * 64, 74 + i * 64), addr = (w: string) => `0x${w.slice(24)}`.toLowerCase();
+/** Nobody holds the key of these addresses. */
+const BURN = /^0x(?:0{40}|0{36}dead|dead0{36}|0{39}1)$/i, LOST: Sign = { why: 'the receiver is a burn address that nobody controls, so what is sent there is lost for good', weight: 60 };
 /** What the call data of a transaction gives away. */
 export function calldata(data: string): { what: string; signs: Sign[]; parties: string[] } {
   const id = data.slice(0, 10).toLowerCase(), big = (i: number) => (/^[0-9a-f]{64}$/i.test(arg(data, i)) ? BigInt(`0x${arg(data, i)}`) : null), full = 2n ** 255n;
@@ -13,7 +15,7 @@ export function calldata(data: string): { what: string; signs: Sign[]; parties: 
   if ((id === '0x095ea7b3' || id === '0x39509351') && big(1) !== null) return { what: `an approval for ${spender()}`, parties: [spender()], signs: big(1)! >= full ? [{ why: 'for an ordinary token it is an unlimited approval, so the spender can take all of it now and later', weight: 50 }] : big(1) === 0n ? [] : [{ why: 'it lets another address spend tokens', weight: 15 }] };
   if (id === '0xa22cb465' && big(1) !== null) return { what: `an approval of all NFTs of one collection for ${spender()}`, parties: [spender()], signs: big(1) ? [{ why: 'it gives an operator control of every NFT of this collection', weight: 55 }] : [] };
   if ((id === '0xd505accf' || id === '0x8fcbaf0c')) return { what: 'a permit, which is an approval by signature', parties: big(1) === null ? [] : [addr(arg(data, 1))], signs: [{ why: 'it is an approval that was signed off the chain, a common way to drain wallets', weight: 35 }] };
-  if (id === '0xa9059cbb' && big(1) !== null) return { what: `a token transfer to ${spender()}`, parties: [spender()], signs: [] };
+  if (id === '0xa9059cbb' && big(1) !== null) return { what: `a token transfer to ${spender()}`, parties: [spender()], signs: BURN.test(spender()) ? [LOST] : [] };
   if (id === '0x23b872dd' && big(2) !== null) return { what: 'a token transfer on behalf of a holder', parties: [addr(arg(data, 0)), addr(arg(data, 1))], signs: [] };
   if (id === '0xf2fde38b' && big(0) !== null) return { what: `a change of the owner to ${spender()}`, parties: [spender()], signs: [{ why: 'it hands the control of a contract to another address', weight: 45 }] };
   if (id === '0x3659cfe6' || id === '0x4f1ef286') return { what: 'an upgrade of a proxy', parties: [], signs: [{ why: 'it replaces the code of a contract', weight: 45 }] };
@@ -78,6 +80,7 @@ export async function txrisk(q: { transaction: string; chain: string }, lists: L
       const wei = BigInt(tx.value); what += `${wei ? ` with ${Number(wei) / 1e18} ${CHAINS[chain]!.coin}` : ''}${tx.to ? ` to ${code === null ? 'the address' : code !== '0x' ? 'the contract' : 'the wallet'} ${tx.to.toLowerCase()}` : ''}`;
     }
   }
+  if (!found.includes(LOST) && [...rest.matchAll(/\b(?:to|into|receiver|recipient|send(?:ing)?|sent)\b(?:(?!\bfrom\b)[^.;\n]){0,40}?(0x[0-9a-fA-F]{40})(?![0-9a-fA-F])/gi)].some((m) => BURN.test(m[1]!))) found.push(LOST);
   const listed = [...parties].filter((p) => wallets.has(p));
   if (listed.length) found.unshift({ why: `${listed[0]} is a wallet of ${wallets.get(listed[0]!)} on a US sanctions list`, weight: 100 });
   const facts = !!what || parties.size > 0 || /\d/.test(rest) || found.length > 0;

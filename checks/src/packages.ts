@@ -70,8 +70,16 @@ export function target(text: string): Target | null {
 }
 
 type Versions = { versions: { versionKey: { version: string }; publishedAt?: string; isDefault: boolean; isDeprecated?: boolean }[] };
-type Vuln = { id: string; summary?: string; aliases?: string[]; withdrawn?: string; database_specific?: { severity?: string; cwe_ids?: string[] }; severity?: { type: string; score: string }[] };
+type Vuln = { id: string; summary?: string; aliases?: string[]; withdrawn?: string; database_specific?: { severity?: string; cwe_ids?: string[] }; severity?: { type: string; score: string }[]; affected?: { package?: { name?: string; ecosystem?: string }; ranges?: { events?: { fixed?: string }[] }[] }[] };
 const RANK = ['LOW', 'MODERATE', 'HIGH', 'CRITICAL'];
+
+const nums = (v: string) => v.replace(/^v/, '').split(/[.+-]/).map((x) => (/^\d+$/.test(x) ? Number(x) : 0));
+/** True if x is y or a later version. */
+const later = (x: string, y: string) => { const p = nums(x), q = nums(y); for (let i = 0; i < Math.max(p.length, q.length); i++) if ((p[i] ?? 0) !== (q[i] ?? 0)) return (p[i] ?? 0) > (q[i] ?? 0); return true; };
+/** The first version after this one that the record names as fixed. */
+const fixOf = (v: Vuln, name: string, version: string, home: string): string | null => /-/.test(version) ? null : (v.affected ?? []).filter((a) => (a.package?.name ?? '').toLowerCase() === name.toLowerCase() && (a.package?.ecosystem ?? '').toLowerCase().startsWith(HOMES[home][0].toLowerCase())).flatMap((a) => (a.ranges ?? []).flatMap((r) => (r.events ?? []).flatMap((e) => (e.fixed && /^v?\d+(?:\.\d+)+$/.test(e.fixed) && !later(version, e.fixed) ? [e.fixed] : [])))).sort((a, b) => (a === b ? 0 : later(a, b) ? 1 : -1))[0] ?? null;
+/** On Maven a name has two parts. People write the second alone, and for these it has one well-known owner. */
+const JARS: Record<string, string> = { 'log4j-core': 'org.apache.logging.log4j', 'log4j-api': 'org.apache.logging.log4j', 'spring-core': 'org.springframework', 'spring-beans': 'org.springframework', 'spring-web': 'org.springframework', 'spring-webmvc': 'org.springframework', 'spring-boot': 'org.springframework.boot', 'jackson-databind': 'com.fasterxml.jackson.core', 'commons-text': 'org.apache.commons', 'commons-compress': 'org.apache.commons', 'commons-lang3': 'org.apache.commons', 'commons-collections': 'commons-collections', 'commons-collections4': 'org.apache.commons', 'commons-io': 'commons-io', 'commons-fileupload': 'commons-fileupload', 'struts2-core': 'org.apache.struts', guava: 'com.google.guava', gson: 'com.google.code.gson', snakeyaml: 'org.yaml', okhttp: 'com.squareup.okhttp3', 'netty-all': 'io.netty', 'netty-handler': 'io.netty', 'logback-classic': 'ch.qos.logback', 'logback-core': 'ch.qos.logback', fastjson: 'com.alibaba', h2: 'com.h2database', xstream: 'com.thoughtworks.xstream' };
 
 /** One flaw often has a record in several databases. Records that share a name are one flaw. */
 export function merge(all: Vuln[]) {
@@ -113,7 +121,7 @@ async function php(name: string): Promise<Versions | null> {
   return { versions: all.map((x) => ({ versionKey: { version: x.version }, isDefault: x === best, isDeprecated: !!all[0].abandoned })) };
 }
 
-const ECO = String.raw`npm|npmjs|node(?:\.js)?|pypi|pip|python|cargo|crates(?:\.io)?|rust|rubygems|gems?|ruby|nuget|maven|packagist|composer|golang`, VER = String.raw`v?(\d+\.\d+(?:\.\d+)?(?:[-+.][\w.]+)?)`, PKG = String.raw`(@?[a-z0-9][\w.-]*(?:\/[\w.-]+)?)`;
+const ECO = String.raw`npm|npmjs|node(?:\.js)?|pypi|pip|python|cargo|crates(?:\.io)?|rust|rubygems|gems?|ruby|nuget|maven|packagist|composer|golang`, VER = String.raw`v?(\d+\.\d+(?:\.\d+)?(?:[-+.][\w.]+)?)`, PKG = String.raw`(@?[a-z0-9][\w.-]*(?:[/:][a-z][\w.-]*)?)`;
 /** The package, its version and its registry inside a plain sentence: "Our register lists npm minimist 1.2.8", "requests 2.32.4 exists on PyPI". Null when the sentence names no such triple. */
 export function spot(text: string): string | null {
   const t = clean(text, 600), home = (w: string) => WORDS.find(([r]) => r.test(w.replace(/^gems$/i, 'gem')))?.[1];
@@ -134,6 +142,7 @@ export async function packages(q: { target: string; question?: string }): Promis
     const say = 'We review only a published package by name: npm, PyPI, crates.io, Go, Maven, NuGet, RubyGems or Packagist. We did not look at this code, contract or site, so we have no opinion on it. No finding here is not a pass.';
     return { ...base, status: 'not_covered', ...none, summary: say, answer: say };
   }
+  if (t.home === 'maven' && Object.hasOwn(JARS, t.name)) t.name = `${JARS[t.name]}:${t.name}`;
   let home = t.home, found: Versions | null = null;
   // Only PHP packages have a plain "maker/name".
   const slash = /^[^@/]+\/[^/]+$/.test(t.name);
@@ -191,12 +200,12 @@ export async function packages(q: { target: string; question?: string }): Promis
   // "Does it include the fix for CVE-X?": the flaw is open in this version, or its record names the version that fixed it.
   let fix = '', cve_affects: boolean | null = null;
   if (cve) {
-    if (raw.some((v) => !v.withdrawn && [v.id, ...(v.aliases ?? [])].includes(cve))) { cve_affects = true; fix = ` ${cve} is among the flaws that OSV lists for ${version}, so its fix is not in this version.`; }
+    if (raw.some((v) => !v.withdrawn && [v.id, ...(v.aliases ?? [])].includes(cve))) { cve_affects = true; const first = fixOf(raw.find((v) => !v.withdrawn && [v.id, ...(v.aliases ?? [])].includes(cve))!, t.name, version, home); fix = ` ${cve} is among the flaws that OSV lists for ${version}, so its fix is not in this version.${first ? ` The first later version with the fix, by its record: ${first}.` : ''}`; }
     else {
       const rec = await grabJson<{ aliases?: string[]; affected?: { package?: { name?: string; ecosystem?: string }; ranges?: { events?: { fixed?: string }[] }[] }[] }>(`https://api.osv.dev/v1/vulns/${cve}`, {}, 10).catch(() => null);
       const same = (n?: string) => (n ?? '').toLowerCase() === t.name.toLowerCase(), alias = rec && !rec.affected?.some((a) => same(a.package?.name)) ? rec.aliases?.find((x) => x.startsWith('GHSA-')) : null, full = alias ? await grabJson<typeof rec>(`https://api.osv.dev/v1/vulns/${alias}`, {}, 10).catch(() => null) : rec;
       const fixed = [...new Set((full?.affected ?? []).filter((a) => same(a.package?.name) && (a.package?.ecosystem ?? '').toLowerCase().startsWith(HOMES[home][0].toLowerCase())).flatMap((a) => (a.ranges ?? []).flatMap((r) => (r.events ?? []).flatMap((e) => (e.fixed ? [e.fixed] : [])))))];
-      if (fixed.length) { cve_affects = false; const nums = (v: string) => v.replace(/^v/, '').split(/[.+-]/).map((x) => (/^\d+$/.test(x) ? Number(x) : 0)), later = (x: string, y: string) => { const p = nums(x), q2 = nums(y); for (let i = 0; i < Math.max(p.length, q2.length); i++) if ((p[i] ?? 0) !== (q2[i] ?? 0)) return (p[i] ?? 0) > (q2[i] ?? 0); return true; };
+      if (fixed.length) { cve_affects = false;
         fix = ` ${cve}: OSV does not list it for ${version}. Its record gives the fix in ${list(fixed)}, and ${version} is outside the affected range, ${fixed.some((f) => later(version, f)) ? 'so the fix is in this version' : 'but it is older than each fixed version: the flaw came in later, so this version is not affected and also holds no fix'}.`; }
       else fix = ` ${cve}: OSV does not list it for ${version}, but we found no record that ties it to ${t.name} with a fixed version, so we cannot confirm that the fix is in it.`;
     }
@@ -212,6 +221,8 @@ export async function packages(q: { target: string; question?: string }): Promis
     ? `OSV knows no flaw in ${label} ${version}, and the version is real. This means "nothing reported yet", not "secure": nobody checked the code for this answer.${old}${free}`
     : worst === 9 ? `${label} ${version} is reported as MALICIOUS (${flaws[0].id}). Do not install it. If you did, treat the machine and its keys as stolen.${free}`
       : `${label} ${version} has ${flaws.length} known flaw${flaws.length === 1 ? '' : 's'}: ${list(parts)}. ${flaws.length === 1 ? 'It' : open ? 'One of them' : 'The most serious'} is ${flaws[0].id}${flaws[0].summary ? ` (${flaws[0].summary})` : ''}.${newest && newest !== pick ? ` The default version is now ${newest.versionKey.version}.` : ''}${old}${free} If your program does not use the weak part, it may not be in danger; we cannot see that.`;
+  // The fix of each flaw, and the version that holds all of them.
+  const fixes = flaws.map((f) => ({ id: f.id, at: raw.flatMap((v) => (!v.withdrawn && [v.id, ...(v.aliases ?? [])].includes(f.id) ? [fixOf(v, t.name, version, home!)] : [])).find((x) => x) ?? null })), known_ = fixes.filter((f) => f.at), top = known_.map((f) => f.at!).sort((a, b) => (a === b ? 0 : later(a, b) ? -1 : 1))[0], repair = known_.length && worst !== 9 ? ` Fixed in, by OSV: ${known_.slice(0, 5).map((f) => `${f.id} in ${f.at}`).join(', ')}${known_.length > 5 ? `, and ${known_.length - 5} more` : ''}.${known_.length < flaws.length ? ` For the other ${flaws.length - known_.length} we found no later stable version with the fix in the record.` : known_.length > 1 ? ` The highest of them is ${top}; check that version too before you move.` : ''}` : '';
   const lead = t.version ? `${label} ${version} is published${pick.publishedAt ? ` (${pick.publishedAt.slice(0, 10)})` : ''}, by the list of versions of the registry.${fix} ` : fix ? `${fix.trim()} ` : '';
-  return { ...base, status: !flaws.length ? 'no_known_flaw' : worst === 9 ? 'malicious' : 'known_flaws', version_published: true, ...(cve ? { cve, cve_affects_version: cve_affects } : {}), package: t.name, ecosystem: HOMES[home][0], version, verdict: !flaws.length ? null : worst >= 2 ? 'Insecure' : 'Needs changes', vulnerability_count: flaws.length, issues: flaws.slice(0, 20).map((f) => f.id), summary: say, answer: `${lead}${say}` };
+  return { ...base, status: !flaws.length ? 'no_known_flaw' : worst === 9 ? 'malicious' : 'known_flaws', version_published: true, ...(cve ? { cve, cve_affects_version: cve_affects } : {}), package: t.name, ecosystem: HOMES[home][0], version, verdict: !flaws.length ? null : worst >= 2 ? 'Insecure' : 'Needs changes', vulnerability_count: flaws.length, issues: flaws.slice(0, 20).map((f) => f.id), summary: say, ...(top ? { fixed_in: Object.fromEntries(known_.map((f) => [f.id, f.at])) } : {}), answer: `${lead}${say}${repair}` };
 }

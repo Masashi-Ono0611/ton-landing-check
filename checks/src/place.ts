@@ -55,7 +55,7 @@ export function countryOf(text: string): string | null {
       const cc = String.fromCharCode(a, b);
       if (new Intl.Locale(`und-${cc}`).region !== cc) continue; // an old code: DD is also called Germany
       const name = names.of(cc);
-      if (name && name !== cc && !codes.has(plain(name)) && !['EU', 'UN', 'EZ', 'XA', 'XB', 'QO', 'ZZ', 'UK'].includes(cc)) codes.set(plain(name), cc);
+      if (name && name !== cc && !codes.has(plain(name)) && !['EU', 'UN', 'EZ', 'XA', 'XB', 'QO', 'ZZ', 'UK'].includes(cc)) { codes.set(plain(name), cc); const short = plain(name.replace(/\s*\(.*$/, '')); if (short && !codes.has(short)) codes.set(short, cc); } // "Falkland Islands (Islas Malvinas)"
     }
   }
   const t = plain(text);

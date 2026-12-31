@@ -55,6 +55,15 @@ async function known(name: string): Promise<string | null> {
   return new Set(fit).size === 1 ? fit[0] : null;
 }
 
+/** "Company number 00445790": the number of a national register. */
+export const numberOfCompany = (s: string): string | null => /\b(?:company|registration|registered|register|companies house)\s+(?:number|no\.?|nr\.?|#)\s*:?\s*([A-Z]{0,3}\s?\d{5,10})\b/i.exec(s)?.[1]?.replace(/\s/g, '').toUpperCase() ?? null;
+export async function byNumber(number: string, country: string | null): Promise<Answer> {
+  const d = await grabJson<{ data: Lei[] }>(`${URL_}?filter[entity.registeredAs]=${encodeURIComponent(number)}${country ? `&filter[entity.legalAddress.country]=${country}` : ''}&page[size]=50`), as_of = new Date().toISOString();
+  if (!d) throw new UpstreamError('The register of LEIs did not answer.');
+  const rows = d.data.filter((r) => r.attributes.entity.registeredAs?.toUpperCase() === number && (!country || r.attributes.entity.legalAddress.country === country));
+  if (rows.length === 1) { const a = await registry({ company: rows[0]!.attributes.lei, jurisdiction: '' }); return { ...a, answer: `Company number ${number} is ${clean(rows[0]!.attributes.entity.legalName.name, 100)}. ${a.answer}` }; }
+  return { status: rows.length ? 'several' : 'not_found', source: 'GLEIF', as_of, matches: rows.slice(0, 5).map((r) => ({ name: clean(r.attributes.entity.legalName.name, 100), country: r.attributes.entity.legalAddress.country, lei: r.attributes.lei })), answer: rows.length ? `The number ${number} belongs to ${rows.length} companies in different registers: ${list(rows.slice(0, 5).map((r) => `${clean(r.attributes.entity.legalName.name, 80)} (${r.attributes.entity.legalAddress.country})`))}. Name the country.` : `No company with the number ${number}${country ? ` in ${country}` : ''} has an LEI. Only companies with an LEI are in this register, and most small companies have none, so this does not say that the company does not exist. Look in the register of the country.` };
+}
 export async function registry(q: { company: string; jurisdiction: string }): Promise<Answer> {
   let name = clean(q.company, 200), where = clean(q.jurisdiction, 200).replace(/[?.!\s]+$/, '');
   // "Apple Inc., incorporated in Delaware, United States": the place is no part of the name, and it is the place that must fit.

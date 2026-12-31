@@ -31,8 +31,11 @@ const OTHER_NETWORK = /\b(testnet|sepolia|goerli|holesky|kovan|ropsten|rinkeby|h
 /** Chains that we do not read. "USDC on Tron" is not a question about Ethereum. Some of these names are also tokens, so the word before or after must show that a chain is meant. */
 const NAMES = 'solana|tron|sui|aptos|cardano|near|starknet|zksync(?: era)?|linea|scroll|blast|mantle|celo|gnosis|fantom|sonic|cronos|xrp ledger|xrpl|stellar|algorand|hedera|cosmos|osmosis|berachain|unichain|monad|hyperevm|hyperliquid|plasma|moonbeam|kaia|sei|injective|world chain|ink|abstract|ronin';
 const FOREIGN = new RegExp(`\\b(?:on|in|for)\\s+(?:the\\s+)?(${NAMES})\\b|\\b(${NAMES})\\s+(?:chain|network|mainnet|blockchain)\\b|\\b(solana|trc-?20|spl)\\b`, 'i');
+/** The chain of a question that we do not read, or null. */
+export const farChain = (text: string): string | null => { const m = FOREIGN.exec(text); return m ? (m[1] ?? m[2] ?? m[3] ?? '').replace(/^trc-?20$/i, 'Tron').replace(/^spl$/i, 'Solana').replace(/^\p{Ll}/u, (c) => c.toUpperCase()) : null; };
 
 /** Find a chain named anywhere in the text. */
+export const chainsIn = (text: string): string[] => ALIASES.filter(([re]) => re.test(text)).map(([, id]) => id);
 export function findChain(text: string): string | null {
   for (const [re, id] of ALIASES) if (re.test(text)) return id;
   return null;

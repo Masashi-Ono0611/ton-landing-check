@@ -30,6 +30,19 @@ const NAMES: Record<string, string[]> = {
 const CODES = Object.keys(NAMES);
 /** Only a name has a plural: USDS is a coin of its own. */
 export const SIGNS = CODES.flatMap((code) => [code, ...NAMES[code]!].map((n) => ({ code, n }))).sort((a, b) => b.n.length - a.n.length).map(({ code, n }) => ({ code, r: new RegExp(`${esc(n)}${n === code ? '(?![a-z])' : /\w$/.test(n) ? 's?(?![a-z])' : ''}`, 'iy') }));
+/** The first currency of a sentence that is not the US dollar, or USD. "Rupees" alone is taken as those of India, because a reader sees the code in the answer. */
+export const currencyOf = (s: string): string => CODES.filter((c) => c !== 'USD').find((c) => [c, ...NAMES[c]!].some((n) => (/^[a-z .]+$/i.test(n) ? new RegExp(`(?<![A-Za-z])${esc(n)}(?:e?s)?(?![A-Za-z])`, n === c && /^(?:ALL|TRY|TOP|CUP|MOP|LAK|PEN|BAM|SOS|MAD|INR)$/.test(c) ? '' : 'i').test(s) : /^[^\w$]+$/.test(n) && s.includes(n)))) ?? (/(?<!\b(?:pakistani?|sri lankan?|nepal\w*|mauriti\w+|seychell\w+|indonesian)\s)\brupees?\b/i.test(s) ? 'INR' : /\brupees?\b/i.test(s) ? 'XXX' : /\bpounds?\b|\bsterling\b/i.test(s) ? 'GBP' : 'USD');
+/** "How many Swedish kronor do I get for 250 euros?" gives EUR to SEK. Null when the sentence does not name exactly two currencies. */
+export function pairOf(s: string): { from_currency: string; to_currency: string; amount: string } | null {
+  s = s.replace(/(?<![\d.,])\d{1,3}(?:\.\d{3})+,\d{1,2}(?![\d.,]*\d)/g, (x) => x.replace(/\./g, '').replace(',', '.'));
+  const seen: { code: string; at: number; end: number }[] = [];
+  for (let at = 0; at < s.length; at++) { if (/[A-Za-z]/.test(s[at]!) && /[A-Za-z]/.test(s[at - 1] ?? ' ')) continue; const x = SIGNS.find(({ r }) => { r.lastIndex = at; return r.test(s); }); if (!x) continue; const end = x.r.lastIndex, w = s.slice(at, end); if (x.code === w.toUpperCase() && w !== w.toUpperCase() && /^(?:all|try|top|cup|mop|pen|mad)$/i.test(w)) continue; seen.push({ code: x.code, at, end }); at = end - 1; }
+  const codes = [...new Set(seen.map((x) => x.code))]; if (codes.length !== 2) return null;
+  const num = [...s.matchAll(/(?<![\d.,/-])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\d,.]*\d)|(?<![\d.,/-])\d+(?:\.\d+)?(?![\d,.]*\d)/g)].map((m) => ({ n: m[0].replace(/,/g, ''), at: m.index, end: m.index + m[0].length })), near = num.flatMap((n) => seen.filter((x) => /^\s*$/.test(x.at >= n.end ? s.slice(n.end, x.at) : s.slice(x.end, n.at))).map((x) => ({ ...n, code: x.code })));
+  if (near.length > 1 || num.length > 1 || num.length === 1 && !near.length && !/\b(?:19|20)\d\d\b/.test(num[0]!.n) || /[-−]\s*[$€£¥]?\d/.test(s)) return null;
+  // The amount stands with the money that is given. Without an amount, "how many X for one Y" and "what is X in Y" tell it.
+  const from = near[0]?.code ?? (/^\s*how (?:many|much)\b(?!\s+(?:is|are)\b)/i.test(s) ? codes[1]! : codes[0]!); return { from_currency: from, to_currency: codes.find((c) => c !== from)!, amount: near[0]?.n ?? '1' };
+}
 const KNOWN = new Set([...CODES.map((c) => c.toLowerCase()), ...Object.values(NAMES).flat()]);
 const ASK = `${COMMON} convert converted conversion exchange rate currency code worth value price cost amount equals have`;
 /** Zeros to add. A shift of the point is exact, a multiplication is not. */
@@ -47,6 +60,8 @@ export function said(field: 'from_currency' | 'to_currency' | 'amount', text: st
   if (/[-\u2010-\u2015\u2212(]\s*[$€£₩₹₪฿]?\s*\d|(?<!\d)[.,]\d|\([^)]*\d/.test(text)) throw bad('has a sign, a range or brackets at a number');
   const codes: string[] = [], numbers: number[] = [];
   let order = '', at = 0, dash = false;
+  // "1.250,75" has only one reading.
+  text = text.replace(/(?<![\d.,])\d{1,3}(?:\.\d{3})+,\d{1,2}(?![\d.,]*\d)/g, (x) => x.replace(/\./g, '').replace(',', '.'));
   const read = (r: RegExp) => { r.lastIndex = at; const m = r.exec(text); if (m) at = r.lastIndex; return m; };
   while (at < text.length) {
     let m: RegExpExecArray | null;

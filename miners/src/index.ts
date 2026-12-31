@@ -12,8 +12,9 @@ import { validator } from './validator';
 import { front } from '../../checks/src/front';
 import { tidied } from '../../checks/src/tidy';
 import { crossing } from './crossing';
+import { profit } from './profit';
 import { conflicts, verify } from './verify';
-import { findTonAddress } from './chains';
+import { chainsIn, EVM, farChain, findTonAddress, resolveChain } from './chains';
 import { parseTonAddress } from './ton';
 import { yields } from './yields';
 import { balance, gas, liquidity, supply, type Answer } from './services';
@@ -23,6 +24,25 @@ const inWords = (finding: unknown, real: unknown, no: string) => ({ verdict: rea
 
 /** Names of parameters that the log may hold. */
 const KNOWN = new Set(['question', 'account', 'address', 'amount', 'asset', 'block', 'block_height', 'brand', 'chain', 'chains', 'checksum', 'code', 'currency', 'document', 'domain', 'efficiency', 'from', 'memo', 'merchant', 'metric', 'name', 'network', 'order_id', 'pool', 'product', 'project', 'protocol', 'symbol', 'record_type', 'reference', 'signature', 'signer', 'since', 'timestamp', 'to', 'token', 'tx_hash', 'type', 'unit', 'validator', 'validator_index']);
+
+/** "On Base and on Ethereum" asks for two answers. One of them alone, without a word on the other, would mislead. */
+export async function each(q: URLSearchParams, one: (chain: string | null) => Promise<Answer>, field: string): Promise<Answer> {
+  const s = (q.get('question') ?? '').replace(/\bbase(?=[\s-]+(?:fees?|units?|layers?|cost)\b)|\b(?:layer[- ]?[12]|L[12]|rollup)\s+(?:on|of|for)\s+Ethereum\b|\bEthereum\s+(?:layer|L2|rollup)\S*|\b\d[\d.,]*\s*(?:ETH|POL|BNB|AVAX)\b|\b(?:in|of) (?:ETH|POL|BNB|AVAX)\b/gi, ' '), names = chainsIn(s);
+  // "Only Ethereum, not Base" names two and asks for one.
+  if (names.length < 2 || /\bonly\b|\b(?:not|except|excluding|without|rather than|instead of)\s+(?:on\s+|for\s+|the\s+)?(?:Ethereum|ETH|Base|Arbitrum|Optimism|Polygon|BNB|BSC|Avalanche|TON|mainnet)\b/i.test(s) || names.length > 4 || (q.get('chain')?.trim() && !names.includes(resolveChain(q.get('chain'), '')))) return one(q.get('chain'));
+  const all = await Promise.all(names.map((c) => one(c).then((a) => ({ c, a }), (e) => { if (!(e instanceof InputError || e instanceof UpstreamError)) console.error('each', c, e); return { c, a: null }; }))), got = all.filter((x): x is { c: string; a: Answer } => x.a !== null), miss = all.filter((x) => !x.a).map((x) => x.c);
+  if (!got.length) return one(q.get('chain') || names[0]!);
+  const low = field === 'gas_price_gwei' && got.length > 1 ? [...got].sort((x, y) => Number(x.a[field]) - Number(y.a[field])) : null;
+  if (got.length === 1 && !miss.length) return got[0]!.a;
+  // A block, a price or a time belongs to one chain, so each stands with its chain and none for all.
+  return { chain: got.map((x) => x.c).join(', '), chains: got.map((x) => ({ chain: x.c, [field]: x.a[field] ?? null, block: x.a.block ?? null, source: x.a.source ?? null, as_of: x.a.as_of ?? null })), source: [...new Set(got.flatMap((x) => (x.a.source ? [String(x.a.source)] : [])))].join('; ') || null, as_of: got.flatMap((x) => (x.a.as_of ? [String(x.a.as_of)] : [])).sort()[0] ?? null, answer: `${low && Number(low[0]!.a[field]) < Number(low.at(-1)!.a[field]) ? `Lowest on ${low[0]!.c}: ${low.map((x) => `${x.c} ${x.a[field]} gwei`).join(', ')}. ` : ''}${got.map((x) => x.a.answer).join(' ')}${miss.length ? ` For ${miss.join(' and ')} we have no answer now.` : ''}` };
+}
+
+/** "Aave V3 on Arbitrum and Compound V3 on Ethereum": two names, each with its own chain. */
+export function compared(s: string, asset: string): { protocol: string; asset: string; chain: string }[] | null {
+  const all = [...s.matchAll(/\b(?:Aave|Compound|Morpho|Spark(?:Lend)?)(?:\s+(?:V?[123]|III)\b)?/gi)], coins = [...new Set(s.replace(/\bon\s+ETH\b/g, ' ').match(/\b(?:USDC|USDT|DAI|WETH|ETH|WBTC)\b/g) ?? [])], token = asset && !(asset === 'ETH' && /\bon\s+ETH\b/.test(s) && coins.length) ? asset : coins[0]; if (all.length !== 2 || !token || coins.length > 1) return null; // two coins: which belongs to which name is a guess
+  const at = all.map((m, i) => chainsIn(s.slice(m.index, all[i + 1]?.index ?? s.length))); return at.every((c) => c.length === 1) && all[0]![0].slice(0, 4).toLowerCase() !== all[1]![0].slice(0, 4).toLowerCase() ? all.map((m, i) => ({ protocol: m[0].replace(/III/, 'V3'), asset: token, chain: at[i]![0]! })) : null;
+}
 
 const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
   '/invoice': async (q) => {
@@ -38,21 +58,40 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
     return { ...a, order_id: order_id || null, verified: a.paid === true, amount: a.received ?? null, currency: a.token ?? null };
   },
   '/signed': async (q) => { const a = await signed({ document: q.get('document') ?? '', signature: q.get('signature') ?? '', signer: q.get('signer') ?? '', domain: (q.get('domain') ?? '').trim(), timestamp: (q.get('timestamp') ?? '').trim(), checksum: q.get('checksum') ?? '' }); return { ...a, authentic: a.genuine ?? null, ...inWords(a.status, a.genuine, 'Likely forged'), ...(String(a.status).startsWith('genuine_') ? { verdict: 'Likely authentic' } : {}), evidence: a.answer }; },
-  '/balance': (q) => balance({ address: q.get('address') ?? '', chain: q.get('chain'), token: q.get('token') ?? '' }),
-  '/at-block': (q) => atBlock({ address: q.get('address') ?? '', block: q.get('block') ?? '', chain: q.get('chain'), metric: q.get('metric') ?? '' }),
-  '/hashprice': async (q) => { const a = await hashprice({ network: q.get('network') ?? '', unit: q.get('unit') ?? '', efficiency: q.get('efficiency') ?? '', block_height: q.get('block_height') ?? '', fees: q.get('fees') ?? '' }); return { ...a, block_height: a.block ?? null }; },
-  '/supply': (q) => supply({ token: q.get('token') ?? '', chain: q.get('chain') }),
-  '/liquidity': (q) => liquidity({ pool: q.get('pool') ?? '', chain: q.get('chain') }),
+  '/balance': async (q) => {
+    const token = q.get('token') ?? '', s = q.get('question') ?? '', coinless = s.replace(/(?<!\b(?:on|and|or|the)\s)\b(?:ETH|POL|BNB|AVAX)\b(?!\s+(?:chain|mainnet|network))/g, ' ').replace(/\bETH(?=\s+and\b)|(?<=\b(?:USDC|USDT|DAI|WETH)\s+(?:and|or)\s+)ETH\b/g, ' '), places = chainsIn(coinless), address = q.get('address') ?? '', evm = /^0x[0-9a-f]{40}$/i.test(address.trim()), other = evm && places.length < 2 && places[0] !== 'ton' ? [...new Set((s.match(/\b(?:USDC|USDT|DAI|WETH|ETH)\b/g) ?? []))] : [];
+    // "How much USDC, and how much DAI?" asks for two balances.
+    const asked = resolveChain(q.get('chain'), address), home = q.get('chain')?.trim() ? asked : places[0] ?? asked;
+    if (other.length > 1 && other.length < 6 && (!token || other.includes(token))) { const all = await Promise.all(other.map((t) => balance({ address, chain: home, token: t !== 'ETH' ? t : EVM[home]?.symbol === 'ETH' ? '' : 'WETH' }).then((a) => ({ t, a }), (e) => { if (e instanceof InputError || e instanceof UpstreamError) return { t, a: null }; throw e; }))), got = all.filter((x) => x.a), miss = all.filter((x) => !x.a).map((x) => x.t); if (got.length) return { ...got[0]!.a!, ...(got.length > 1 ? { balances: got.map((x) => ({ token: x.t === 'ETH' && EVM[home]?.symbol !== 'ETH' ? 'WETH' : x.t, balance: x.a!.balance ?? null })) } : {}), answer: `${got.map((x) => x.a!.answer).join(' ')}${miss.length ? ` For ${miss.join(' and ')} we have no answer now.` : ''}` }; }
+    return evm ? each(new URLSearchParams({ ...Object.fromEntries(q), question: coinless }), (chain) => balance({ address, chain, token }), 'balance') : balance({ address, chain: q.get('chain'), token });
+  },
+  '/at-block': async (q) => {
+    const a = await atBlock({ address: q.get('address') ?? '', block: q.get('block') ?? '', chain: q.get('chain'), metric: q.get('metric') ?? '' });
+    return /\bcirculating supply\b/i.test(q.get('question') ?? '') && /supply/i.test(q.get('metric') ?? '') ? { ...a, answer: `${a.answer} This is the total supply on this chain and not the circulating supply: a contract does not say which coins circulate.` } : a;
+  },
+  '/hashprice': async (q) => { const a = await hashprice({ network: q.get('network') ?? '', unit: q.get('unit') ?? '', efficiency: q.get('efficiency') ?? '', block_height: q.get('block_height') ?? '', fees: q.get('fees') ?? '' }); return { ...a, ...profit(q.get('question') ?? '', a), block_height: a.block ?? null }; },
+  '/supply': (q) => each(q, (chain) => supply({ token: q.get('token') ?? '', chain }), 'total_supply'),
+  '/liquidity': async (q) => {
+    const a = await liquidity({ pool: q.get('pool') ?? '', chain: q.get('chain') }), s = q.get('question') ?? '', t = filled('/route', new URLSearchParams({ question: s }));
+    // "Can I sell 500 ETH without moving the price by 1%?" needs a quote for that size, not only the depth.
+    if (!t.get('amount') || !/\b(?:sell|swap|trade|exchange|convert|slippage|impact|mov(?:e|es|ing))\b/i.test(s)) return a;
+    const r = await route({ from: t.get('from') ?? '', to: t.get('to') ?? '', amount: t.get('amount')!, chain: q.get('chain') || t.get('chain'), question: s }).catch(() => null) as Record<string, unknown> | null, pct = r?.price_impact_percent;
+    if (!r || typeof pct !== 'number') return a;
+    const cap = Number(/(?:more than|over|above|under|below|within|less than|at most|by)\s+(\d+(?:\.\d+)?)\s?%/i.exec(s)?.[1] ?? NaN), lead = !Number.isFinite(cap) ? '' : /\b(?:without|keep\w*|stay\w*|under|below|within|less than|at most)\b/i.test(s) && !/\b(?:cause|more than \d[^?]*(?:impact|slippage))\b/i.test(s.replace(/without[^?]*/i, '')) ? (pct <= cap ? 'Yes: ' : 'No: ') : '';
+    return { ...a, price_impact_percent: pct, answer: `${lead ? `${lead}a` : 'A'} quote just now for ${t.get('amount')} ${t.get('from')} into ${t.get('to')} moves the price by ${pct}%${Number.isFinite(cap) ? `, ${pct <= cap ? 'under' : 'over'} your limit of ${cap}%` : ''}. That is for the best route we found, which can use more than one pool. ${a.answer}` };
+  },
   '/verify': (q) => verify({ tx_hash: q.get('tx_hash') ?? '', chain: q.get('chain'), from: q.get('from') ?? '', to: q.get('to') ?? '', amount: q.get('amount') ?? '', token: q.get('token') ?? '' }),
-  '/gas': (q) => gas({ chain: q.get('chain') ?? '', block: q.get('block') ?? '' }),
-  '/yield': async (q) => { const r = await yields({ protocol: q.get('protocol') || q.get('project') || '', asset: q.get('asset') || q.get('symbol') || '', chain: q.get('chain'), question: q.get('question') ?? '' }), apy = (r as { apy_percent?: unknown }).apy_percent; return typeof apy === 'number' ? { ...r, supply_apy: Math.round(apy * 1e6) / 1e4 } : r; },
+  '/gas': (q) => (q.get('block')?.trim() ? gas({ chain: q.get('chain') ?? '', block: q.get('block') ?? '' }) : each(q, (chain) => gas({ chain: chain ?? '', block: '' }), 'gas_price_gwei')),
+  '/yield': async (q) => { const two = compared(q.get('question') ?? '', q.get('asset') ?? ''); if (two && !q.get('project')) { const all = await Promise.all(two.map((x) => yields({ ...x, question: '' }).then((a) => ({ x, a }), (e) => { if (e instanceof InputError || e instanceof UpstreamError) return { x, a: null }; throw e; }))), got = all.filter((z) => z.a && typeof (z.a as { apy_percent?: unknown }).apy_percent === 'number'), miss = all.filter((z) => !got.includes(z)); if (got.length > 1 || (got.length && miss.length)) { const rate = (z: (typeof all)[number]) => Number((z.a as { apy_percent?: unknown }).apy_percent), best = [...got].sort((a, b) => rate(b) - rate(a))[0]!; return { status: 'ok', compared: all.map((z) => ({ protocol: z.x.protocol, chain: z.x.chain, asset: z.x.asset, apy_percent: got.includes(z) ? rate(z) : null })), source: got.map((z) => z.a!.source).join('; '), as_of: got[0]!.a!.as_of ?? null, answer: `${got.length > 1 ? rate(got[0]!).toFixed(2) === rate(got[1]!).toFixed(2) ? 'Both give the same rate, to two decimals. ' : `Higher: ${best.x.protocol} on ${best.x.chain}. ` : ''}${got.map((z) => z.a!.answer).join(' ')}${miss.length ? ` For ${miss.map((z) => `${z.x.protocol} on ${z.x.chain}`).join(' and ')} we have no rate for this asset.` : ''}` }; } }
+    const r = await yields({ protocol: q.get('protocol') || q.get('project') || '', asset: q.get('asset') || q.get('symbol') || '', chain: q.get('chain'), question: q.get('question') ?? '' }), apy = (r as { apy_percent?: unknown }).apy_percent; return typeof apy === 'number' ? { ...r, supply_apy: Math.round(apy * 1e6) / 1e4 } : r; },
   '/validator': (q) => validator({ validator: q.get('validator_index') ?? q.get('validator') ?? '', chain: q.get('chain') }),
   '/dns': async (q) => {
     const a = await dns({ name: q.get('name') ?? '', type: q.get('record_type') ?? q.get('type') ?? '' });
     return { ...a, has_record: a.exists === null ? null : a.network === 'dns' ? (a.records as unknown[]).length > 0 : a.exists };
   },
   '/authentic': async (q) => { const product = q.get('product')?.trim() ?? '', code = q.get('code')?.trim() || codeIn(product); const a = !code && product ? unproven(product) : await authentic({ code, brand: [q.get('brand'), product].filter(Boolean).join(' ') }); return { ...a, ...inWords(a.verdict, a.authentic, 'Likely counterfeit'), ...(a.verdict === 'invalid_number' ? { verdict: 'Invalid number, item not proven' } : {}), evidence: a.answer }; },
-  '/tx': (q) => lookupTx({ tx_hash: q.get('tx_hash') ?? '', chain: q.get('chain'), account: q.get('account') ?? '' }),
+  // A Bitcoin hash has the same form. Searching it on other chains and calling it wrong would mislead.
+  '/tx': async (q) => /\b(?:bitcoin|btc|litecoin|dogecoin|solana|tron)\b/i.test(`${q.get('chain') ?? ''} ${q.get('question') ?? ''}`) && !chainsIn(`${q.get('chain') ?? ''} ${q.get('question') ?? ''}`).length ? { verified: false, status: 'chain_not_covered', tx_hash: q.get('tx_hash') || null, chain: null, source: 'none', as_of: new Date().toISOString(), answer: `Not looked up: this service does not read ${/\b(bitcoin|btc|litecoin|dogecoin|solana|tron)\b/i.exec(`${q.get('chain') ?? ''} ${q.get('question') ?? ''}`)![1]!.replace(/^btc$/i, 'Bitcoin')}. It reads TON, Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain and Avalanche. So this says nothing about the transaction: it can be real.` } : lookupTx({ tx_hash: q.get('tx_hash') ?? '', chain: q.get('chain'), account: q.get('account') ?? '' }),
   '/crossing': (q) => crossing({ reference: q.get('reference') ?? '', chains: q.get('chains') ?? '' }),
   '/route': (q) => route({ from: q.get('from') ?? '', to: q.get('to') ?? '', amount: q.get('amount') ?? '', chain: q.get('chain'), question: q.get('question') }),
 };
@@ -67,6 +106,7 @@ const json = (body: unknown, status = 200) => Response.json(front(body), { statu
 const READERS = 16;
 
 /** For these, the question itself often brings the numbers: quotes, rates, an order and its payment. */
+const ONE_CHAIN = new Set(['/supply', '/balance', '/gas', '/yield', '/liquidity', '/at-block']);
 const FACTS = new Set(['/invoice', '/route', '/yield', '/crossing', '/verify', '/tx', '/validator', '/authentic', '/at-block', '/balance', '/hashprice', '/gas', '/supply', '/liquidity', '/dns', '/signed']);
 
 type Env = { CHECKS?: { fetch(url: string): Promise<Response> }; READER: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } } };
@@ -133,6 +173,9 @@ export class Reader {
     const url = new URL(req.url);
     const answer = ROUTES[url.pathname];
     try {
+      // "The supply of USDT on Tron" must not get the supply on Ethereum.
+      const asked = url.searchParams.get('question') ?? '', far = ONE_CHAIN.has(url.pathname) && !url.searchParams.get('chain')?.trim() && !chainsIn(asked).length ? farChain(asked) : null;
+      if (far) return json({ status: 'chain_not_covered', checked: false, chain: far, source: 'none', as_of: new Date().toISOString(), answer: `Not checked: we do not read ${far}, and a figure of another chain would be a wrong answer. We read Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain, Avalanche and TON.` });
       return json(await answer(filled(url.pathname, url.searchParams)));
     } catch (e) {
       if (e instanceof InputError) {
