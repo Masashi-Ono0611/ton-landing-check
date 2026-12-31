@@ -85,9 +85,20 @@ export async function cve(q: { cve: string; version: string }, from: Sources = l
     answer: `${id} has a CVSS score of ${said(top)}.${others.length ? ` Other scores exist: ${others.slice(0, 4).map(said).join('; ')}.` : ''}${unread} The score says how bad an attack would be, not how likely it is. ${attack}${chance}` };
 }
 
+/** "deserialization CVE (CVSS 9.8), authorization bypass (CVSS 7.1)": without the numbers only the given scores can make an order. */
+function scoresOnly(text: string, now: number): Answer | null {
+  const rows = [...text.matchAll(/([^,;()\n]{3,80}?)\s*[(,:]?\s*CVSS(?:\s*v?[234](?:\.[01])?(?=\s*(?:(?:base\s+)?score\s*)?[:= ]\s*\d))?(?:\s+(?:base\s+)?score)?\s*[:=]?\s*(\d{1,2}(?:\.\d)?)\b\s*\)?/gi)].map((m) => ({ name: clean(m[1]!.replace(/^\s*(?:and|or|vs\.?|versus)\s+/i, ''), 80), score: Number(m[2]) })).filter((r) => r.name && r.score <= 10);
+  if (rows.length < 2 || rows.length > 12) return null;
+  rows.sort((a, b) => b.score - a.score);
+  const word = (n: number) => (n >= 9 ? 'critical' : n >= 7 ? 'high' : n >= 4 ? 'medium' : n > 0 ? 'low' : 'none'), tie = rows[0]!.score === rows[1]!.score;
+  return { status: 'ranked_by_given_scores', first: tie ? null : rows[0]!.name, cvss_base_score: rows[0]!.score, scored_by: 'the request', order: rows.map((r) => r.name), ranking: rows.map((r, i) => ({ rank: i + 1, name: r.name, cvss: r.score, severity: word(r.score) })), source: 'The scores in the request', as_of: new Date(now).toISOString(),
+    answer: `${tie ? `The first two have the same score, ${rows[0]!.score}, so the score alone gives no first one.` : `Fix the ${rows[0]!.name} first.`} ${rows.map((r, i) => `${i + 1}. ${r.name}: CVSS ${r.score.toFixed(1)}, ${word(r.score)}.`).join(' ')} This order uses only the scores that you sent. A lower score with known attacks can come before a higher one, so send the CVE numbers and we look up the known attacks (CISA) and the chance of attacks (EPSS).` };
+}
+
 /** Puts CVEs in the order to fix them: known attacks first, then the chance of attacks, then the score. */
 export async function triage(q: { cves: string }, from: Sources = live, now = Date.now()): Promise<Answer> {
   const list = ids(q.cves);
+  if (!list.length) { const byScore = scoresOnly(q.cves, now); if (byScore) return byScore; }
   if (!list.length) throw new InputError('Send the CVE numbers, for example "CVE-2021-44228, CVE-2024-3094".');
   if (list.length > 12) throw new InputError(`Send at most 12 CVE numbers at a time. There are ${list.length}.`);
   const [records, kev, epss] = await Promise.all([Promise.all(list.map((id) => from.record(id))), from.kev(), from.epss(list)]);

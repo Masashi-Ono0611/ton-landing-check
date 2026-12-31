@@ -225,6 +225,22 @@ describe('weather', () => {
     expect(await read(0.5)).toMatchObject({ precipitation_mm: 12.7 });
     expect(await read(0.5, true)).toMatchObject({ precipitation_mm: null });
   });
+  it('reads the reports of a past day abroad from the aviation weather service', async () => {
+    const t0 = Date.parse('2026-12-26T00:20:00Z') / 1000, past = Array.from({ length: 26 }, (_, i) => ({ icaoId: 'AAAA', obsTime: t0 + (i - 1) * 3600, temp: i === 0 ? 30 : i === 13 ? 9 : 4, wxString: i === 5 ? '-RA' : null }));
+    web([['stationinfo', [station('AAAA', 51.5)]], ['data/metar', past], ['power.larc', 404], ['mesonet', 403]]);
+    // The report at 23:20 of the day before (30 degrees) does not count.
+    expect(await recorded({ location: 'London', date: '2026-12-26' }, cities, NOW)).toMatchObject({ status: 'recorded', temp_max_c: 9, temp_min_c: 4, condition: 'rain reported', reports: 24, source: expect.stringContaining('Aviation Weather Center') });
+  });
+  it('takes the official daily record of the United States first', async () => {
+    const at = (id: string, lat: number) => ({ stations: [{ id, name: `${id} AIRPORT` }], location: { coordinates: [-80.29, lat] } }), row = (STATION: string, more: object) => ({ STATION, DATE: '2026-12-26', TMAX: '20.6', TMIN: '10.6', PRCP: '13.7', SNOW: '0.0', PRCP_ATTRIBUTES: ',,W,2400', ...more });
+    const read = async (rows: object[], location = 'Miami, FL') => { web([['search/v1', { results: [at('USC00000001', 25.77), at('USW00000002', 25.8), at('USW00000003', 25.9)] }], ['data/v1', rows], ['stationinfo', []], ['power.larc', 404]]); return recorded({ location, date: '2026-12-26' }, cities, NOW); };
+    const a = await read([row('USW00000002', { WT03: '    1' }), row('USW00000003', { TMAX: '1.0' })]);
+    expect(a).toMatchObject({ status: 'recorded', temp_max_c: 20.6, temp_min_c: 10.6, precipitation_mm: 13.7, precipitation_is: 'measured', condition: 'thunderstorms reported' }); expect(a.answer).toMatch(/high 20\.6°C \(69°F\), low 10\.6°C \(51°F\), 13\.7 mm \(0\.54 in\) of rain/);
+    // A value that failed its quality check, or that is missing, sends us to the next station. A trace is not a dry day.
+    expect(await read([row('USW00000002', { TMAX_ATTRIBUTES: ',I,W' }), row('USW00000003', { TMAX: '1.0', TMIN: '-2.0', PRCP: '0.0', PRCP_ATTRIBUTES: 'T,,W' })])).toMatchObject({ temp_max_c: 1, condition: 'rain or snow measured', answer: expect.stringContaining('only a trace') });
+    expect((await read([row('USW00000002', { PRCP: '' })])).status).toBe('no_station');
+    expect((await read([row('USW00000002', {})], 'London')).status).toBe('no_station');
+  });
   it('skips a station with only a few reports', async () => {
     web([['stationinfo', [station('AAAA', 51.5), station('BBBB', 51.6)]], ['daily.json?station=AAAA', daily(90)], ['obhistory.json?station=AAAA', obs(4, null)], ['daily.json?station=BBBB', daily(50)], ['obhistory.json?station=BBBB', obs(24, '-RA')]]);
     const a = await recorded({ location: 'London', date: '2026-12-26' }, cities, NOW);
@@ -550,6 +566,13 @@ describe('power', () => {
     expect(await ask()).toMatchObject({ status: 'source_unavailable', price_per_mwh: null });
     web([['oasis', zip('INTERVALSTARTTIME_GMT,LMP_TYPE,MW\n2026-12-28T17:00:00-00:00,LMP,\n')]]);
     expect(await power({ node_or_zone: 'SP15', interval_start: '2026-12-28T17:00:00Z' }, new Map(), NOW)).toMatchObject({ status: 'source_unavailable', price_per_mwh: null });
+  });
+  it('gives the zones of Sweden and Norway, by code and by city', async () => {
+    const rows = Array.from({ length: 96 }, (_, i) => ({ EUR_per_kWh: i / 1000, time_start: new Date(Date.parse('2026-12-28T00:00:00+01:00') + i * 900_000).toISOString() })), ask = (node_or_zone: string) => power({ node_or_zone, interval_start: '2026-12-28T17:00:00Z' }, new Map(), NOW);
+    web([['elprisetjustnu.se/api/v1/prices/2026/12-28_SE3', rows], ['hvakosterstrommen.no/api/v1/prices/2026/12-28_NO5', rows]]);
+    const a = await ask('SE3'); expect(a).toMatchObject({ status: 'published', price_per_mwh: 72, currency: 'EUR', interval_minutes: 15, hour_average_per_mwh: 73.5, source: expect.stringContaining('Elpriset just nu.se') }); expect(a.answer).toContain('middle Sweden (Stockholm)');
+    expect(await ask('Bergen')).toMatchObject({ status: 'published', node_or_zone: 'NO5' });
+    expect(['SE_4', 'Malmö', 'Luleå, Sweden', 'Tromsø', 'NO2', 'se1'].map((x) => zone(x)?.id)).toEqual(['SE4', 'SE4', 'SE1', 'NO4', 'NO2', 'SE1']); expect(zone('Osloer Strasse')).toBeNull(); expect(zone('Bergen, NY')).toBeNull(); expect(zone('Stockholm, Sweden')?.id).toBe('SE3');
   });
   it('takes the price from SMARD when Energy-Charts does not answer, each country from its own series', async () => {
     const day = Date.parse('2026-12-27T23:00:00Z'), week = day;

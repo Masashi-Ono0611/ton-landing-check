@@ -8,8 +8,10 @@ const HOUR = 3600_000;
 type Zone = { grid: 'CAISO' | 'NYISO' | 'Europe' | 'GB'; id: string; label: string; zone: string };
 const HUBS: [RegExp, string][] = [[/\bnp[\s-]?15\b|northern california/i, 'NP15'], [/\bsp[\s-]?15\b|southern california/i, 'SP15'], [/\bzp[\s-]?26\b|central california/i, 'ZP26']];
 const NY: [RegExp, string][] = [[/\bn\.?y\.?c\b|new york city|\bzone j\b/i, 'N.Y.C.'], [/long ?island|\blongil\b|\bzone k\b/i, 'LONGIL'], [/hud(son)? ?v(alley|l)|\bzone g\b/i, 'HUD VL'], [/mhk ?vl|mohawk|\bzone e\b/i, 'MHK VL'], [/\bcapitl\b|capital|\bzone f\b/i, 'CAPITL'], [/\bcentrl\b|\bzone c\b/i, 'CENTRL'], [/dunwod|\bzone i\b/i, 'DUNWOD'], [/genese|\bzone b\b/i, 'GENESE'], [/millwd|millwood|\bzone h\b/i, 'MILLWD'], [/\bnorth\b|\bzone d\b/i, 'NORTH'], [/\bwest\b|\bzone a\b/i, 'WEST']];
+/** The price zones of Sweden and Norway, each with the city that names it. */
+const NORDIC: Record<string, [string, string]> = { SE1: ['lule[aå]', 'northern Sweden (Luleå)'], SE2: ['sundsvall', 'the middle north of Sweden (Sundsvall)'], SE3: ['stockholm', 'middle Sweden (Stockholm)'], SE4: ['malm[oö]', 'southern Sweden (Malmö)'], NO1: ['oslo', 'eastern Norway (Oslo)'], NO2: ['kristiansand', 'southern Norway (Kristiansand)'], NO3: ['trondheim', 'middle Norway (Trondheim)'], NO4: ['troms[oø]', 'northern Norway (Tromsø)'], NO5: ['bergen', 'western Norway (Bergen)'] };
 /** A code of two letters counts only when it stands alone: "be" and "at" are also words. */
-const EU: [string, RegExp, string, string][] = [['DE-LU', /\bde[-_/ ]?lu\b|german/i, 'Germany and Luxembourg', 'Europe/Berlin'], ['FR', /france|french/i, 'France', 'Europe/Paris'], ['BE', /belgi/i, 'Belgium', 'Europe/Brussels'], ['NL', /netherlands|dutch/i, 'the Netherlands', 'Europe/Amsterdam'], ['AT', /austria/i, 'Austria', 'Europe/Vienna'], ['CH', /switzerland|swiss/i, 'Switzerland', 'Europe/Zurich'], ['PL', /poland|polish/i, 'Poland', 'Europe/Warsaw'], ['CZ', /czech/i, 'the Czech Republic', 'Europe/Prague'], ['DK1', /\bdk[-_ ]?1\b/i, 'western Denmark', 'Europe/Copenhagen'], ['DK2', /\bdk[-_ ]?2\b/i, 'eastern Denmark', 'Europe/Copenhagen'], ['NO2', /\bno[-_ ]?2\b/i, 'southern Norway', 'Europe/Oslo'], ['SE4', /\bse[-_ ]?4\b/i, 'southern Sweden', 'Europe/Stockholm'], ['IT-North', /ital.*north|north.*ital|\bit[-_ ]north\b/i, 'northern Italy', 'Europe/Rome'], ['HU', /hungar/i, 'Hungary', 'Europe/Budapest'], ['SI', /sloveni/i, 'Slovenia', 'Europe/Ljubljana']];
+const EU: [string, RegExp, string, string][] = [['DE-LU', /\bde[-_/ ]?lu\b|german/i, 'Germany and Luxembourg', 'Europe/Berlin'], ['FR', /france|french/i, 'France', 'Europe/Paris'], ['BE', /belgi/i, 'Belgium', 'Europe/Brussels'], ['NL', /netherlands|dutch/i, 'the Netherlands', 'Europe/Amsterdam'], ['AT', /austria/i, 'Austria', 'Europe/Vienna'], ['CH', /switzerland|swiss/i, 'Switzerland', 'Europe/Zurich'], ['PL', /poland|polish/i, 'Poland', 'Europe/Warsaw'], ['CZ', /czech/i, 'the Czech Republic', 'Europe/Prague'], ['DK1', /\bdk[-_ ]?1\b/i, 'western Denmark', 'Europe/Copenhagen'], ['DK2', /\bdk[-_ ]?2\b/i, 'eastern Denmark', 'Europe/Copenhagen'], ['IT-North', /ital.*north|north.*ital|\bit[-_ ]north\b/i, 'northern Italy', 'Europe/Rome'], ['HU', /hungar/i, 'Hungary', 'Europe/Budapest'], ['SI', /sloveni/i, 'Slovenia', 'Europe/Ljubljana'], ...Object.entries(NORDIC).map(([id, [names, label]]): [string, RegExp, string, string] => [id, new RegExp(`\\b${id.slice(0, 2)}[-_ ]?${id[2]}\\b|\\b(?:${names})(?!\\p{L})(?!\\s*,\\s*(?!(?:sweden|sverige|norway|norge|se|no)\\b)\\p{L})`, 'iu'), label, id.startsWith('SE') ? 'Europe/Stockholm' : 'Europe/Oslo'])];
 
 export function zone(text: string): Zone | null {
   const t = clean(text, 300);
@@ -114,7 +116,14 @@ async function smard(id: number, day: string): Promise<Prices> {
   if (!Array.isArray(r?.series)) throw new UpstreamError('SMARD: no prices');
   return r.series.filter(([t]) => localDay(t, 'Europe/Berlin') === day).map(([t, price]) => ({ at: t, price: typeof price === 'number' ? price : null }));
 }
+const site = (id: string) => (id.startsWith('SE') ? 'www.elprisetjustnu.se' : 'www.hvakosterstrommen.no');
+/** Two sites give the day-ahead prices of Sweden and Norway to everybody, for any use. The numbers are euros for a kWh, without tax. */
+async function nordic(id: string, day: string): Promise<Prices> {
+  const r = await grabJson<{ EUR_per_kWh?: number; time_start?: string }[]>(`https://${site(id)}/api/v1/prices/${day.slice(0, 4)}/${day.slice(5)}_${id}.json`, {}, 8, 2, 500, true);
+  return (r ?? []).flatMap((x) => { const at = Date.parse(x.time_start ?? ''); return Number.isFinite(at) ? [{ at, price: typeof x.EUR_per_kWh === 'number' ? round(x.EUR_per_kWh * 1000, 2) : null }] : []; });
+}
 async function europe(id: string, day: string): Promise<Prices> {
+  if (Object.hasOwn(NORDIC, id)) return nordic(id, day);
   // Energy-Charts can hang for minutes. Then the answer comes from the source behind it, where we know one.
   const other = SMARD[id];
   if (!other) return energyCharts(id, day);
@@ -138,7 +147,7 @@ export async function power(q: { node_or_zone: string; interval_start: string },
   if (!clean(q.node_or_zone)) throw new InputError('Give "node_or_zone", for example TH_NP15_GEN-APND, NYISO N.Y.C. or DE-LU.');
   const z = zone(q.node_or_zone);
   const none = { lmp_usd_per_mwh: null, price_per_mwh: null, currency: null, market: 'day-ahead', as_of: new Date(now).toISOString() };
-  if (!z) return { status: 'not_covered', node_or_zone: clean(q.node_or_zone), interval_start: null, ...none, answer: `"${clean(q.node_or_zone, 60)}" is not a place that we read. We read California (CAISO nodes, hubs NP15, SP15, ZP26), New York (NYISO zones), Great Britain and some European bidding zones. We do not give the price of a nearby market in its place.` };
+  if (!z) return { status: 'not_covered', node_or_zone: clean(q.node_or_zone), interval_start: null, ...none, answer: `"${clean(q.node_or_zone, 60)}" is not a place that we read. We read California (CAISO nodes, hubs NP15, SP15, ZP26), New York (NYISO zones), Great Britain, Sweden, Norway and some other European bidding zones. We do not give the price of a nearby market in its place.` };
   const h = hourIn(q.interval_start || q.node_or_zone, z.zone, now), s = start(h.text, z.zone);
   const day = localDay(s.ms, z.zone);
   const at = new Date(s.ms).toISOString();
@@ -165,7 +174,7 @@ export async function power(q: { node_or_zone: string; interval_start: string },
   const mean = step < HOUR && four.length === HOUR / step && four.every((x) => x.price !== null) ? round(four.reduce((a, x) => a + x.price!, 0) / four.length, 2) : null;
   return {
     status: 'published', ...base, interval_start: new Date(hit.at).toISOString(), interval_minutes: step / 60000, lmp_usd_per_mwh: usd ? price : null, price_per_mwh: price, hour_average_per_mwh: mean, currency: usd ? 'USD' : gb ? 'GBP' : 'EUR', market: none.market, as_of: none.as_of,
-    source: gb ? `Contains BMRS data © Elexon Limited copyright and database right ${at.slice(0, 4)}. Licence: https://www.elexon.co.uk/bsc/data/balancing-mechanism-reporting-agent/copyright-licence-bmrs-data/` : z.grid === 'CAISO' ? 'California ISO, OASIS' : z.grid === 'NYISO' ? 'New York ISO' : SMARD[z.id] ? 'Bundesnetzagentur | SMARD.de (CC BY 4.0), read there or through Energy-Charts' : 'Energy-Charts, from Bundesnetzagentur SMARD.de (CC BY 4.0)',
+    source: gb ? `Contains BMRS data © Elexon Limited copyright and database right ${at.slice(0, 4)}. Licence: https://www.elexon.co.uk/bsc/data/balancing-mechanism-reporting-agent/copyright-licence-bmrs-data/` : z.grid === 'CAISO' ? 'California ISO, OASIS' : z.grid === 'NYISO' ? 'New York ISO' : Object.hasOwn(NORDIC, z.id) ? `Prices from ${z.id.startsWith('SE') ? 'Elpriset just nu.se' : 'Hva koster strømmen.no'}` : SMARD[z.id] ? 'Bundesnetzagentur | SMARD.de (CC BY 4.0), read there or through Energy-Charts' : 'Energy-Charts, from Bundesnetzagentur SMARD.de (CC BY 4.0)',
     answer: `${gb ? 'Market index' : 'Day-ahead'} price for ${say}, the ${step / 60000} minutes from ${new Date(hit.at).toISOString()}: ${price} ${usd ? 'US dollars' : gb ? 'pounds' : 'euros'} per MWh.${mean === null ? '' : ` The average of that full hour is ${mean}.`}${h.taken ? ' You gave no hour, so we took the hour of the clock now. The price changes every hour.' : s.assumed ? ` You gave no time zone, so we took ${z.zone}, the time of this market.` : ''}${usd ? '' : ` It is in ${gb ? 'pounds' : 'euros'}: we did not turn it into dollars.`}${price < 0 ? ' The price is below zero: a producer pays to deliver.' : ''} ${gb ? 'This is the average of short-term trades for that half hour (Elexon, from the APX exchange), not the day-ahead auction. Great Britain has no separate prices by node.' : 'This is the price set one day before, not the real-time price.'} It is not what a household pays.`,
   };
 }

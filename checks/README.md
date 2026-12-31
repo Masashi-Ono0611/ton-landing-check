@@ -210,6 +210,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 | [EU consolidated list](https://data.europa.eu/data/datasets/consolidated-list-of-persons-groups-and-entities-subject-to-eu-financial-sanctions), European Commission | EU list |
 | [MET Norway](https://api.met.no/), CC BY 4.0 | Forecasts |
 | [US National Weather Service](https://www.weather.gov/documentation/services-web-api) | Forecasts and alerts in the United States |
+| [National Centers for Environmental Information](https://www.ncei.noaa.gov/products/land-based-station/global-historical-climatology-network-daily) (NOAA), GHCN-Daily | The official high, low, rain and snow of a day in the United States |
 | [Aviation Weather Center](https://aviationweather.gov/), US government, and the [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/) | Weather stations, their reports now and in the past |
 | [GeoNames](https://www.geonames.org/), CC BY 4.0. We kept only some columns | Places |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) through Nominatim, © OpenStreetMap contributors, ODbL | Places that are not in GeoNames' list of cities |
@@ -227,6 +228,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 | [Crossref](https://www.crossref.org/), with the Retraction Watch data | Papers and retractions |
 | [DataCite](https://datacite.org/), CC0 | Preprints of arXiv |
 | [OSV](https://osv.dev/) and [deps.dev](https://deps.dev/), CC BY 4.0 | Known flaws and released versions |
+| [Elpriset just nu.se](https://www.elprisetjustnu.se/elpris-api) and [Hva koster strømmen.no](https://www.hvakosterstrommen.no/strompris-api), open for any use | Power prices in Sweden and Norway |
 | [California ISO](https://oasis.caiso.com/), [New York ISO](https://www.nyiso.com/), and SMARD.de of the Bundesnetzagentur, directly or through [Energy-Charts](https://www.energy-charts.info/), CC BY 4.0 | Power prices |
 | [Elexon](https://www.elexon.co.uk/bsc/data/balancing-mechanism-reporting-agent/copyright-licence-bmrs-data/): contains BMRS data © Elexon Limited copyright and database right 2026 | Power prices of Great Britain |
 | [New York Fed](https://www.newyorkfed.org/markets/reference-rates), [ECB](https://data.ecb.europa.eu/), [Bank of England](https://www.bankofengland.co.uk/boeapps/database/) (Open Government Licence v3.0), [Federal Reserve H.15](https://www.federalreserve.gov/releases/h15/) | Interest rates |
