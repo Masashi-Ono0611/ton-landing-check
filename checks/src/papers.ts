@@ -109,16 +109,19 @@ export async function papers(q: { query: string }, first_ms = FIRST, all_ms = AL
   if (!want.length) throw new InputError('Give a topic with at least one specific word.');
   const p = new URLSearchParams({ 'query.bibliographic': want.join(' '), rows: '25', select: FIELDS, ...(since ? { filter: `from-pub-date:${since}` } : {}) });
   type Page = { message: { 'total-results': number; items: Work[] } };
-  const byTitle = new URLSearchParams({ 'query.title': text, rows: '10', select: FIELDS });
+  // "Who wrote the paper X, and when?": only X is a title. The words around it lead the search to other papers.
+  const title = /["“]([^"”]{4,})["”]|(?<![\p{L}\p{N}])['‘]([^'’]{8,}?)['’](?![\p{L}\p{N}])/u.exec(text)?.slice(1).find(Boolean) ?? /^\s*(?:who (?:wrote|authored|published)|when was)\s+(?:the\s+)?(?:(?:famous|original|classic)\s+)?(?:(?:paper|article|study)\s+)?(.{8,}?)(?:,?\s+(?:and|published|written)\b\s*(?:when|where|in (?:which|what) year|published)?[^?]{0,20})?\s*\??$/i.exec(raw)?.[1] ?? text;
+  const byTitle = new URLSearchParams({ 'query.title': title, rows: '10', select: FIELDS });
   // arXiv takes up to 20 seconds, so it starts now. Crossref wants one question at a time.
-  const waiting = until(end, 'DataCite', arxiv(want, text)).catch(() => null);
+  const waiting = until(end, 'DataCite', arxiv(want, title === text ? text : `"${title}"`)).catch(() => null);
   let lost: unknown = null;
   const r = await until(Math.min(start + first_ms, end), 'Crossref', grabJson<Page>(`${HOST}?${p}`, {}, 25, 4, 2000)).catch((e) => { lost = e; return null; });
   const titled = lost ? null : await until(end, 'Crossref', grabJson<Page>(`${HOST}?${byTitle}`, {}, 25, 3, 2000)).catch(() => null);
   const main = Array.isArray(r?.message?.items) ? r.message.items : null;
   const seen = new Set<string>();
   // The question can hold the whole title of one paper. That paper comes first.
-  const asked = ` ${plain(text)} `, quoted = [...text.matchAll(/["“]([^"”]{4,})["”]|(?<![\p{L}\p{N}])['‘]([^'’]{8,}?)['’](?![\p{L}\p{N}])/gu)].map((m) => plain(m[1] ?? m[2]!));
+  const asked = ` ${plain(text)} `, quoted = [...text.matchAll(/["“]([^"”]{4,})["”]|(?<![\p{L}\p{N}])['‘]([^'’]{8,}?)['’](?![\p{L}\p{N}])/gu)]
+    .map((m) => plain(m[1] ?? m[2]!)); if (!quoted.length && title !== text) quoted.push(plain(title));
   const full = (w: Work) => { const t = plain(w.title?.[0] ?? ''); return !!t && (` ${t} ` === asked || quoted.includes(t)); };
   const named = (w: Work) => { const t = plain(w.title?.[0] ?? ''); return full(w) || (t.split(' ').length >= 3 && asked.includes(` ${t} `)); };
   // "The 1953 paper by Watson and Crick": the year and the authors choose among works with one title. A later reprint or a review is not that paper.

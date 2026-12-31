@@ -62,7 +62,7 @@ import { upptime } from './upptime.ts';
 import { papers } from './papers.ts';
 import { binOf, listed, payment } from './payment.ts';
 import { fromPublished, onTime, promised } from './ontime.ts';
-import { allowance, dmarcSaid, ibanSaid, rateSaid, ratio, scoreOver } from './premise.ts';
+import { allowance, coldSaid, dmarcSaid, ibanSaid, rateSaid, ratio, scoreOver } from './premise.ts';
 import { UnknownPlace, countryOf, type Cities } from './place.ts';
 import { power } from './power.ts';
 import { COINS, price, readFeed, type Open } from './price.ts';
@@ -189,7 +189,7 @@ export const twoSums = (s: string): { invoice: string; ledger: string; named?: s
   return a && b && a.at !== b.at && !new RegExp(String.raw`[-−–(]\s?(?:(?:[$€£]|(?:${CUR})\b)\s?)?\d`, 'i').test(s) && !/\b(?:minus|negative|credit note|respectively)\b/i.test(s) && (s.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).length === 2 ? { invoice: a.text, ledger: b.text, ...(/\binvoice\b/i.test(s) ? {} : { named: bank! }) } : null;
 };
 /** A flight number alone names no airport. The question often does: "from Seattle (SEA) to San Francisco (SFO)". */
-export const airportsIn = (field: string, s: string): string => { const ports = [...new Set(s.match(/\b(?!FAA|USA|ETA|ETD|UTC|GMT|EST|PST|CST|MST|EDT|PDT|TSA|ATC|NAS|IFR|VFR|AND|THE|ARE|FOR)[A-Z]{3}\b/g) ?? [])]; if (/^\s*[A-Z]{3}\s*$/.test(field) && ports.length > 1 && ports.length < 6 && ports.includes(field.trim()) && !/\bto\b/i.test(s)) return ports.join(', '); if (/\b[A-Z]{3}\b/.test(field)) return field; const m = /\b(?!FAA|USA|ETA|ETD|UTC|EST|PST|CST|TSA)([A-Z]{3})\b[^.?]*?\bto\b[^.?]*?\b(?!FAA|USA|ETA|ETD|UTC|EST|PST|CST|TSA)([A-Z]{3})\b/.exec(s); return m ? `${/^[A-Z0-9]{2}\s?\d{1,4}$/.test(field) ? `${field} ` : ''}${m[1]} to ${m[2]}` : field || (/\b(?:airports?|flights?|delays?|FAA)\b/i.test(s) ? s.slice(0, 300) : ''); };
+export const airportsIn = (field: string, s: string): string => { const ports = [...new Set(s.match(/\b(?!FAA|USA|ETA|ETD|UTC|GMT|EST|PST|CST|MST|EDT|PDT|TSA|ATC|NAS|IFR|VFR|AND|THE|ARE|FOR)[A-Z]{3}\b/g) ?? [])]; if (/^\s*[A-Z]{3}\s*$/.test(field) && ports.length > 1 && ports.length < 6 && ports.includes(field.trim()) && !/\bto\b/i.test(s)) return ports.join(', '); if (/\b[A-Z]{3}\b/.test(field)) return field; const m = /\b(?!FAA|USA|ETA|ETD|UTC|EST|PST|CST|TSA)([A-Z]{3})\b[^.?]*?\bto\b[^.?]*?\b(?!FAA|USA|ETA|ETD|UTC|EST|PST|CST|TSA)([A-Z]{3})\b/.exec(s); return m ? `${/^[A-Z0-9]{2}\s?\d{1,4}$/.test(field) ? `${field} ` : ''}${m[1]} to ${m[2]}` : field || (/\b(?:airports?|flights?|delays?|FAA|ground (?:stop|delay)s?)\b/i.test(s) ? s.slice(0, 300) : ''); };
 /** What a name of a field means, where the name alone misled the model. */
 /** The model can miss a place or be silent. "in Lisbon tomorrow" names it by its form: a name with a capital behind "in", "at", "for" or "near". */
 export const placeIn = (s: string): string | null => {
@@ -227,14 +227,18 @@ export const sameFirm = (said: string, have: string): boolean | null => { const 
 const SIZE_: Record<string, number> = { thousand: 1e3, million: 1e6, billion: 1e9, trillion: 1e12 };
 /** "Was it above 100 million?" gets a yes or a no before the figure. */
 export function against(asked: string, a: Answer, have: unknown, unit = ''): Answer {
-  const all = [...asked.matchAll(/\b(below|under|less than|fewer than|lower than|above|over|more than|higher than|at least|exceed(?:s|ed)?)\s+(?:US)?\$?\s?(\d[\d,]*(?:\.\d+)?)\s*(thousand|million|billion|trillion)?(?!\w|[.,]\d)/gi)], m = all[0]; if (all.length !== 1 || !m || typeof have !== 'number' || !/^\s*(?:is|was|were|did|does|has|had)\b|\b(?:right|correct|true|n't (?:it|they))\s*\?\s*$|\b(?:is|does|was|are)n['’]t (?:it|they)\s*\?\s*$/i.test(asked)) return a;
+  const why = /^\s*(?:why|since when|how long)\b/i.test(asked), all = [...asked.matchAll(/\b(below|under|less than|fewer than|lower than|above|over|more than|higher than|at least|exceed(?:s|ed)?)\s+(?:US)?\$?\s?(\d[\d,]*(?:\.\d+)?)\s*(thousand|million|billion|trillion)?(?!\w|[.,]\d)/gi)], m = all[0]; if (all.length !== 1 || !m || typeof have !== 'number' || !why && !/^\s*(?:is|was|were|did|does|has|had)\b|\b(?:right|correct|true|n't (?:it|they))\s*\?\s*$|\b(?:is|does|was|are)n['’]t (?:it|they)\s*\?\s*$/i.test(asked)) return a;
+  // A price is no percentage, no change and no market value.
+  if (unit === ' dollars' && (/^\s*(?:%|per ?cent|points?|shares?|coins?|days?|years?)/i.test(asked.slice(m.index + m[0].length)) || /\b(?:rise|rose|risen|fell|fall(?:en)?|gain\w*|los[et]\w*|drop\w*|chang\w*|up|market (?:cap|value)|volume|dividend|earnings|revenue)\b/i.test(asked))) return a;
   if (/\bnot\b|n['’]t\b/i.test(asked.slice(0, m.index))) return a; // a "yes" to a negated question can be read both ways
   const line = Number(m[2]!.replace(/,/g, '')) * (SIZE_[m[3]?.toLowerCase() ?? ''] ?? 1), low = /below|under|less|fewer|lower/i.test(m[1]!), yes = low ? have < line : /least/i.test(m[1]!) ? have >= line : have > line;
-  return { ...a, stated: line, stated_is_right: yes, answer: `${yes ? 'Yes' : 'No'}: ${have.toLocaleString('en-US', { maximumFractionDigits: 3 })}${unit} is ${have === line ? 'exactly' : have < line ? 'below' : 'above'} ${line.toLocaleString('en-US')}${unit}. ${a.answer}` };
+  if (why && yes) return a;
+  return { ...a, stated: line, stated_is_right: yes, answer: `${why ? 'That is not so' : yes ? 'Yes' : 'No'}: ${have.toLocaleString('en-US', { maximumFractionDigits: 3 })}${unit} is ${have === line ? 'exactly' : have < line ? 'below' : 'above'} ${line.toLocaleString('en-US')}${unit}. ${a.answer}` };
 }
 /** "Is its CVSS score only 5.0?" */
 export function scoreSaid(question: string, a: Answer): Answer {
   const asked = question.replace(/\bCVSS\s*(?:v|version\s*)?[234]\.[01]\b/gi, 'CVSS').replace(/\bCVE-\d{4}-\d{4,7}\b/gi, 'it'); // the version is no score, and neither is the id
+  if (/\bnot\b|n['’]t\b/i.test(asked)) return a;
   const m = /\b(?:cvss|score)\b[^.?!\d]{0,20}?(?:is|of|was|only|at)?\s+(?:only\s+|just\s+)?(\d{1,2}\.\d)(?![\d.]*\d)/i.exec(asked); if (!m || !/^\s*(?:is|was|does|did|are)\b/i.test(asked) || typeof a.cvss_score !== 'number') return a;
   const v = Number(m[1]), hit = ((Array.isArray(a.all_scores) ? a.all_scores : []) as { score: number; version: string }[]).find((z) => z.score === v);
   return { ...a, stated: v, stated_is_right: !!hit, answer: `${hit ? `Yes, a score of ${v.toFixed(1)} stands in the record (CVSS ${hit.version})` : `No, the score is not ${v.toFixed(1)} but ${a.cvss_score.toFixed(1)}`}. ${a.answer}` };
@@ -557,7 +561,7 @@ export class Checker {
       const w = get('question') || get('ticker'), names = sharesIn(w) as [string, string], [x, y] = await Promise.all(names.map((ticker) => stock({ ticker }, readFeed(this.open))));
       a = joined(names, x!, y!, typeof x!.price_usd === 'number' && typeof y!.price_usd === 'number' ? lead(w, names, x!.price_usd, y!.price_usd, 'higher per share', (n) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`) : '');
     }
-    else if (pathname === '/stock') { a = await stock({ ticker: get('ticker') }, readFeed(this.open)); const w = a.status === 'ok' ? worth(get('question'), String(a.ticker), true) : null; if (w) a = await this.sum(a, w, String(a.ticker), 'shares'); }
+    else if (pathname === '/stock') { a = await stock({ ticker: get('ticker') }, readFeed(this.open)); const w = a.status === 'ok' ? worth(get('question'), String(a.ticker), true) : null; if (w) a = await this.sum(a, w, String(a.ticker), 'shares'); else a = against(get('question'), a, a.price_usd, ' dollars'); }
     else if (pathname === '/fx') { const p = !get('from_currency') || !get('to_currency') ? pairOf(get('question')) : null; a = await fx(p ? { ...p, amount: get('amount') || p.amount } : { from_currency: get('from_currency'), to_currency: get('to_currency'), amount: get('amount') }, sources(this.open)); a = rateSaid(get('question'), a); }
     else if (pathname === '/macro') {
       // "In 2013, and how does it compare with 2007?" asks for two years.
@@ -628,7 +632,7 @@ export class Checker {
       a = none < 0 ? two[0]! : { ...two[none]!, status: 'one_place_missing', answer: `Not compared: we have no temperature for ${twoPlaces(get('question'))![none]} now. ${two.map((x) => x.answer).join(' ')}` };
       if (typeof t[0] === 'number' && typeof t[1] === 'number') { const d = Math.round((t[0] - t[1]) * 10) / 10, sure = two.every((x) => x.measured === true); a = { ...two[0]!, results: two.map(({ answer: _, ...x }) => x), difference_c: d, answer: `${!d ? `${at[0]} and ${at[1]} have the same temperature now` : `It is ${Math.abs(d)}°C warmer in ${at[d > 0 ? 0 : 1]} than in ${at[d > 0 ? 1 : 0]} now`}${sure || Math.abs(d) >= 2 || !d ? '' : ', but the values are too close to be sure'}. ${two.map((x) => x.answer).join(' ')}` }; }
     }
-    else if (pathname === '/temperature') a = await this.place(get('location'), async (location) => temperature({ location }, await this.load<Cities>('cities.json'), Date.now(), this.open));
+    else if (pathname === '/temperature') a = await this.place(get('location'), async (location) => temperature({ location }, await this.load<Cities>('cities.json'), Date.now(), this.open)).then((r) => coldSaid(get('question'), r));
     else if (pathname === '/grammar') a = await grammar({ text: q.get('text') ?? '' }, asker(this.env.AI));
     else if (pathname === '/extract') a = await extract({ content: q.get('content') ?? '', fields: get('fields') }, asker(this.env.AI));
     else if (pathname === '/moderate') a = await moderate({ text: q.get('text') ?? '' }, asker(this.env.AI));

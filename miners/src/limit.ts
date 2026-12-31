@@ -61,6 +61,20 @@ export function stated<T extends object>(asked: string, field: string, what: str
   const v = Number(m[0]![1]!.replace(/,/g, '')) * (SIZE[m[0]![2]?.toLowerCase() ?? ''] ?? 1), exact = /\b(?:exactly|precisely)\b/i.test(asked), ok = exact ? v === have : Math.abs(v - have) <= Math.abs(have) * 0.005;
   return { ...a, stated: v, stated_is_right: ok, answer: `${ok ? 'Yes' : 'No'}: the ${what} is ${ok ? (v === have ? '' : 'about ') : 'not '}${v.toLocaleString('en-US')}${ok ? '' : ` but ${have.toLocaleString('en-US')}`}. ${(a as Record<string, unknown>).answer}` };
 }
+/** "0x... holds no ETH at all, right?" */
+export function emptySaid<T extends object>(asked: string, a: T): T {
+  const r = a as Record<string, unknown>, n = typeof r.balance === 'number' ? r.balance : NaN; if (!/\b(?:holds?|has|have|contains?|with)\s+no\b|\b(?:is|was)\b[^.?]{0,80}\bempty\b/i.test(asked) || /\bnot\b|n['’]t\s+(?:empty|hold|have)/i.test(asked) || !Number.isFinite(n)) return a;
+  // Zero of one coin does not make a wallet empty: it can hold others.
+  const wide = /\bempty\b|\bno\s+(?:coins|tokens|money|funds|assets|balance)\b/i.test(asked); if (n === 0 && wide) return { ...a, answer: `It holds no ${String(r.token_symbol ?? 'coin of this kind')}. We did not look for other tokens, so we cannot call it empty. ${r.answer}` };
+  return { ...a, premise_is_right: n === 0, answer: `${n === 0 ? `Yes, it holds no ${String(r.token_symbol ?? 'coin of this kind')}.` : 'No, it is not empty.'} ${r.answer}` };
+}
+/** "It pays 25% on USDC, doesn't it?" */
+export function rateSaid<T extends object>(asked: string, field: string, what: string, a: T): T {
+  const have = (a as Record<string, unknown>)[field], all = [...asked.matchAll(/\b(?:pays?|paying|yields?|earns?|is|at|of|returns?|offers?|gives?)\s+(?:about\s+|around\s+|only\s+|still\s+|exactly\s+)?(\d+(?:\.\d+)?)\s*(?:%|per ?cent)/gi)], claim = /^\s*(?:is|was|does|do|did)\b|\b(?:right|correct|true|(?:is|does|do|was)n['’]t (?:it|they))\s*\?\s*$/i.test(asked);
+  if (all.length !== 1 || !claim || typeof have !== 'number' || !Number.isFinite(have) || /\bnot\b|n['’]t\b/i.test(asked.slice(0, all[0]!.index))) return a;
+  const v = Number(all[0]![1]), digits = (all[0]![1]!.split('.')[1] ?? '').length, ok = Math.abs(v - have) <= (/\b(?:exactly|precisely)\b/i.test(asked) ? 0.5 * 10 ** -Math.max(digits, 2) : digits ? 0.5 * 10 ** -digits : Math.min(0.5, have * 0.05));
+  return { ...a, stated: v, stated_is_right: ok, answer: `${ok ? 'Yes' : 'No'}: the ${what} is ${ok ? 'about ' : 'not '}${v}%${ok ? '' : ` but ${Number(have.toPrecision(3))}%`}. ${(a as Record<string, unknown>).answer}` };
+}
 /** "Which token was swapped in it?" when the transaction holds no contract call at all. */
 export function noSwap<T extends object>(asked: string, a: T): T {
   const r = a as Record<string, unknown>; if (!/\b(?:swap\w*|uniswap|dex|traded|NFT|mint\w*|token)\b/i.test(asked) || !/\bgas used 21000\b/.test(String(r.answer)) || !/\b0 events logged\b/.test(String(r.answer)) || r.tx_status !== 'succeeded') return a;
