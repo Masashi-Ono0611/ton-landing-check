@@ -73,7 +73,7 @@ async function pagesOf(names: string[]): Promise<string[]> {
 }
 /** Pages that hold the words, wherever they are. */
 async function holders(host: string, quote: string, whole = false): Promise<string[]> {
-  const w = words(quote), rows: string[][] = []; for (let i = 0; i < w.length; i += 9) rows.push(w.slice(i, i + 9)); const use = whole ? rows : rows.slice(0, 1); if (use.length > 8) return []; const r = await ask<Pages>(host, { list: 'search', srlimit: '6', srprop: '', srsearch: use.map((x) => `"${x.join(' ')}"`).join(' ') }); return (r?.query?.search ?? []).map((x) => x.title).filter((t) => !/^(?:January|February|March|April|May|June|July|August|September|October|November|December) \d|^Wikiquote:|^User:/.test(t));
+  const w = words(quote), rows: string[][] = []; for (let i = 0; i < w.length; i += 9) rows.push(w.slice(i, i + 9)); const use = whole ? rows : rows.slice(0, 1); if (use.length > 8) return []; const r = await ask<Pages>(host, { list: 'search', srlimit: '12', srprop: '', srsearch: use.map((x) => `"${x.join(' ')}"`).join(' ') }); return (r?.query?.search ?? []).map((x) => x.title).filter((t) => !/^(?:January|February|March|April|May|June|July|August|September|October|November|December) \d|^Wikiquote:|^User:/.test(t));
 }
 
 export type Verdict = { apart?: boolean; named: string[]; own: Found | null; other: Found | null; book: { loose: boolean; title: string; url: string; line: string; cut: boolean } | null };
@@ -111,10 +111,13 @@ export async function speaker(quote: string, about: string): Promise<Verdict> {
     const whole = !all || !!lay(quote, all) && lay(quote, all)!.share >= 0.98 && !lay(quote, all)!.changes.length, loose = !all && want.length > 9;
     if (whole) return { named, own, other: null, book: { loose, title: book, url: link(HOST.source, book), line, cut: !!line && cutOff(line, want) } };
   }
-  const rest = (await holders(HOST.quote, quote)).filter((t) => !named.includes(t)).slice(0, 6), seen = (await Promise.all(rest.map((t) => text(t).catch(() => null)))).flatMap((p) => { const f = p && onPage(quote, p); return f && f.share >= 0.9 ? [f] : []; });
+  const rest = (await holders(HOST.quote, quote)).filter((t) => !named.includes(t)).slice(0, 10), seen = (await Promise.all(rest.map((t) => text(t).catch(() => null)))).flatMap((p) => { const f = p && onPage(quote, p); return f && f.share >= 0.9 ? [f] : []; });
   // Many pages repeat a famous line. The remarks of the others name the one who said it first.
   const votes = (f: Found) => (/[:(]|\bof\b|^List\b/.test(f.page) ? 0 : seen.filter((x) => x !== f && x.kind === 'sourced' && !/\b(?:incorrectly|wrongly|falsely|mis)\s?-?attributed\b|\bmisattributed\b/i.test(x.note) && credits(x, [f.page])).length);
-  return { named, own, other: seen.sort((a, b) => (a.kind === 'misattributed' ? 1 : 0) - (b.kind === 'misattributed' ? 1 : 0) || votes(b) - votes(a) || (a.kind === 'sourced' ? 0 : 1) - (b.kind === 'sourced' ? 0 : 1) || b.share - a.share)[0] ?? null, book: null };
+  // No name was given, and two people have the line. The one whose name stands near it on more pages is the better known source.
+  const near = new Map<string, number>(), rivals = names.length ? [] : seen.filter((f) => f.kind === 'sourced' && !/^List\b|\((?:[^)]*\b)?(?:film|book|novel|album|song|series|play|musical|game|show|season)\b[^)]*\)/i.test(f.page)).slice(0, 5);
+  if (rivals.length > 1) await Promise.all(rivals.map(async (f) => { const r = await ask<{ query?: { searchinfo?: { totalhits?: number } } }>(HOST.quote, { list: 'search', srlimit: '1', srprop: '', srsearch: `"${words(quote).slice(0, 9).join(' ')}" "${f.page.replace(/\s*\(.*\)$/, '')}"` }).catch(() => null); near.set(f.page, r?.query?.searchinfo?.totalhits ?? 0); }));
+  return { named, own, other: seen.sort((a, b) => (a.kind === 'misattributed' ? 1 : 0) - (b.kind === 'misattributed' ? 1 : 0) || votes(b) - votes(a) || (near.get(b.page) ?? 0) - (near.get(a.page) ?? 0) || (a.kind === 'sourced' ? 0 : 1) - (b.kind === 'sourced' ? 0 : 1) || b.share - a.share)[0] ?? null, book: null };
 }
 
 /** The quote and the words around it. */

@@ -160,6 +160,9 @@ export async function rates(q: { rate: string; question?: string }, read: ReadRa
   // "Our UK treasury dashboard" is a team and no kind of debt.
   const t = clean(q.rate, 300).replace(/\btreasury (?=(?:dashboard|team|desk|department|report|system|policy|model|function|page)s?\b)/gi, '');
   if (!t) throw new InputError('Give "rate", for example SOFR, federal funds, ECB deposit rate or SONIA.');
+  // Two rates of the ECB in one question.
+  const ecb = ([['main refinancing', /main refinanc\w*|\brefi\b/i], ['deposit facility', /deposit (?:facility|rate)/i], ['marginal lending', /marginal lending/i]] as const).filter(([, r]) => r.test(q.question || t));
+  if (ecb.length > 1 && /\b(?:ecb|euro\w*)\b/i.test(q.question || t)) { const rest = ecb.reduce((s, [, r]) => s.replace(new RegExp(r.source, 'gi'), ' '), q.question || t), all = await Promise.all(ecb.map(([n]) => rates({ rate: `ECB ${n} rate`, question: rest }, read, now))); return { ...all[0]!, rates: all.map((a, i) => ({ rate: ecb[i]![0], rate_pct: a.rate_pct, date: a.date })), answer: all.map((a) => a.answer).join(' ') }; }
   const as_of = new Date(now).toISOString();
   const none = { rate_pct: null, rate_low_pct: null, date: null, source: null, as_of };
   const kinds = plain(t) && /\b(average|avg)\b/i.test(t) && /\btreasury\b/i.test(t) && !/canad/i.test(t) ? DEBTS.filter(([r]) => r.test(t)).map(([, x]) => x) : [];
