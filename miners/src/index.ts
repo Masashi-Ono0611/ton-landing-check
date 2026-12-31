@@ -78,6 +78,8 @@ export async function reply(req: Request, res: Response, checks: NonNullable<Env
     const r = await checks.fetch(`https://checks.local/reply?${new URLSearchParams({ for: pathname, question, status: String(own.status ?? 'not_checked'), finding })}`), a = await r.json() as Record<string, unknown>;
     if (!r.ok || !['from_your_facts', 'facts_not_enough'].includes(String(a.status))) return res;
     const looked = res.ok && !['not_checked', 'source_not_available'].includes(String(own.status));
+    // The question alone was not enough, but we read the pools: that finding is the answer.
+    if (looked && a.status === 'facts_not_enough') return res;
     return json({ ...own, error: undefined, ...a, ...(looked && { answer: `${a.answer} Our own check: ${own.answer}`, source: `${a.source}. Also: ${own.source ?? 'public nodes'}` }) });
   } catch (e) { console.error('reply', String(e)); return res; }
 }

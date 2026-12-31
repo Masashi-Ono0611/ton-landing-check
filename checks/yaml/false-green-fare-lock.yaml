@@ -56,5 +56,3 @@ intent_mapping:
     input:
       question: { from: question }
       booking: { from: booking }
-    output:
-      answer: { how: "The whole reply, word for word. It is one text." }

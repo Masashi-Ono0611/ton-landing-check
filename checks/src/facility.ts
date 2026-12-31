@@ -40,15 +40,17 @@ type Role = 'it' | 'total' | 'cooling' | 'other';
 const ROLE: [Role, RegExp][] = [
   ['total', /\b(?:total|facility|whole|entire|utility|site|incoming|overall|building)\b(?! (?:it|cooling)\b)/g],
   ['it', /\b(?:it|servers?|compute|computing|equipment)\b/g],
-  ['cooling', /\b(?:cooling|chillers?|crac|crah|fans?|ups|losses|lighting|overhead)\b/g],
+  ['cooling', /\b(?:cooling|chillers?|crac|crah|fans?|ups|losses|lights?(?! load)|lighting|overhead)\b/g],
 ];
 /** The role that stands nearest to a number: right after it with "of", or before it. */
-function role(before: string, after: string): Role {
+function role(before: string, after: string, more: boolean): Role {
   const near = /^\s*(?:(?:of|for|in|at|by|as|on|is|was)\s+)?(?:(?:the|all|its)\s+)*(\w+)/.exec(after)?.[1] ?? '';
   for (const [r, re] of ROLE) if (near && new RegExp(re.source).test(near)) return r;
   let best: Role = 'other', at = -1;
   for (const [r, re] of ROLE) for (const m of before.matchAll(re)) if (m.index! > at) { at = m.index!; best = r; }
   if (at >= 0) return best;
+  // "offices 50 kW, IT 1,000 kW": what stands after the comma names the next number.
+  const parts = after.split(/[,;]/); if (more && parts.length > 1) after = parts.slice(0, -1).join(' ');
   at = Infinity; for (const [r, re] of ROLE) for (const m of after.matchAll(re)) if (m.index! < at) { at = m.index!; best = r; }
   return best;
 }
@@ -60,7 +62,7 @@ export function said(text: string): Said {
   const all = [...t.matchAll(/(\d+(?:\.\d+)?)\s*(mwh|kwh|gwh|mw|kw|w|watts?|kilowatts?|megawatts?)\b(?!\s*(?:\/|per)\s*(?:rack|cabinet|m2|sq))/g)], out: Said = { pue: pues[0] ?? (back ? num(back[1]!) : null), total: null, it: null, cooling: [], other: [], energy: all.some((m) => m[2]!.endsWith('h')), temps: [], humidity: null, rack: null, fuel: null };
   all.forEach((m, i) => {
     const u = m[2]!, kw = num(m[1]!) * (u.startsWith('g') ? 1e6 : u.startsWith('m') ? 1000 : u.startsWith('k') ? 1 : 0.001), prev = all[i - 1], next = all[i + 1];
-    const r = role(t.slice(Math.max(0, prev ? prev.index! + prev[0].length : 0, m.index! - 70), m.index!), t.slice(m.index! + m[0].length, Math.min(next ? next.index! : t.length, m.index! + m[0].length + 45)));
+    const r = role(t.slice(Math.max(0, prev ? prev.index! + prev[0].length : 0, m.index! - 70), m.index!), t.slice(m.index! + m[0].length, Math.min(next ? next.index! : t.length, m.index! + m[0].length + 45)), !!next);
     if (r === 'total') out.total ??= kw; else if (r === 'it') out.it ??= kw; else if (r === 'cooling') out.cooling.push(kw); else out.other.push(kw);
   });
   // Power and energy do not divide into a PUE.
@@ -128,7 +130,7 @@ function lulea(text: string, data: Lulea, base: Record<string, unknown>): Answer
 /** The named parts of the power, "UPS losses = 60 kW", against the total. Null when fewer than two parts stand there. */
 export function balance(text: string, total: number | null, it: number | null): string | null {
   if (total === null || it === null || /\b(?:includ|incl\b|of which|contain)/i.test(text)) return null;
-  const t = text.toLowerCase().replace(/(\d),(?=\d{3}(?!\d))/g, '$1'), rows = [...t.matchAll(/\b(ups(?: loss(?:es)?)?|cooling|chillers?|lighting(?:\s*(?:\/|and|&)\s*misc\w*)?|misc\w*|(?:power )?distribution(?: loss(?:es)?)?|transformer(?: loss(?:es)?)?|fans?|pumps?|security|offices?)\s*(?:power|load)?\s*(?:=|:|is|of|at)?\s*(\d+(?:\.\d+)?)\s*(mw|kw)\b/g)].map((m) => ({ name: m[1]!, kw: num(m[2]!) * (m[3] === 'mw' ? 1000 : 1) })).filter((x, i, all) => { const h = all.length / 2, same = (k: number) => all[k]!.name === all[k + h]!.name && all[k]!.kw === all[k + h]!.kw; return !(Number.isInteger(h) && i >= h && Array.from({ length: h }, (_, k) => k).every(same)); }); // both fields can hold the whole list; two equal chillers in one list stay two
+  const t = text.toLowerCase().replace(/(\d),(?=\d{3}(?!\d))/g, '$1'), rows = [...t.matchAll(/\b(ups(?: loss(?:es)?)?|cooling|chillers?|light(?:s|ing)?(?:\s*(?:\/|and|&)\s*misc\w*)?|misc\w*|(?:power )?distribution(?: loss(?:es)?)?|transformer(?: loss(?:es)?)?|fans?|pumps?|security|offices?)\s*(?:power|load)?\s*(?:=|:|is|of|at)?\s*(\d+(?:\.\d+)?)\s*(mw|kw)\b/g)].map((m) => ({ name: m[1]!, kw: num(m[2]!) * (m[3] === 'mw' ? 1000 : 1) })).filter((x, i, all) => { const h = all.length / 2, same = (k: number) => all[k]!.name === all[k + h]!.name && all[k]!.kw === all[k + h]!.kw; return !(Number.isInteger(h) && i >= h && Array.from({ length: h }, (_, k) => k).every(same)); }); // both fields can hold the whole list; two equal chillers in one list stay two
   if (rows.length < 2 || new Set(rows.map((x) => x.name)).size < rows.length) return null;
   const sum = it + rows.reduce((n, x) => n + x.kw, 0), gap = round(total - sum, 3), line = `${round(it, 3)} (IT) + ${rows.map((x) => `${round(x.kw, 3)} (${x.name.replace(/^ups/, 'UPS')})`).join(' + ')} = ${round(sum, 3)} kW`;
   return Math.abs(gap) <= total * 0.001 ? `The parts balance: ${line}, which is the stated total.` : `The parts do not balance: ${line}, but the stated total is ${round(total, 3)} kW. ${gap > 0 ? `${gap} kW are not explained` : `The parts are ${-gap} kW more than the total`}.`;

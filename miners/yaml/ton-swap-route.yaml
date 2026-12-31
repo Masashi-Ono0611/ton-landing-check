@@ -80,5 +80,3 @@ intent_mapping:
       amount: { from: amount }
       chain: { from: chain }
       question: { from: question }
-    output:
-      answer: { how: "The whole reply, word for word. It is one text." }

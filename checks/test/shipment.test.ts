@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { forgetNews } from '../src/news.ts';
-import { baseOf, canals, dayIn, lane, modeOf, shipment } from '../src/shipment.ts';
+import { baseOf, canals, dayIn, lane, modeOf, repeats, shipment } from '../src/shipment.ts';
 import type { Cities } from '../src/place.ts';
 
 const now = Date.UTC(2026, 11, 30, 0), none: Cities = { zones: [], rows: [] };
@@ -35,11 +35,16 @@ describe('/shipment', () => {
   });
   it('shows the start and each step, and does not count what the text denies', async () => {
     vi.stubGlobal('fetch', async () => new Response('', { status: 404 }));
-    const a = await shipment({ shipment: 'container held at customs' }, none, now); expect(a.risk_level).toBe('severe'); expect(a.answer).toMatch(/48\.2%/); expect(a.answer).toMatch(/we did not check it/);
+    const a = await shipment({ shipment: 'container held at customs' }, none, now); expect(a.risk_level).toBe('severe'); expect(a.estimate_basis).toMatch(/48\.2%/); expect(a.answer).toMatch(/^Severe risk of delay: about \d\d%\. Main factors: /); expect(a.answer).toMatch(/we did not check them/);
     const b = await shipment({ shipment: 'container, no congestion reported' }, none, now); expect((b.factors as string[]).some((f) => f.startsWith('congestion:'))).toBe(false); expect(b.delay_probability as number).toBeLessThan(0.52);
     const e = await shipment({ shipment: 'Baltic ferry / short-sea berth Rotterdam (NLRTM) to Helsinki (FIHEL) under calm winds (12 km/h) and open port congestion status' }, none, now); expect(e.risk_level).toBe('low'); expect(e.lane).toEqual(['Rotterdam', 'Helsinki']);
     expect((await shipment({ shipment: 'ferry, no available berths' }, none, now)).delay_probability).toBe(0.2); expect((await shipment({ shipment: 'Ro-Ro shipment' }, none, now)).delay_probability).toBe(0.2); expect(lane('truck from Atlantic City to Boston')).toEqual(['Atlantic City', 'Boston']);
     const g = await shipment({ shipment: 'furniture shipment from overseas' }, none, now); expect(g.risk_level).toBe('moderate'); expect((g.factors as string[]).join()).toMatch(/ISPM 15/); expect(g.answer).toMatch(/customs holds/);
+    const h = await shipment({ shipment: 'truck in a storm, no flooding' }, none, now); expect(h.answer).toMatch(/Main factors: storm, which/); expect(h.answer).not.toMatch(/flood/);
+    expect((await shipment({ shipment: 'UPS parcel from Seattle to a local shop in Boston' }, none, now)).mode).toBe('parcel'); expect((await shipment({ shipment: 'UPS parcel from london to paris for a local shop' }, none, now)).mode).toBe('parcel');
+    const r = await shipment({ shipment: 'Reefer container of avocados (Callao, Peru → Antwerp); sea conditions normal, Antwerp uncongested.' }, none, now); expect(r.lane).toEqual(['Callao, Peru', 'Antwerp']); expect(r.delay_probability as number).toBeLessThan(0.3); expect(r.answer).not.toMatch(/queues at the port|bad weather/); expect((await shipment({ shipment: 'container, port is not uncongested' }, none, now)).delay_probability).toBe(0.52); expect((await shipment({ shipment: 'Container shipped by normal sea freight' }, none, now)).delay_probability).toBe(0.52); expect((await shipment({ shipment: 'Container: origin not congested, destination congested' }, none, now)).delay_probability as number).toBeGreaterThan(0.52);
+    expect((await shipment({ shipment: 'Container: origin congestion low, destination congested' }, none, now)).delay_probability as number).toBeGreaterThan(0.52); expect((await shipment({ shipment: 'Container: warehouse uncongested' }, none, now)).delay_probability).toBe(0.52);
+    expect(repeats('Delay risk is 20%, and 52% of shipments require inspection.', 0.52)).toBe(false); expect(repeats('The delay risk is about 52%.', 0.52)).toBe(true); expect(repeats('A delay is likely.', 0.52)).toBe(false);
     const d = await shipment({ shipment: 'truck, customs backlog' }, none, now); expect((d.factors as string[]).filter((f) => /customs problem|congestion/.test(f))).toHaveLength(1);
     const c = await shipment({ shipment: 'goods, ready on 2027-02-10' }, none, now); expect((c.factors as string[]).join()).not.toMatch(/New Year/);
     await expect(shipment({ shipment: ' ?' }, none, now)).rejects.toThrow(/Give "shipment"/);

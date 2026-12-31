@@ -31,5 +31,6 @@ describe('the parts of the load', () => {
   const q = (cool: number) => `Data centre with total power of 1,420 kW, IT load of 1,000 kW, UPS losses of 60 kW, cooling of ${cool} kW, and lighting/misc of 50 kW. Total facility power = 1,420 kW, IT equipment power = 1,000 kW, UPS losses = 60 kW, cooling = ${cool} kW, lighting/misc = 50 kW. Verify PUE and component balance.`;
   const go = (f: string) => ask('Data centre', f);
   it('adds them up once', async () => expect((await go(q(310))).answer).toContain('The parts balance: 1000 (IT) + 60 (UPS losses) + 310 (cooling) + 50 (lighting/misc) = 1420 kW'));
+  it('does not take the light for the IT load', async () => { const r = await go('UPS 60 kW, cooling 310 kW, light 50 kW, IT 1,000 kW, total 1,500 kW. Do the parts add up?'); expect(r.pue).toBe(1.5); expect(r.answer).toContain('80 kW are not explained'); for (const [f, pue] of [['Offices 50 kW, IT 1,000 kW, total 1,500 kW.', 1.5], ['Total 600 kW, IT at light load 500 kW', 1.2], ['1200 kW, the total facility draw, with IT at 1000 kW', 1.2]] as const) expect((await go(f)).pue).toBe(pue); });
   it('names the gap', async () => { const r = await go(q(250)); expect(r.status).toBe('out_of_range'); expect(r.answer).toContain('do not balance'); expect(r.answer).toContain('60 kW are not explained'); });
 });

@@ -56,5 +56,3 @@ intent_mapping:
     input:
       text: { from: text }
       question: { from: question }
-    output:
-      answer: { how: "The whole reply, word for word. It is one text." }

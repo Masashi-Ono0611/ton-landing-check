@@ -72,5 +72,3 @@ intent_mapping:
       text1: { from: text1 }
       text2: { from: text2 }
       text3: { from: text3 }
-    output:
-      answer: { how: "The whole reply, word for word. It is one text." }
