@@ -8,6 +8,8 @@ import { end, fulfilled, many, MODEL, now } from './words.ts';
 const fence = (c: string, language: string | null) => { const t = c.includes('```') ? '~~~~' : '```'; return `${t}${(language ?? '').toLowerCase().replace(/c\+\+/, 'cpp').replace(/c#/, 'csharp').replace(/^.*sql.*$/, 'sql').replace(/[^a-z].*$/, '')}\n${c}\n${t}`; };
 /** Code with its line breaks, without a fence around it. */
 const raw = (v: unknown) => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(/^\s*```[\w+#.-]*\n/, '').replace(/\n```\s*$/, '').replace(/\s+$/, ''): '');
+/** A task that asks for a number or for JSON can come back as one: that is a result too. */
+const made = (v: unknown) => (typeof v === 'number' ? String(v) : v && typeof v === 'object' ? JSON.stringify(v) : raw(v).trim());
 const LONG = 12_000;
 /** The same value, written in another way: other quotation marks, spaces between the items, "true" for "True". A text and a number are not the same. */
 export const same = (a: string, b: string, table = false) => {
@@ -73,7 +75,7 @@ export const task = (q: { task: string }, ask: Ask, pages: (question: string) =>
   let lost = broken(r.parts) + Math.max(0, rows(r.parts).length - 5); const list_ = rows(r.parts).slice(0, 5), ask1 = list_.find((p) => str(p.can) === 'fact' && str(p.look_up).length > 8);
   const found = ask1 ? await pages(clean(str(ask1.look_up), 300)).catch(() => null) : null, known = found && /^answered/.test(String(found.status));
   const parts: Part[] = list_.flatMap((p) => {
-    const part = end(clean(str(p.part), 120)), result = raw(p.result).trim(), can = str(p.can).toLowerCase(); if (!part && !result) { lost++; return []; }
+    const part = end(clean(str(p.part), 120)), result = made(p.result), can = str(p.can).toLowerCase().replace(/^yes[.!]$/, 'yes'); if (!part && !result) { lost++; return []; }
     if (p === ask1 && known) return [{ part, done: true, result: String(found.answer), missing: '' }];
     const boast = ACTED.test(result) && (can !== 'yes' || DEED.test(part)), done = can === 'yes' && !!result && !DEED.test(part) && result.length <= LONG;
     return [{ part, done, result: boast ? '' : result, missing: done ? '' : end(clean(str(p.missing), 200)) || (result.length > LONG ? 'the result is too long to check' : can === 'fact' ? 'a source for this fact' : 'this needs somebody who can act outside of this answer') }];
@@ -83,7 +85,7 @@ export const task = (q: { task: string }, ask: Ask, pages: (question: string) =>
   const c = await ask(`You check finished work against its task. ${FENCE} Form: {"faults":[{"n":1,"fault":"","corrected":""}]}.
 The text has a task and numbered results. Count, calculate and compare again by yourself: number of items, order, lengths, sums, dates, names, format, language, and if something is missing or made up. "faults": only real faults, each with the number of the result, the fault in at most 25 words, and "corrected": the whole corrected result, ready to use. [] if all is right. No remarks on style.`, `Task: ${text}\n\n${parts.map((p, i) => `Result ${i + 1} (${p.part}):\n${p.result || '(none)'}`).join('\n\n')}`, 'faults', 'think').catch(() => null);
   let mended = 0; const doubts: string[] = [];
-  for (const f of c ? rows(c.faults) : []) { const p = parts[Number(f.n) - 1], fault = end(clean(str(f.fault), 200)), better = raw(f.corrected).trim(); if (!p?.done || !fault || (p.result === String(found?.answer))) continue; if (better && !ACTED.test(better)) { const old = p.result, fresh = better.replace(/^\s*Result \d+[^\n]*:\s*\n/, ''); for (const x of parts) if (x !== p && !x.done && old.length > 12) x.result = x.result.split(old).join(fresh); p.result = fresh; mended++; } else { p.done = false; p.missing = fault; doubts.push(fault); } }
+  for (const f of c ? rows(c.faults) : []) { const p = parts[Number(f.n) - 1], fault = end(clean(str(f.fault), 200)), better = made(f.corrected); if (!p?.done || !fault || (p.result === String(found?.answer))) continue; if (better && !ACTED.test(better)) { const old = p.result, fresh = better.replace(/^\s*Result \d+[^\n]*:\s*\n/, ''); for (const x of parts) if (x !== p && !x.done && old.length > 12) x.result = x.result.split(old).join(fresh); p.result = fresh; mended++; } else { p.done = false; p.missing = fault; doubts.push(fault); } }
   for (const p of parts) { const fake = p.done && p.result !== String(found?.answer) ? invented(p.result, text) : []; if (fake.length) { p.done = false; p.missing = `the task does not give ${list(fake.slice(0, 4))}, and we do not make it up`; for (const x of fake) p.result = p.result.split(x).join('[missing]'); } }
   const done = parts.filter((p) => p.done), open = parts.filter((p) => !p.done), status = !open.length && !lost ? 'completed' : done.length ? 'partially_completed' : 'failed', steps = words(r.steps, 4);
   const work = parts.filter((p) => p.result).map((p) => (parts.length > 1 ? `${p.part}${p.done ? '' : ' (prepared, not done)'}:\n${p.result}` : p.result)).join('\n\n');

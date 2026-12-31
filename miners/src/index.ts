@@ -82,6 +82,14 @@ export async function reply(req: Request, res: Response, checks: NonNullable<Env
   } catch (e) { console.error('reply', String(e)); return res; }
 }
 
+/** This route answers with one JSON string: the finding in words, ready to read or to quote. With format=json it gives every field. */
+export async function asText(req: Request, res: Response): Promise<Response> {
+  const { pathname, searchParams } = new URL(req.url);
+  if (!res.ok || pathname !== '/route' || searchParams.get('format')?.trim().toLowerCase() === 'json') return res;
+  const { answer } = await res.clone().json() as { answer?: unknown };
+  return typeof answer === 'string' && answer.trim() ? Response.json(answer, { headers: { 'cache-control': 'no-store' } }) : res;
+}
+
 export default {
   async fetch(raw: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(raw.url), req = tidied(raw);
@@ -90,7 +98,7 @@ export default {
     if (!ROUTES[pathname]) return json({ error: 'Not found.' }, 404);
     try {
       const res = await env.READER.get(env.READER.idFromName(`reader-${Math.floor(Math.random() * READERS)}`)).fetch(req);
-      return FACTS.has(pathname) && env.CHECKS ? await reply(req, res, env.CHECKS) : res;
+      return await asText(req, FACTS.has(pathname) && env.CHECKS ? await reply(req, res, env.CHECKS) : res);
     } catch (e) {
       console.error(pathname, e);
       return json({ error: 'The reader stopped before it had an answer. Try again.' }, 502);

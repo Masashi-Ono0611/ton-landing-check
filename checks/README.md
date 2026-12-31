@@ -107,6 +107,9 @@ It comes from our [TON miners](../miners/README.md). There, a red light ("aborte
 | `/embed` | `EMBEDDING_GENERATION_GENERAL` | A text | Which vector does an open model give for it? |
 | `/media` | `MEDIA_FORENSIC_VERIFY_GENERAL` | A real looking picture | What does the file say about itself, and what can it not say? In a JPEG, code also calculates the hashes and the signature of a content credential (C2PA). |
 
+`/similar`, `/down`, `/game`, `/shipment`, `/vessel`, `/event`, `/code`, `/facility`, `/lock`, `/attribution` and `/ip` answer with one JSON string: the
+finding in words, ready to read or to quote. Add `format=json` for every field: the status, the numbers, the sources and the time.
+
 ## Try it
 
 ```bash

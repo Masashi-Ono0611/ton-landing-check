@@ -42,9 +42,6 @@ endpoints:
 semantics:
   supported_intents:
     - SEMANTIC_SIMILARITY_GENERAL
-  signal_mapping:
-    label_field: status
-    reason_field: answer
 
 input_schema:
   type: object
@@ -64,18 +61,8 @@ input_schema:
       description: "The third text (C, or the second candidate), complete, word for word, if there is one."
 
 output_schema:
-  type: object
-  required: [status, answer]
-  properties:
-    status: { type: string }
-    similarity: { type: [number, "null"] }
-    distance: { type: [number, "null"] }
-    cosine: { type: [number, "null"] }
-    relation: { type: [string, "null"] }
-    differences: { type: [array, "null"] }
-    source: { type: string }
-    as_of: { type: string }
-    answer: { type: string }
+  type: string
+  description: "The finding in words: the result first, then what it rests on. Add format=json to the address for every field."
 
 intent_mapping:
   SEMANTIC_SIMILARITY_GENERAL:
@@ -86,11 +73,4 @@ intent_mapping:
       text2: { from: text2 }
       text3: { from: text3 }
     output:
-      status: { path: status }
-      similarity: { path: similarity }
-      distance: { path: distance }
-      cosine: { path: cosine }
-      relation: { path: relation }
-      differences: { path: differences }
-      source: { path: source }
-      answer: { path: answer }
+      answer: { how: "The whole reply, word for word. It is one text." }

@@ -29,9 +29,6 @@ endpoints:
 semantics:
   supported_intents:
     - SERVER_UPTIME_MONITOR_GENERAL
-  signal_mapping:
-    label_field: status
-    reason_field: answer
 
 input_schema:
   type: object
@@ -42,18 +39,8 @@ input_schema:
       description: "The full question of the user, word for word, with the name of the service and the web address."
 
 output_schema:
-  type: object
-  required: [status, answer]
-  properties:
-    status: { type: string }
-    up: { type: [boolean, "null"] }
-    service: { type: [string, "null"] }
-    part: { type: [string, "null"] }
-    affected: { type: array }
-    incidents: { type: array }
-    source: { type: string }
-    as_of: { type: string }
-    answer: { type: string }
+  type: string
+  description: "The finding in words: the result first, then what it rests on. Add format=json to the address for every field."
 
 intent_mapping:
   SERVER_UPTIME_MONITOR_GENERAL:
@@ -61,12 +48,4 @@ intent_mapping:
     input:
       question: { from: question }
     output:
-      status: { path: status }
-      up: { path: up }
-      service: { path: service }
-      part: { path: part }
-      affected: { path: affected }
-      incidents: { path: incidents }
-      source: { path: source }
-      as_of: { path: as_of }
-      answer: { path: answer }
+      answer: { how: "The whole reply, word for word. It is one text." }
