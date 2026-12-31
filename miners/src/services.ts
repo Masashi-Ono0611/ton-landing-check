@@ -418,7 +418,8 @@ export async function liquidity(q: { pool: string; chain: string | null }): Prom
     if (ratio !== null && usd[0] === null && usd[1] !== null) usd[0] = usd[1] * ratio;
   }
   const sides = [t0, t1].map((t, i): Side => ({ symbol: t.symbol, address: t.address, amount: held[i], usd: usd[i] === null ? null : held[i] * usd[i]! })) as [Side, Side];
-  return pooled(sides, pool, ratio !== null ? 'concentrated-liquidity pool' : 'constant-product pool', meta, chain);
+  const tier = ratio === null ? null : await client.readContract({ address: pool, abi: ABI, functionName: 'fee', blockNumber: number }).then(Number, () => null), out = pooled(sides, pool, ratio !== null ? 'concentrated-liquidity pool' : 'constant-product pool', meta, chain);
+  return tier === null ? out : { ...out, fee_percent: tier / 10_000, answer: `${out.answer} Each swap in it pays a fee of ${tier / 10_000}%.` };
 }
 
 /** Value a pool of many tokens. With known weights one priced token is enough, because each token holds its fixed share of the value. */

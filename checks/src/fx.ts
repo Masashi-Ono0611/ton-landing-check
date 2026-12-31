@@ -55,15 +55,19 @@ export function pairOf(s: string): { from_currency: string; to_currency: string;
   const from = near[0]?.code ?? (/^\s*how (?:many|much)\b(?!\s+(?:is|are)\b)/i.test(s) ? codes[1]! : codes[0]!); return { from_currency: from, to_currency: codes.find((c) => c !== from)!, amount: near[0]?.n ?? '1' };
 }
 /** "Convert 1,250 Swiss francs to euros and to US dollars": one amount and two targets. */
-export function bothOf(s: string): [Pair, Pair] | null {
-  const m = /^([^]*?\b(?:into|to|in)\s+)([^.?!;]{2,30}?)\s+and\s+(?:also\s+)?(?:(?:into|to|in)\s+)?([^.?!;,]{2,30}?)\s*[.?!]?\s*$/i.exec(s.trim()); if (!m) return null;
-  const a = pairOf(`${m[1]}${m[2]}`), b = pairOf(`${m[1]}${m[3]}`); return a && b && a.from_currency === b.from_currency && a.amount === b.amount && a.to_currency !== b.to_currency ? [a, b] : null;
+export function bothOf(s: string): Pair[] | null {
+  const m = /^([^]*?\b(?:into|to|in)\s+)([^.?!;]{2,90}?),?\s+and\s+(?:also\s+)?(?:(?:into|to|in)\s+)?([^.?!;,]{2,30}?)\s*[.?!]?\s*$/i.exec(s.trim()); if (!m) return null;
+  const l = [...m[2]!.split(/\s*,\s*(?:(?:into|to|in)\s+)?/), m[3]!].map((x) => pairOf(`${m[1]}${x}`)); if (l.length > 6 || l.some((x) => !x)) return null; const p = l as Pair[]; return p.every((x) => x.from_currency === p[0]!.from_currency && x.amount === p[0]!.amount) && new Set(p.map((x) => x.to_currency)).size === p.length ? p : null;
 }
+/** "stays under our 3,000 euro limit" */
+export const capOf = (s: string): number | null => { const m = /\b(?:under|below|within|over|above|exceeds?|limit of|budget of|maximum of|at most)\s+(?:our\s+|the\s+|my\s+|an?\s+)?(?:[$€£]|[A-Z]{3}\s)?\s?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)/i.exec(s); return m ? Number(m[1]!.replace(/,/g, '')) : null; };
 /** "12,400 Swiss francs, 3,150 British pounds and 880,000 yen, each into euros": several sums and one target. */
 export function manyOf(s: string): Pair[] | null {
   const to = [...new Set([...s.matchAll(/\b(?:into|to|in)\s+((?:US |British |Swiss |Japanese )?[A-Za-z]{3,8})\b/g)].map((m) => pairOf(`Convert 1 ${/^(?:CHF|Swiss)/i.test(m[1]!) ? 'JPY' : 'CHF'} to ${m[1]}`)?.to_currency).filter(Boolean))] as string[]; if (to.length !== 1) return null;
   const l = [...s.matchAll(/(?:[$€£¥]\s?)?(?<![\d.,])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?:\s+(?:thousand|million|billion))?(?:\s+(?:[A-Z]{3}\b|(?:\p{Lu}\p{L}+\s+)?\p{L}+))?|(?:[$€£¥]\s?)?(?<![\d.,])\d+(?:\.\d+)?(?:\s+(?:thousand|million|billion))?(?:\s+(?:[A-Z]{3}\b|(?:\p{Lu}\p{L}+\s+)?\p{L}+))?/gu)].map((m) => pairOf(`Convert ${m[0]} to NOK`) ?? pairOf(`Convert ${m[0]} to SEK`)).filter((p): p is Pair => !!p && /^(?:NOK|SEK)$/.test(p.to_currency));
-  return l.length > 1 && l.length < 9 && l.every((p) => p.from_currency !== to[0]) ? l.map((p) => ({ ...p, to_currency: to[0]! })) : null;
+  // The one sum in the target money is a limit and no invoice, when the words say so.
+  const own = l.filter((p) => p.from_currency === to[0]); if (own.length && !(own.length === 1 && capOf(s) === Number(own[0]!.amount))) return null; const give = l.filter((p) => !own.includes(p));
+  return give.length > 1 && give.length < 9 ? give.map((p) => ({ ...p, to_currency: to[0]! })) : null;
 }
 type Pair = { from_currency: string; to_currency: string; amount: string };
 const KNOWN = new Set([...CODES.map((c) => c.toLowerCase()), ...Object.values(NAMES).flat()]);
