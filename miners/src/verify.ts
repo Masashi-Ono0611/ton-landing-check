@@ -141,7 +141,7 @@ export async function verify(q: Claim, read?: Found & { source: string }): Promi
   const hash = normalHash(q.tx_hash);
   const chain = resolveChain(q.chain, `${q.from} ${q.to}`);
   const [, figure, unit] = /^([\d.,]+)\s*([A-Za-z₮]{2,10})$/.exec(q.amount.trim()) ?? [null, q.amount.trim(), '']; // "12.5 USDC"
-  const amount = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(figure) ? figure.replace(/,/g, '') : figure; // "0,5" is refused, not read as 5
+  const amount = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(figure) ? figure.replace(/,/g, '') : /^(?:\d{1,3}(?:\.\d{3})+|\d+),\d{1,2}$/.test(figure) ? figure.replace(/\./g, '').replace(',', '.') : figure; // "500,00" has a decimal comma, and "0,125" can be read in two ways
   if (amount && !/^\d+(\.\d+)?$/.test(amount)) throw new InputError(`"${q.amount}" is not a number.`);
   if (unit && !SMALL.some(([re]) => re.test(unit)) && conflicts(chain, unit, q.token)) throw new InputError(`"amount" says ${unit} but "token" says ${q.token.trim()}.`);
   const claim = { from: q.from.trim(), to: q.to.trim(), amount, token: q.token.trim() || unit, unit: q.token.trim() ? unit : '' }, small = SMALL.find(([re, ton]) => re.test(unit) && ton === (chain === 'ton'));

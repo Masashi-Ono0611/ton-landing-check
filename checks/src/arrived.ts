@@ -1,4 +1,5 @@
 import { clean, type Answer } from './errors.ts';
+import { inUtc, stamps } from './lock.ts';
 
 const M = 'jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec', DATE = String.raw`(?:(\d{1,2})(?:st|nd|rd|th)?\s+(${M})[a-z]*\.?,?\s+(20\d\d)|(${M})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(20\d\d)|(20\d\d)-(\d\d)-(\d\d))`, DAY = 86_400_000;
 /** A day that exists, as a number, from the groups of DATE. */
@@ -16,6 +17,13 @@ export function arrived(question: string): Answer | null {
   const kind = all.map((m, i) => { const s = text.slice(i ? all[i - 1]!.index + all[i - 1]![0].length : 0, m.index), due = /\b(?:promised|due|expected|estimated|scheduled|guaranteed|planned|supposed)\b/i.test(s), here = /\b(?:was|were|got|been|actually|finally|only|it|and|but)\s+(?:only\s+|actually\s+|finally\s+)?(?:delivered|arrived|came|received)\b/i.test(s); return due && !here ? 'due' : here && !due ? 'here' : null; });
   const i = kind.indexOf('due'), j = kind.indexOf('here'); if (i < 0 || j < 0) return null;
   const a = dayOf(all[i]!), b = dayOf(all[j]!); if (a === null || b === null) return null;
+  // Two hours with their zones, or two hours without any, are finer than two days.
+  const at = stamps(inUtc(text), Date.now()), due = at[i], here = at[j];
+  if (at.length === 2 && due!.timed && here!.timed && due!.zoned === here!.zoned) {
+    const min = Math.round((here!.at - due!.at) / 60_000), gap = Math.abs(min), size = `${gap >= 1440 ? `${Math.floor(gap / 1440)} ${gap < 2880 ? 'day' : 'days'} and ` : ''}${Math.floor((gap % 1440) / 60)} hours${gap % 60 ? ` and ${gap % 60} minutes` : ''}`, say = (t: number) => `${new Date(t).toISOString().slice(0, 16).replace('T', ' ')}${due!.zoned ? ' UTC' : ''}`;
+    return { status: min > 0 ? 'arrived_late' : min < 0 ? 'arrived_early' : 'arrived_on_time', risk_level: null, delay_probability: null, days_late: Math.trunc(min / 1440), minutes_late: min, promised: say(due!.at), delivered: say(here!.at), source: 'the two times in the question', as_of: new Date().toISOString(),
+      answer: `${min > 0 ? `Yes, it was late, by ${size}` : min < 0 ? `No, it was not late: it came ${size} before the promised time` : 'It came at the promised minute'}. Promised for ${say(due!.at)}, delivered at ${say(here!.at)}.${due!.zoned ? '' : ' The question names no time zone, so we took one zone for both.'} Both times are from your question, and we did not check them with the carrier.` };
+  }
   const n = Math.round((b - a) / DAY), show = (t: number) => new Date(t).toISOString().slice(0, 10), days = `${Math.abs(n)} ${Math.abs(n) === 1 ? 'day' : 'days'}`; let work = 0; for (let t = Math.min(a, b) + DAY; t <= Math.max(a, b); t += DAY) if (![0, 6].includes(new Date(t).getUTCDay())) work++;
   return { status: n > 0 ? 'arrived_late' : n < 0 ? 'arrived_early' : 'arrived_on_time', risk_level: null, delay_probability: null, days_late: n, promised: show(a), delivered: show(b), source: 'the two dates in the question', as_of: new Date().toISOString(),
     answer: `${n === 0 ? 'It came on the promised day' : `It came ${days} ${n > 0 ? 'late' : 'early'}`}: promised for ${show(a)}, delivered on ${show(b)}.${n ? ` These are calendar days. Without Saturdays and Sundays it is ${work}; public holidays are not taken out.` : ''} Both dates are from your question, and we did not check them with the carrier.` };

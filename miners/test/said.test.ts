@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { filled } from '../src/filled';
-import { emptySaid, rateSaid, small } from '../src/limit';
+import { emptySaid, rateSaid, satoshis, small } from '../src/limit';
 
 const A = `0x${'a'.repeat(40)}`, B = `0x${'b'.repeat(40)}`, H = `0x${'1'.repeat(64)}`;
 const got = (question: string) => { const q = filled('/verify', new URLSearchParams({ question })); return [q.get('from'), q.get('to')]; };
@@ -36,4 +36,9 @@ it('answers in the unit of the question', () => {
   expect(rateSaid('Is the USDC yield above 3% and below 3.5%?', 'apy', 'rate now', apy).answer).toBe('x');
   expect(rateSaid('Is the yield above 5%?', 'apy', 'rate now', { apy: 5.004, answer: 'x' }).answer).toMatch(/^Yes: .* 5\.004%, or 500\.4 basis points, above 5%/);
   expect(rateSaid('Which vault pays more than 3%?', 'apy', 'rate now', apy).answer).toBe('x');
+});
+it('counts the income in satoshis', () => {
+  const a = { hashprice_btc: 0.49906, answer: '1 EH/s of Bitcoin mining earns about $1.' };
+  expect(satoshis('What does 1 EH/s earn, and what is that per TH/s in satoshis?', a)).toMatchObject({ satoshis_per_day: 49.91, satoshis_unit: 'TH/s' });
+  expect(satoshis('What does 1 EH/s earn?', a)).toBe(a);
 });

@@ -63,7 +63,7 @@ import { upptime } from './upptime.ts';
 import { papers } from './papers.ts';
 import { binOf, listed, payment } from './payment.ts';
 import { fromPublished, onTime, promised } from './ontime.ts';
-import { allowance, coldSaid, dmarcSaid, ibanSaid, rateSaid, ratio, scoreOver } from './premise.ts';
+import { allowance, limitSaid, coldSaid, dmarcSaid, ibanSaid, rateSaid, ratio, scoreOver } from './premise.ts';
 import { UnknownPlace, countryOf, type Cities } from './place.ts';
 import { power } from './power.ts';
 import { COINS, price, readFeed, type Open } from './price.ts';
@@ -419,6 +419,9 @@ export class Checker {
       const kept = t.names.filter((_, i) => [x, y][i]!.compliant === true), sure = [x, y].every((r) => typeof r!.compliant === 'boolean');
       return joined(t.names, x!, y!, sure ? (kept.length === 2 ? 'Both kept their targets. ' : kept.length ? `${kept[0]} kept its target, and ${t.names.find((n) => n !== kept[0])} did not. ` : 'Neither kept its target. ') : '');
     }
+    // "BTC, ETH" in the field, without a question.
+    const twin = (pathname === '/price' || pathname === '/stock') && set.length === 1 && (!s || s === set[0]![1].trim()) ? /^\s*\$?([A-Za-z]{2,10})\s*(?:,|;|&|\band\b)\s*\$?([A-Za-z]{2,10})\s*$/i.exec(set[0]![1]) : null;
+    if (twin && !/^(?:USD|EUR|GBP|JPY)$/i.test(twin[1]!) && !/^(?:USD|EUR|GBP|JPY)$/i.test(twin[2]!) && twin[1]!.toUpperCase() !== twin[2]!.toUpperCase()) { const names: [string, string] = [twin[1]!.toUpperCase(), twin[2]!.toUpperCase()], [x, y] = await Promise.all(names.map((n) => ask({ [set[0]![0]]: n }))); return joined(names, x!, y!); }
     const cross = pathname === '/price' && !set.length ? ratio(s) : null;
     if (cross) {
       const [x, y] = await Promise.all([cross.from, cross.to].map((h) => ask({ symbol: h.value, question: h.question }))), f = cross.from.name, t = cross.to.name; if (typeof x!.price_usd !== 'number' || typeof y!.price_usd !== 'number' || !y!.price_usd) return joined([f, t], x!, y!);
@@ -590,7 +593,7 @@ export class Checker {
       a = versus(x, y, towns, night ? 'temp_min_c' : 'temp_max_c', (r) => (night ? `a low of ${r.temp_min_c}°C` : `a high of ${r.temp_max_c}°C`), ['warmer', '°C']) ?? { ...x, answer: `${x.answer} ${y.answer}` };
       if (low && Array.isArray(a.compared)) { const [p, r] = a.compared as { name: string; value: number }[]; if (p!.value !== r!.value) a = { ...a, answer: `${p!.value < r!.value ? p!.name : r!.name} was colder. ${a.answer}` }; }
     }
-    else if (pathname === '/recorded') a = await this.place(withoutDate(get('location')), async (location) => recorded({ location, date: get('date') || get('question') || get('location'), question: get('question') || get('location') }, await this.load<Cities>('cities.json'), Date.now(), this.open));
+    else if (pathname === '/recorded') a = await this.place(withoutDate(get('location')), async (location) => recorded({ location, date: get('date') || get('question') || get('location'), question: get('question') || get('location') }, await this.load<Cities>('cities.json'), Date.now(), this.open)).then((r) => limitSaid(get('question'), r));
     else if (pathname === '/air') a = await this.place(get('location'), async (location) => air({ location }, await this.load<Cities>('cities.json'), Date.now(), this.open));
     else if (pathname === '/travel') a = await travel({ route_or_flight: airportsIn(get('route_or_flight'), get('question')) }, Date.now(), this.open);
     else if (pathname === '/registry' && leiClaim(get('question'))) {
@@ -638,7 +641,7 @@ export class Checker {
       a = none < 0 ? two[0]! : { ...two[none]!, status: 'one_place_missing', answer: `Not compared: we have no temperature for ${twoPlaces(get('question'))![none]} now. ${two.map((x) => x.answer).join(' ')}` };
       if (typeof t[0] === 'number' && typeof t[1] === 'number') { const d = Math.round((t[0] - t[1]) * 10) / 10, sure = two.every((x) => x.measured === true); a = { ...two[0]!, results: two.map(({ answer: _, ...x }) => x), difference_c: d, answer: `${!d ? `${at[0]} and ${at[1]} have the same temperature now` : `It is ${Math.abs(d)}°C warmer in ${at[d > 0 ? 0 : 1]} than in ${at[d > 0 ? 1 : 0]} now`}${sure || Math.abs(d) >= 2 || !d ? '' : ', but the values are too close to be sure'}. ${two.map((x) => x.answer).join(' ')}` }; }
     }
-    else if (pathname === '/temperature') a = await this.place(get('location'), async (location) => temperature({ location }, await this.load<Cities>('cities.json'), Date.now(), this.open)).then((r) => coldSaid(get('question'), r));
+    else if (pathname === '/temperature') a = await this.place(get('location'), async (location) => temperature({ location }, await this.load<Cities>('cities.json'), Date.now(), this.open)).then((r) => limitSaid(get('question'), coldSaid(get('question'), r)));
     else if (pathname === '/grammar') a = await grammar({ text: q.get('text') ?? '' }, asker(this.env.AI));
     else if (pathname === '/extract') a = await extract({ content: q.get('content') ?? '', fields: get('fields') }, asker(this.env.AI));
     else if (pathname === '/moderate') a = await moderate({ text: q.get('text') ?? '' }, asker(this.env.AI));

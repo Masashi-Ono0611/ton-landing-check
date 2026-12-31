@@ -73,6 +73,8 @@ export function said(field: 'from_currency' | 'to_currency' | 'amount', text: st
   let order = '', at = 0, dash = false;
   // "1.250,75" has only one reading.
   text = text.replace(/(?<![\d.,])\d{1,3}(?:\.\d{3})+,\d{1,2}(?![\d.,]*\d)/g, (x) => x.replace(/\./g, '').replace(',', '.'));
+  // So has "1 000,50".
+  text = text.replace(/(?<![\d.,]\s?)\d{1,3}(?:[ \u00a0\u202f]\d{3})+,\d{1,2}(?![\d.,]*\d)/g, (x) => x.replace(/\s/g, '').replace(',', '.'));
   const read = (r: RegExp) => { r.lastIndex = at; const m = r.exec(text); if (m) at = r.lastIndex; return m; };
   while (at < text.length) {
     let m: RegExpExecArray | null;
