@@ -1,3 +1,4 @@
+import { joined, lead, pair } from './pairs';
 import { atBlock } from './atblock';
 import { filled } from './filled';
 import { authentic, codeIn, unproven } from './authentic';
@@ -12,7 +13,7 @@ import { validator } from './validator';
 import { front } from '../../checks/src/front';
 import { tidied } from '../../checks/src/tidy';
 import { crossing } from './crossing';
-import { claims, enough, halving, limit } from './limit';
+import { noSwap, stated, claims, enough, halving, limit } from './limit';
 import { profit } from './profit';
 import { conflicts, verify } from './verify';
 import { chainsIn, EVM, farChain, findTonAddress, resolveChain } from './chains';
@@ -65,7 +66,7 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
     const token = q.get('token') ?? '', s = q.get('question') ?? '', coinless = s.replace(/(?<!\b(?:on|and|or|the)\s)\b(?:ETH|POL|BNB|AVAX)\b(?!\s+(?:chain|mainnet|network))/g, ' ').replace(/\bETH(?=\s+and\b)|(?<=\b(?:USDC|USDT|DAI|WETH)\s+(?:and|or)\s+)ETH\b/g, ' '), places = chainsIn(coinless), address = q.get('address') ?? '', evm = /^0x[0-9a-f]{40}$/i.test(address.trim()), other = evm && places.length < 2 && places[0] !== 'ton' ? [...new Set((s.match(/\b(?:USDC|USDT|DAI|WETH|ETH)\b/g) ?? []))] : [];
     // "How much USDC, and how much DAI?" asks for two balances.
     const asked = resolveChain(q.get('chain'), address), home = q.get('chain')?.trim() ? asked : places[0] ?? asked;
-    if (other.length > 1 && other.length < 6 && (!token || other.includes(token))) { const all = await Promise.all(other.map((t) => balance({ address, chain: home, token: t !== 'ETH' ? t : EVM[home]?.symbol === 'ETH' ? '' : 'WETH' }).then((a) => ({ t, a }), (e) => { if (e instanceof InputError || e instanceof UpstreamError) return { t, a: null }; throw e; }))), got = all.filter((x) => x.a), miss = all.filter((x) => !x.a).map((x) => x.t); if (got.length) return { ...got[0]!.a!, ...(got.length > 1 ? { balances: got.map((x) => ({ token: x.t === 'ETH' && EVM[home]?.symbol !== 'ETH' ? 'WETH' : x.t, balance: x.a!.balance ?? null })) } : {}), answer: `${got.map((x) => x.a!.answer).join(' ')}${miss.length ? ` For ${miss.join(' and ')} we have no answer now.` : ''}` }; }
+    if (other.length > 1 && other.length < 6 && (!token || other.includes(token))) { const all = await Promise.all(other.map((t) => balance({ address, chain: home, token: t !== 'ETH' ? t : EVM[home]?.symbol === 'ETH' ? '' : 'WETH' }).then((a) => ({ t, a }), (e) => { if (e instanceof InputError || e instanceof UpstreamError) return { t, a: null }; throw e; }))), got = all.filter((x) => x.a), miss = all.filter((x) => !x.a).map((x) => x.t); const two = got.length === 2 && typeof got[0]!.a!.balance === 'number' && typeof got[1]!.a!.balance === 'number' ? lead(s, [got[0]!.t, got[1]!.t], got[0]!.a!.balance as number, got[1]!.a!.balance as number, 'the larger number of coins', (n) => n.toLocaleString('en-US', { maximumFractionDigits: 4 })) : ''; if (got.length) return { ...got[0]!.a!, ...(got.length > 1 ? { balances: got.map((x) => ({ token: x.t === 'ETH' && EVM[home]?.symbol !== 'ETH' ? 'WETH' : x.t, balance: x.a!.balance ?? null })) } : {}), answer: `${two}${got.map((x) => x.a!.answer).join(' ')}${miss.length ? ` For ${miss.join(' and ')} we have no answer now.` : ''}` }; }
     return evm ? each(new URLSearchParams({ ...Object.fromEntries(q), question: coinless }), (chain) => balance({ address, chain, token }), 'balance') : balance({ address, chain: q.get('chain'), token });
   },
   '/at-block': async (q) => {
@@ -74,7 +75,7 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
     return /\bcirculating supply\b/i.test(q.get('question') ?? '') && /supply/i.test(q.get('metric') ?? '') ? { ...a, answer: `${a.answer} This is the total supply on this chain and not the circulating supply: a contract does not say which coins circulate.` } : a;
   },
   '/hashprice': async (q) => { const half = await halving(q.get('question') ?? '', () => hashprice({ network: '', unit: '', efficiency: '', block_height: '', fees: '' })); if (half) return half; const a = await hashprice({ network: q.get('network') ?? '', unit: q.get('unit') ?? '', efficiency: q.get('efficiency') ?? '', block_height: q.get('block_height') ?? '', fees: q.get('fees') ?? '' }); return { ...a, ...profit(q.get('question') ?? '', a), block_height: a.block ?? null }; },
-  '/supply': async (q) => limit(q.get('question') ?? '', await each(q, (chain) => supply({ token: q.get('token') ?? '', chain }), 'total_supply')),
+  '/supply': async (q) => stated(q.get('question') ?? '', 'total_supply', 'total supply', await limit(q.get('question') ?? '', await each(q, (chain) => supply({ token: q.get('token') ?? '', chain }), 'total_supply'))),
   '/liquidity': async (q) => {
     const a = await liquidity({ pool: q.get('pool') ?? '', chain: q.get('chain') }), s = q.get('question') ?? '', t = filled('/route', new URLSearchParams({ question: s }));
     // "Can I sell 500 ETH without moving the price by 1%?" needs a quote for that size, not only the depth.
@@ -95,7 +96,7 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
   },
   '/authentic': async (q) => { const product = q.get('product')?.trim() ?? '', code = q.get('code')?.trim() || codeIn(product); const a = !code && product ? unproven(product) : await authentic({ code, brand: [q.get('brand'), product].filter(Boolean).join(' ') }); return { ...a, ...inWords(a.verdict, a.authentic, 'Likely counterfeit'), ...(a.verdict === 'invalid_number' ? { verdict: 'Invalid number, item not proven' } : {}), evidence: a.answer }; },
   // A Bitcoin hash has the same form. Searching it on other chains and calling it wrong would mislead.
-  '/tx': async (q) => /\b(?:bitcoin|btc|litecoin|dogecoin|solana|tron)\b/i.test(`${q.get('chain') ?? ''} ${q.get('question') ?? ''}`) && !chainsIn(`${q.get('chain') ?? ''} ${q.get('question') ?? ''}`).length ? { verified: false, status: 'chain_not_covered', tx_hash: q.get('tx_hash') || null, chain: null, source: 'none', as_of: new Date().toISOString(), answer: `Not looked up: this service does not read ${/\b(bitcoin|btc|litecoin|dogecoin|solana|tron)\b/i.exec(`${q.get('chain') ?? ''} ${q.get('question') ?? ''}`)![1]!.replace(/^btc$/i, 'Bitcoin')}. It reads TON, Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain and Avalanche. So this says nothing about the transaction: it can be real.` } : claims(q.get('question') ?? '', await lookupTx({ tx_hash: q.get('tx_hash') ?? '', chain: q.get('chain'), account: q.get('account') ?? '' })),
+  '/tx': async (q) => /\b(?:bitcoin|btc|litecoin|dogecoin|solana|tron)\b/i.test(`${q.get('chain') ?? ''} ${q.get('question') ?? ''}`) && !chainsIn(`${q.get('chain') ?? ''} ${q.get('question') ?? ''}`).length ? { verified: false, status: 'chain_not_covered', tx_hash: q.get('tx_hash') || null, chain: null, source: 'none', as_of: new Date().toISOString(), answer: `Not looked up: this service does not read ${/\b(bitcoin|btc|litecoin|dogecoin|solana|tron)\b/i.exec(`${q.get('chain') ?? ''} ${q.get('question') ?? ''}`)![1]!.replace(/^btc$/i, 'Bitcoin')}. It reads TON, Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain and Avalanche. So this says nothing about the transaction: it can be real.` } : noSwap(q.get('question') ?? '', claims(q.get('question') ?? '', await lookupTx({ tx_hash: q.get('tx_hash') ?? '', chain: q.get('chain'), account: q.get('account') ?? '' }))),
   '/crossing': (q) => crossing({ reference: q.get('reference') ?? '', chains: q.get('chains') ?? '' }),
   '/route': async (q) => enough(q.get('question') ?? '', await route({ from: q.get('from') ?? '', to: q.get('to') ?? '', amount: q.get('amount') ?? '', chain: q.get('chain'), question: q.get('question') })),
 };
@@ -116,7 +117,7 @@ function larger(x: Answer | null, y: Answer | null, names: [string, string]): An
   return { ...a, compared: [{ name: names[0], balance: x.balance }, { name: names[1], balance: y.balance }], answer: `${d === 0 ? `Equal: both show ${show(x.balance)} ${x.token_symbol}` : `${m[0]!.toUpperCase()}${m.slice(1)} is the larger one: ${show(a.balance as number)} ${a.token_symbol} against ${show(b.balance as number)} for ${n}, a difference of ${show(d)}`}. ${x.answer} ${y.answer}` };
 }
 const quiet = (p: Promise<Answer>) => p.catch((e) => { if (e instanceof InputError || e instanceof UpstreamError) return null; throw e; });
-const COMPARES = /\b(?:which|more|less|larger|smaller|higher|lower|richer|compar\w*|versus|vs)\b/i;
+const COMPARES = /\b(?:gr[eo]w|chang\w*|between|difference|which|more|less|larger|smaller|higher|lower|richer|compar\w*|versus|vs)\b/i;
 /** "Which holds more ETH, 0xA or 0xB?" */
 async function twoHolders(q: URLSearchParams): Promise<Answer | null> {
   const s = q.get('question') ?? '', all = [...new Set((s.match(/\b0x[0-9a-fA-F]{40}\b/g) ?? []))], coins = [...new Set(s.match(/\b(?:USDC|USDT|DAI|WETH|ETH)\b/g) ?? [])]; if (all.length !== 2 || !COMPARES.test(s) || coins.length > 1 || chainsIn(s.replace(/\bETH\b/g, ' ')).length > 1) return null;
@@ -139,7 +140,7 @@ type Env = { CHECKS?: { fetch(url: string): Promise<Response> }; READER: { idFro
 /** Puts the answer that follows from the facts of the question before our own finding. Without such an answer, our finding stays as it is. */
 export async function reply(req: Request, res: Response, checks: NonNullable<Env['CHECKS']>): Promise<Response> {
   const { pathname, searchParams } = new URL(req.url), question = searchParams.get('question')?.trim(); if (!question || question.length > 9000 || res.status >= 500) return res;
-  const own = await res.clone().json() as Record<string, unknown>; if (own.status === 'counted') return res; const finding = String(own.answer ?? own.error ?? '').slice(0, 900);
+  const own = await res.clone().json() as Record<string, unknown>; if (own.status === 'counted' || own.status === 'two_answers') return res; const finding = String(own.answer ?? own.error ?? '').slice(0, 900);
   try {
     const r = await checks.fetch(`https://checks.local/reply?${new URLSearchParams({ for: pathname, question, status: String(own.status ?? 'not_checked'), finding })}`), a = await r.json() as Record<string, unknown>;
     if (!r.ok || !['from_your_facts', 'facts_not_enough', 'explained', 'from_your_words'].includes(String(a.status))) return res;
@@ -201,6 +202,15 @@ export class Reader {
       // "The supply of USDT on Tron" must not get the supply on Ethereum.
       const asked = url.searchParams.get('question') ?? '', far = ONE_CHAIN.has(url.pathname) && !url.searchParams.get('chain')?.trim() && !chainsIn(asked).length ? farChain(asked) : null;
       if (far) return json({ status: 'chain_not_covered', checked: false, chain: far, source: 'none', as_of: new Date().toISOString(), answer: `Not checked: we do not read ${far}, and a figure of another chain would be a wrong answer. We read Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain, Avalanche and TON.` });
+      const p = pair(url.pathname, asked.trim()), set = [...url.searchParams].filter(([k, v]) => !['question', 'format', 'chain', 'network', 'record_type', 'metric', 'unit'].includes(k) && v.trim());
+      if (p && !set.some(([k, v]) => k !== p[0].field || !asked.toLowerCase().includes(v.trim().toLowerCase()))) {
+        const own = Object.fromEntries([...url.searchParams].filter(([k]) => ['chain', 'network', 'record_type'].includes(k)));
+        const [x, y] = await Promise.all(p.map((h) => answer(filled(url.pathname, new URLSearchParams({ ...own, question: h.question, [h.field]: h.value, ...(url.pathname === '/dns' ? { record_type: own.record_type || filled('/dns', new URLSearchParams({ question: h.question })).get('record_type') || '' } : url.pathname === '/supply' ? { chain: own.chain || filled('/supply', new URLSearchParams({ question: h.question })).get('chain') || '' } : {}) }))).catch((e): Answer => { if (e instanceof InputError || e instanceof UpstreamError) return { status: 'not_checked', source: 'none', as_of: new Date().toISOString(), answer: 'Not checked: no usable answer for this one.' }; throw e; })));
+        const names: [string, string] = [p[0].name, p[1].name], key = ({ '/supply': 'total_supply', '/hashprice': 'block_subsidy_btc' } as Record<string, string>)[url.pathname], show = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 8 }), both = key && typeof x![key] === 'number' && typeof y![key] === 'number';
+        // The same A records? The sets are compared, and not the text.
+        const rec = (r: Answer) => (Array.isArray(r.records) ? r.records.map((z) => (typeof z === 'string' ? z : JSON.stringify(z))).sort().join(' ') : null), same = url.pathname === '/dns' && /\bsame\b|\bidentical\b|\bdiffer\w*\b/i.test(asked) && rec(x!) !== null && rec(y!) !== null ? (rec(x!) === rec(y!) ? 'The records are the same now. ' : 'The records are not the same now. ') : '';
+        return json(joined(names, x!, y!, same || (both ? url.pathname === '/hashprice' && x![key!] !== y![key!] && !/\bhashprice\b/i.test(asked) ? `The block subsidy is ${show(x![key!] as number)} BTC at block ${p[0].value} and ${show(y![key!] as number)} BTC at block ${p[1].value}. ` : lead(asked, names, x![key!] as number, y![key!] as number, 'larger', show) : '')));
+      }
       return json(await answer(filled(url.pathname, url.searchParams)));
     } catch (e) {
       if (e instanceof InputError) {

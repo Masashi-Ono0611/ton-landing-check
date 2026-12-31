@@ -84,6 +84,7 @@ function strangers(text: string): string[] {
 const PAST = /\b(?:yesterday|last (?:week|month|year|(?:mon|tues|wednes|thurs|fri|satur|sun)day)|historical|(?:19|20)\d\d-\d\d-\d\d|(?:on|in) (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*)\b/i;
 const money = (n: number) => `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+export const sharesIn = (s: string): string[] => shares(clean(s, 300));
 export async function stock(q: { ticker: string }, read: ReadFeed = readFeed(), now = Date.now()): Promise<Answer> {
   const text = clean(q.ticker, 300), as_of = new Date(now).toISOString(), s = session(now);
   if (!text) throw new InputError('Give "ticker": a US share, for example AAPL.');

@@ -49,6 +49,7 @@ import { packages } from './packages.ts';
 import { fixes, github, patch } from './patch.ts';
 import { ports } from './ports.ts';
 import { hash } from './hash.ts';
+import { joined, lead, pair, sides } from './pairs.ts';
 import { parcel, prefixAsked } from './parcel.ts';
 import { original } from './original.ts';
 import { sla } from './sla.ts';
@@ -78,7 +79,7 @@ import { hoursFor, keyOf, memo, type Store } from './memo.ts';
 import { caption, embed, picture, speech } from './senses.ts';
 import { satellite } from './satellite.ts';
 import { signup } from './signup.ts';
-import { stock } from './stock.ts';
+import { sharesIn, stock } from './stock.ts';
 import { wash } from './wash.ts';
 import { code, task } from './made.ts';
 import { synthesis } from './synthesis.ts';
@@ -182,7 +183,7 @@ export const twoPlaces = (s: string): [string, string] | null => { const n = "(\
 export const wishIn = (s: string): string => { const want = /\b(?:expects?|requires?|needs?|must|should|containing|parses?|importer|consumer|client)\b|\b(?:field|key|property)\s+(?:called|named)\b|\b(?:contain|include|have|has|return)s?\b[^.?!]{0,30}\b(?:field|key|property)\b/i.test(s); if (!want || !/\bJSON\b/i.test(s)) return ''; const w = /\bwhose ["'`]?([A-Za-z_][\w-]{2,40})["'`]? (?:is|equals|must be|says)\s+(?:exactly )?(?:"([^"]{1,80})"|'([^']{1,80})'|`([^`]{1,80})`|([\w./@:+-]{1,80}))/.exec(s), v = w && (w[2] ?? w[3] ?? w[4] ?? w[5]!.replace(/[.:]+$/, '')); if (w && v && !/^(?:an?|the|not|set|present|required|valid|correct|non-?empty|equal|there|still|string|number|exactly|to|what)$/i.test(v)) return `JSON field ${w[1]} = ${v}`; const f = w?.[1] ?? /\b(?:field|key|property|member)\s+(?:named|called)\s+["'`]?([A-Za-z_][\w-]{1,40})/.exec(s)?.[1] ?? /["'`]?([A-Za-z_][\w-]{2,40})["'`]?\s+(?:field|key|property|member)\b/.exec(s)?.[1] ?? /\b(?:field|key|property|member)\s+(?:named |called )?["'`]?([A-Za-z_][\w-]{2,40})/.exec(s)?.[1]; return f && !/^(?:a|the|any|one|each|this|that|some|top|json|required|which|what|with|and)$/i.test(f) ? `${/\btop[- ]level\b/i.test(s) ? 'top ' : ''}JSON field ${f}` : 'JSON'; };
 /** "The invoice total is 1,250.00 and the ledger shows 1,205.00": one amount for each side, and no other number. */
 export const twoSums = (s: string): { invoice: string; ledger: string; named?: string } | null => {
-  const CUR = 'USD|EUR|GBP|CAD|AUD|CHF|JPY|SEK|NOK|DKK|INR|CNY|SGD', N = String.raw`((?:[$€£]|(?:${CUR})\b)?\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:[€£]|(?:${CUR})\b))?)`, one = (w: string) => { const m = new RegExp(String.raw`\b(?:${w})\b[^\d.;?!$€£]{0,40}?${N}(?![\d%])`, 'i').exec(s); return m ? { at: m.index + m[0].length, text: m[1]!.trim() } : null; }, bank = /\b(?:bank statement|bank balance|statement|receipt|purchase order)\b/i.exec(s)?.[0].toLowerCase(), a = one('invoice') ?? (bank && !/\binvoice\b/i.test(s) ? one(bank) : null), b = one('ledger|books|GL|ERP');
+  const CUR = 'USD|EUR|GBP|CAD|AUD|CHF|JPY|SEK|NOK|DKK|INR|CNY|SGD', N = String.raw`((?:[$€£]|(?:${CUR})\b)?\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:[€£]|(?:${CUR})\b))?)`, one = (w: string) => { const m = new RegExp(String.raw`\b(?:${w})\b[^\d.;?!$€£]{0,40}?${N}(?![\d%])`, 'i').exec(s); return m ? { at: m.index + m[0].length, text: m[1]!.trim() } : null; }, bank = /\b(?:bank statement|bank balance|bank|statement|receipt|purchase order)\b/i.exec(s)?.[0].toLowerCase(), a = one('invoice') ?? (bank && !/\binvoice\b/i.test(s) ? one(bank) : null), b = one('ledger|books|GL|ERP');
   // A sign, "respectively" or one amount for both sides is more than two plain sums.
   return a && b && a.at !== b.at && !new RegExp(String.raw`[-−–(]\s?(?:(?:[$€£]|(?:${CUR})\b)\s?)?\d`, 'i').test(s) && !/\b(?:minus|negative|credit note|respectively)\b/i.test(s) && (s.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).length === 2 ? { invoice: a.text, ledger: b.text, ...(/\binvoice\b/i.test(s) ? {} : { named: bank! }) } : null;
 };
@@ -199,7 +200,10 @@ const names_ = (s: string): string[] => {
   return all.filter((x) => !/^(?:January|February|March|April|May|June|July|August|September|October|November|December|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Celsius|Fahrenheit|UTC|GMT|AQI|US|EPA|WHO|PM|NWS|NOAA)\b/.test(x));
 };
 /** Countries by their names with a capital: "of Spain", "Zimbabwe". */
-const countriesIn = (s: string): string[] => { const seen = new Map<string, string>(); for (const m of s.matchAll(/\p{Lu}[\p{L}'’.]*(?:\s+(?:(?:and|of|the)\s+)*\p{Lu}[\p{L}'’]*)*/gu)) { for (const p of [m[0], ...m[0].split(/\s+(?:of|and)\s+(?:the\s+)?/)]) { const w = p.replace(/['’]s$|[.'’]+$/g, ''), c = w.length > 3 || /^(?:USA|UK|US|UAE)$/.test(w) ? countryOf(w) : null; if (c) { seen.set(c, w); if (p === m[0]) break; } } } return [...seen.values()]; };
+const countriesIn = (t: string): string[] => { const s = /\p{Lu}/u.test(t) ? t : ' ';
+  // Typed on a phone, with no capital: each run of one to three words is tried.
+  if (s === ' ') { const w = t.split(/[^\p{L}'’-]+/u).filter(Boolean), out: string[] = [], codes = new Set<string>(); for (let i = 0; i < w.length && i < 40; i++) for (const n of [3, 2, 1]) { const p = w.slice(i, i + n).join(' ').replace(/['’]s$/, ''), c = p.length > 3 || /^(?:usa|uk|uae)$/.test(p) ? countryOf(p.length < 4 ? p.toUpperCase() : p.replace(/(?<!\p{L})\p{L}/gu, (x) => x.toUpperCase())) : null; if (c && w.length >= i + n) { if (!codes.has(c)) { codes.add(c); out.push(p.length < 4 ? p.toUpperCase() : p.replace(/(?<!\p{L})\p{L}/gu, (x) => x.toUpperCase())); } i += n - 1; break; } } return out; }
+  const seen = new Map<string, string>(); for (const m of s.matchAll(/\p{Lu}[\p{L}'’.]*(?:\s+(?:(?:and|of|the)\s+)*\p{Lu}[\p{L}'’]*)*/gu)) { for (const p of [m[0], m[0].replace(/^\p{L}+\s+/u, ''), ...m[0].split(/\s+(?:of|and)\s+(?:the\s+)?/)]) { const w = p.replace(/['’]s$|[.'’]+$/g, ''), c = w.length > 3 || /^(?:USA|UK|US|UAE)$/.test(w) ? countryOf(w) : null; if (c) { seen.set(c, w); if (p === m[0]) break; } } } return [...seen.values()]; };
 /** A part of the people or of the prices has another figure than the whole country. */
 const SUBGROUP = /\b(?:youth|young|old|elderly|aged?|wom[ae]n|m[ae]n|female|male|gender|child\w*|di(?:ed|e)|deaths?|dead|born|births?|killed|migrat\w*|immigra\w*|refugees?|rural|urban|density|core|food|energy|producer|wages?|house|housing|long-term|poverty|students?|speak|use|own|live in (?:cities|towns)|city|per cent of|share of|percentage of)\b/i;
 /** A group of countries has figures of its own at the World Bank. */
@@ -213,6 +217,25 @@ export function luhnAsked(s: string): Answer | null {
   if (!/\bluhn\b|\bmod(?:ulus|ulo)?[- ]?10\b/i.test(s)) return null; const all = [...new Set((s.match(/(?<![\w.])\d(?:[ -]?\d){1,29}(?![\w])/g) ?? []).map((x) => x.replace(/\D/g, '')).filter((x) => x.length > 5))]; if (all.length !== 1) return null;
   const n = all[0]!, sum = [...n].reverse().reduce((t, c, i) => t + (i % 2 ? [0, 2, 4, 6, 8, 1, 3, 5, 7, 9][+c]! : +c), 0), ok = sum % 10 === 0; if (n.length > 11) return null; // a card number has its own check, with its brand
   return { status: ok ? 'luhn_ok' : 'luhn_failed', valid: ok, valid_format: null, luhn_sum: sum, source: 'arithmetic on the digits', as_of: new Date().toISOString(), answer: `${ok ? 'Yes' : 'No'}: this number of ${n.length} digits ${ok ? 'passes' : 'does not pass'} the Luhn check. Its Luhn sum is ${sum}, which ${ok ? 'ends' : 'does not end'} in 0. It has ${n.length} digits, so it is no card number. The check finds typing errors only; it does not show that a number was issued.` };
+}
+/** "Is 5493006W3QUS5LMH6R84 the LEI of Apple Inc.?" */
+export const leiClaim = (s: string): { lei: string; name: string } | null => { const m = /^\s*(?:[Ii]s|[Ww]as)\s+(?:the LEI\s+)?([A-Z0-9]{18}\d{2})\s+(?:really\s+)?(?:the\s+)?(?:LEI\s+)?(?:code\s+|number\s+)?(?:of|for)\s+(?:the\s+)?(\p{Lu}[^?]{1,60}?)\s*\?/u.exec(s); return m ? { lei: m[1]!, name: m[2]!.trim() } : null; };
+const plain_ = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** All words of the name, without the legal form: yes. None of them: no. A part of them decides nothing. */
+export const sameFirm = (said: string, have: string): boolean | null => { const own = plain_(said).split(' ').filter((w) => !/^(?:the|inc|incorporated|corp|corporation|co|company|ltd|limited|plc|llc|ag|sa|se|nv|gmbh|kk|group|holdings?|of|and)$/.test(w)), all = plain_(have).split(' '), n = own.filter((w) => all.includes(w)).length; return !own.length ? null : n === own.length ? true : n === 0 ? false : null; };
+const SIZE_: Record<string, number> = { thousand: 1e3, million: 1e6, billion: 1e9, trillion: 1e12 };
+/** "Was it above 100 million?" gets a yes or a no before the figure. */
+export function against(asked: string, a: Answer, have: unknown, unit = ''): Answer {
+  const all = [...asked.matchAll(/\b(below|under|less than|fewer than|lower than|above|over|more than|higher than|at least|exceed(?:s|ed)?)\s+(?:US)?\$?\s?(\d[\d,]*(?:\.\d+)?)\s*(thousand|million|billion|trillion)?(?!\w|[.,]\d)/gi)], m = all[0]; if (all.length !== 1 || !m || typeof have !== 'number' || !/^\s*(?:is|was|were|did|does|has|had)\b/i.test(asked)) return a;
+  const line = Number(m[2]!.replace(/,/g, '')) * (SIZE_[m[3]?.toLowerCase() ?? ''] ?? 1), low = /below|under|less|fewer|lower/i.test(m[1]!), yes = low ? have < line : /least/i.test(m[1]!) ? have >= line : have > line;
+  return { ...a, stated: line, stated_is_right: yes, answer: `${yes ? 'Yes' : 'No'}: ${have.toLocaleString('en-US', { maximumFractionDigits: 3 })}${unit} is ${have === line ? 'exactly' : have < line ? 'below' : 'above'} ${line.toLocaleString('en-US')}${unit}. ${a.answer}` };
+}
+/** "Is its CVSS score only 5.0?" */
+export function scoreSaid(question: string, a: Answer): Answer {
+  const asked = question.replace(/\bCVSS\s*(?:v|version\s*)?[234]\.[01]\b/gi, 'CVSS').replace(/\bCVE-\d{4}-\d{4,7}\b/gi, 'it'); // the version is no score, and neither is the id
+  const m = /\b(?:cvss|score)\b[^.?!\d]{0,20}?(?:is|of|was|only|at)?\s+(?:only\s+|just\s+)?(\d{1,2}\.\d)(?![\d.]*\d)/i.exec(asked); if (!m || !/^\s*(?:is|was|does|did|are)\b/i.test(asked) || typeof a.cvss_score !== 'number') return a;
+  const v = Number(m[1]), hit = ((Array.isArray(a.all_scores) ? a.all_scores : []) as { score: number; version: string }[]).find((z) => z.score === v);
+  return { ...a, stated: v, stated_is_right: !!hit, answer: `${hit ? `Yes, a score of ${v.toFixed(1)} stands in the record (CVSS ${hit.version})` : `No, the score is not ${v.toFixed(1)} but ${a.cvss_score.toFixed(1)}`}. ${a.answer}` };
 }
 /** Two things in one question: the one figure of each, side by side. Null when one of them has no figure. */
 function versus(a: Answer | null, b: Answer | null, names: [string, string], field: string, unit: (x: Answer) => string, word: [string, string]): Answer | null {
@@ -288,6 +311,8 @@ export async function filled(pathname: string, q: URLSearchParams, ask: Ask): Pr
     // These find the carrier, the place and the number in a whole sentence. The model can be silent or used up.
     if (['/carrier', '/delivery'].includes(pathname) && names.every((n) => !(r.get(n) ?? '').trim())) for (const n of names) r.set(n, question);
     if (pathname === '/parcel' && !(r.get('tracking_number') ?? '').trim()) { const n = [...question.matchAll(/\b(?=[A-Z0-9]*\d{4})[A-Z0-9]{8,34}\b/g)].map((m) => m[0]); if (new Set(n).size === 1) r.set('tracking_number', question); }
+    // "temp in tokyo rn": typed on a phone, with no capital.
+    if (['/temperature', '/forecast', '/storm', '/air'].includes(pathname) && !(r.get('location') ?? '').trim() && question.length < 80) { const w = /\b(?:in|at|for)\s+([\p{L}][\p{L} .'-]{1,40}?)(?:\s+(?:rn|right now|now|today|tonight|tomorrow|atm|currently|please|pls))*\s*\??$/iu.exec(question)?.[1]; if (w && !/\p{Lu}/u.test(w)) r.set('location', w.replace(/(?<![\p{L}])\p{L}/gu, (c) => c.toUpperCase())); }
     if (pathname === '/registry' && !(r.get('company') ?? '').trim()) { const code = [...new Set(question.match(/\b[A-Z0-9]{18}\d{2}\b/g) ?? [])]; if (code.length === 1) r.set('company', code[0]!); }
     if (['/registry', '/profile'].includes(pathname) && !(r.get('company') ?? '').trim()) { const c = companyIn(question.split(/\s+and\s+(?=(?:where|when|who|what|how)\b)/i)[0]!); if (c.name !== question && c.name.length < 80 && !/\?/.test(c.name) && c.name !== question.split(/\s+and\s+(?=(?:where|when|who|what|how)\b)/i)[0]) { r.set('company', c.name); if (pathname === '/registry' && c.where) r.set('jurisdiction', c.where); } }
     if (pathname === '/stock' && !(r.get('ticker') ?? '').trim()) r.set('ticker', question);
@@ -375,8 +400,25 @@ export class Checker {
     }
   }
 
+  /** Two things in one question are asked one by one. A field that names a third thing is not touched. */
+  private async both(pathname: string, q: URLSearchParams): Promise<Answer | null> {
+    const s = (q.get('question') ?? '').trim(), set = [...q].filter(([k, v]) => k !== 'question' && k !== 'format' && v.trim());
+    const ask = (p: Record<string, string>) => this.check(pathname, new URLSearchParams(Object.entries(p).filter(([, v]) => v))).catch((e): Answer => { if (e instanceof InputError) return { status: 'not_checked', source: 'none', as_of: new Date().toISOString(), answer: `Not checked. ${e.message}` }; if (e instanceof UpstreamError) return { status: 'source_not_available', source: 'none', as_of: new Date().toISOString(), answer: 'Not checked: the source gave no usable answer in time.' }; throw e; });
+    if (['/sla', '/facility'].includes(pathname) && !set.length) {
+      const t = sides(s); if (!t) return null; const end = pathname === '/sla' ? 'Did it keep its target?' : 'What is the PUE?', [x, y] = await Promise.all(t.texts.map((text) => ask({ question: `${text} ${end}` })));
+      if (pathname === '/facility') return joined(t.names, x!, y!, typeof x!.pue === 'number' && typeof y!.pue === 'number' ? lead(t.ask || s, t.names, x!.pue, y!.pue, 'better (the lower PUE)', String, true) : '');
+      const kept = t.names.filter((_, i) => [x, y][i]!.compliant === true), sure = [x, y].every((r) => typeof r!.compliant === 'boolean');
+      return joined(t.names, x!, y!, sure ? (kept.length === 2 ? 'Both kept their targets. ' : kept.length ? `${kept[0]} kept its target, and ${t.names.find((n) => n !== kept[0])} did not. ` : 'Neither kept its target. ') : '');
+    }
+    const p = pair(pathname, s); if (!p || set.some(([k, v]) => k !== p[0].field || !s.toLowerCase().includes(v.trim().toLowerCase()))) return null;
+    const [x, y] = await Promise.all(p.map((h) => ask({ [h.field]: h.value, question: h.question }))), names: [string, string] = [p[0].name, p[1].name];
+    if (x!.status === 'two_answers' || y!.status === 'two_answers') return null;
+    return joined(names, x!, y!, pathname === '/price' && typeof x!.price_usd === 'number' && typeof y!.price_usd === 'number' ? lead(s, names, x!.price_usd, y!.price_usd, 'higher', (n) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`) : '');
+  }
+
   /** The full question can hold facts that no field holds. Then the answer starts with what follows from them, and our own finding comes after it. */
   private async check(pathname: string, q: URLSearchParams): Promise<Answer> {
+    const both = await this.both(pathname, q); if (both) return both;
     q = await filled(pathname, q, this.ask);
     // Some checks have one field for everything. A full sentence in it is the question.
     const own_ = Object.hasOwn(SOLE, pathname) ? (q.get(SOLE[pathname]!) ?? '').trim() : ''; if (own_ && !(q.get('question') ?? '').trim() && own_.length < 6000 && own_.split(/\s+/).length >= 8) { q = new URLSearchParams(q); q.set('question', own_); }
@@ -461,7 +503,7 @@ export class Checker {
       const both = x && y && String(x.cvss_version)[0] === String(y.cvss_version)[0] ? versus(x, y, ids, 'cvss_score', (r) => `CVSS ${Number(r.cvss_score).toFixed(1)}`, ['more severe', '']) : null;
       a = both ?? { ...(x ?? y ?? await cve({ cve: ids[0], version: '' })), answer: [x, y].map((r, i) => r?.answer ?? `${ids[i]} could not be read.`).join(' ') };
     }
-    else if (pathname === '/cve') a = nickname(get('question') || get('cve'), await cve({ cve: cveIn(get('cve')), what: /\b(?:what(?:'s| is| does)|describe|explain|tell me about|about)\b/i.test(get('question')), version: get('version') || /\b(?:cvss|version|v)\s*(?:base\s+score\s+)?(?:version\s*|v\s*)?([234]\.[01])\b/i.exec(get('question'))?.[1] || '' }));
+    else if (pathname === '/cve') a = scoreSaid(get('question'), nickname(get('question') || get('cve'), await cve({ cve: cveIn(get('cve')), what: /\b(?:what(?:'s| is| does)|describe|explain|tell me about|about|(?:flaw|bug|hole|vulnerability) (?:behind|in|of|that))\b/i.test(get('question')), version: get('version') || /\b(?:cvss|version|v)\s*(?:base\s+score\s+)?(?:version\s*|v\s*)?([234]\.[01])\b/i.exec(get('question'))?.[1] || '' })));
     else if (pathname === '/triage') a = await triage({ cves: get('cves') });
     else if (pathname === '/price') {
       a = await price({ symbol: get('symbol') }, readFeed(this.open));
@@ -504,6 +546,10 @@ export class Checker {
     else if (pathname === '/shipment' && arrived(get('question') || get('shipment'))) a = arrived(get('question') || get('shipment'))!;
     else if (pathname === '/shipment' && lateYet(get('question') || get('shipment'))) a = lateYet(get('question') || get('shipment'))!;
     else if (pathname === '/shipment') { const own = await shipment({ shipment: get('shipment') || get('question') }, await this.load<Cities>('cities.json'), Date.now(), this.open); a = await given(own, full('shipment'), WANTS.shipment, this.ask); if (own.read_from_question === 'share' && a.status === 'from_your_facts') { /* the numbers of the question, worked out once, are the whole answer */ } else if (repeats(String(a.answer), Number(own.delay_probability)) /* it only repeats our number */ || a.status === 'facts_not_enough' || /^The (?:text|question)s? (?:does|do) not (?:provide|give|state|contain)\b/i.test(String(a.answer))) a = own; else if (a !== own) a = { ...a, answer: `${a.answer} Our own estimate, from public data: ${own.answer}` }; }
+    else if (pathname === '/stock' && sharesIn(get('question') || get('ticker')).length === 2 && !worth(get('question'), sharesIn(get('question') || get('ticker'))[0]!, true)) {
+      const w = get('question') || get('ticker'), names = sharesIn(w) as [string, string], [x, y] = await Promise.all(names.map((ticker) => stock({ ticker }, readFeed(this.open))));
+      a = joined(names, x!, y!, typeof x!.price_usd === 'number' && typeof y!.price_usd === 'number' ? lead(w, names, x!.price_usd, y!.price_usd, 'higher per share', (n) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`) : '');
+    }
     else if (pathname === '/stock') { a = await stock({ ticker: get('ticker') }, readFeed(this.open)); const w = a.status === 'ok' ? worth(get('question'), String(a.ticker), true) : null; if (w) a = await this.sum(a, w, String(a.ticker), 'shares'); }
     else if (pathname === '/fx') { const p = !get('from_currency') || !get('to_currency') ? pairOf(get('question')) : null; a = await fx(p ? { ...p, amount: get('amount') || p.amount } : { from_currency: get('from_currency'), to_currency: get('to_currency'), amount: get('amount') }, sources(this.open)); }
     else if (pathname === '/macro') {
@@ -515,7 +561,7 @@ export class Checker {
         const both = x && y && x.year === y.year ? versus(x, y, [String(x.country), String(y.country)], 'value', v, ['higher', typeof x.rate_pct === 'number' ? ' percentage points' : '']) : null; if (both) return both;
       }
       const two = [...new Set(get('question').match(/\b(?:19|20)\d\d\b/g) ?? [])], pair = two.length === 2 && countriesIn(get('question')).length < 2 && /\b(?:compar\w*|against|versus|vs|than|from|between|chang\w*|both)\b/i.test(get('question')), of = (year: string) => withoutMonth(get('indicator'), (indicator) => macro({ indicator, country: get('country'), year }, loader(this.open, yearly as unknown as Copy)));
-      a = await of(pair ? two[0]! : get('year'));
+      a = await of(pair ? two[0]! : get('year')); if (!pair) a = against(get('question'), a, a.value, typeof a.rate_pct === 'number' ? '%' : '');
       if (pair) { const b = await of(two[1]!); if (typeof a.value === 'number' && typeof b.value === 'number') { const d = Math.round((a.value - b.value) * 1000) / 1000; a = { ...a, compared_with: { year: b.year, value: b.value }, answer: `${two[0]}: ${a.value.toLocaleString('en-US', { maximumFractionDigits: Math.abs(a.value) > 1000 ? 0 : 3 })}${typeof a.rate_pct === 'number' ? '%' : ''}. ${two[1]}: ${b.value.toLocaleString('en-US', { maximumFractionDigits: Math.abs(a.value) > 1000 ? 0 : 3 })}${typeof b.rate_pct === 'number' ? '%' : ''}. So the figure of ${two[0]} is ${d === 0 ? 'the same' : `${Math.abs(d).toLocaleString('en-US', { maximumFractionDigits: Math.abs(a.value) > 1000 ? 0 : 3 })}${typeof a.rate_pct === 'number' ? ' percentage points' : ''} ${d > 0 ? 'higher' : 'lower'}`}. ${a.answer}` }; } }
     }
     else if (pathname === '/forecast') a = await this.place(get('location'), async (location) => forecast({ location, window_hours: get('window_hours') || hoursIn(get('question')), question: get('question') }, await this.load<Cities>('cities.json'), Date.now(), this.open));
@@ -530,6 +576,10 @@ export class Checker {
     else if (pathname === '/recorded') a = await this.place(withoutDate(get('location')), async (location) => recorded({ location, date: get('date') || get('question') || get('location'), question: get('question') || get('location') }, await this.load<Cities>('cities.json'), Date.now(), this.open));
     else if (pathname === '/air') a = await this.place(get('location'), async (location) => air({ location }, await this.load<Cities>('cities.json'), Date.now(), this.open));
     else if (pathname === '/travel') a = await travel({ route_or_flight: airportsIn(get('route_or_flight'), get('question')) }, Date.now(), this.open);
+    else if (pathname === '/registry' && leiClaim(get('question'))) {
+      const c = leiClaim(get('question'))!; a = await registry({ company: c.lei, jurisdiction: '' }); const have = /^(.{2,160}?) is (?:listed|not listed|registered|an? )/.exec(String(a.answer))?.[1] ?? '';
+      if (have) { const ok = sameFirm(c.name, have); if (ok !== null) a = { ...a, stated_is_right: ok, answer: `${ok ? 'Yes' : 'No'}: this LEI belongs to ${have}${ok ? '' : `, not to ${c.name.replace(/\.$/, '')}`}. ${a.answer}` }; }
+    }
     else if (pathname === '/registry' && numberOfCompany(get('question') || get('company'))) a = await byNumber(numberOfCompany(get('question') || get('company'))!, countryOf(get('jurisdiction')) ?? (/\b(?:UK|U\.K\.|United Kingdom|England|Britain|Companies House)\b/.test(get('question') || get('company')) ? 'GB' : null));
     else if (pathname === '/registry') a = await registry({ company: companyIn(get('company')).name, jurisdiction: get('jurisdiction') === get('company') || !get('jurisdiction') ? companyIn(get('company')).where || get('jurisdiction') || (/\b(?:incorporated|registered|organi[sz]ed|chartered|formed)\s+in\s+(?:the\s+state\s+of\s+)?(\p{Lu}\p{Ll}+(?: \p{Lu}\p{Ll}+)?)/u.exec(get('question'))?.[1] ?? '') : get('jurisdiction') });
     else if (pathname === '/vendor') {
