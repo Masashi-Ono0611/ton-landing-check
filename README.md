@@ -32,7 +32,7 @@ The other half is **False Green**: a green light that proves less than it seems.
 curl "https://false-green.ton-direct-miners.workers.dev/health?url=https%3A%2F%2Fen.wikipedia.org%2Fw%2Fapi.php%3Faction%3Dnothing%26format%3Djson"
 ```
 
-**Ask 107 of the 109 services** on [one page](https://false-green.ton-direct-miners.workers.dev/). The two newest, `/event` and `/picture`, join it with the next release. Each has an example, and you can type your own question.
+**Ask any of the 109 services** on [one page](https://false-green.ton-direct-miners.workers.dev/). Each has an example, and you can type your own question.
 
 ## State on 31 December 2026
 
