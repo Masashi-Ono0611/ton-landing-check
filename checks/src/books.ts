@@ -1,3 +1,4 @@
+import { billedTwice, lines } from './briefs.ts';
 import { InputError, clean, type Answer } from './errors.ts';
 import { grabJson, plain } from './get.ts';
 
@@ -220,6 +221,7 @@ function fromSnapshot(x: NonNullable<ReturnType<typeof snapshot>>, base: Record<
 }
 
 export async function order(q: { po_number: string; vendor: string; order: string; invoice: string; received: string; limit: string }, now = Date.now()): Promise<Answer> {
+  const priced = !q.invoice.trim() && !q.received.trim() && !q.limit.trim() ? lines(q.order) : null; if (priced) return { po_number: q.po_number || null, vendor: q.vendor || null, ...priced };
   [q.order, q.invoice, q.received].forEach(long);
   const texts = [q.order, q.invoice, q.received].map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean), two = new Set(texts).size === 1 ? claimedIn(texts[0]!) : null; if (two) q = { ...q, order: two.file, invoice: two.claimed, received: '', limit: q.limit.length > 60 ? '' : q.limit };
   const base = { po_number: clean(q.po_number, 60) || null, vendor: clean(q.vendor, 80) || null, source: 'arithmetic on the figures that you sent', as_of: new Date(now).toISOString() };
@@ -266,7 +268,7 @@ export async function order(q: { po_number: string; vendor: string; order: strin
   if (sellers[0] && sellers[1] && !sellers[0].includes(sellers[1]) && !sellers[1].includes(sellers[0])) what.push(`the invoice comes from ${inv.vendor}, but the order is with ${base.vendor ?? po.vendor}`);
   if (seen(po) && seen(inv)) {
     what.push(...sums(inv).gaps.map((g) => `on the invoice, ${told(g, cur)}`)); const m = match(inv, po, 'invoice', 'order'); what.push(...m.map((x) => x.text));
-    const [x, y] = [worth(inv), worth(po)]; if (x !== null && y !== null && !ok(x, y)) { gap = x - y; what.push(`the invoice asks for ${show(x, cur)} and the order is ${show(y, cur)}, a difference of ${show(Math.abs(gap), cur)}`); } else if (m.length) gap = m.reduce((n, d) => n + d.money, 0);
+    const [x, y] = [worth(inv), worth(po)]; if (x !== null && y !== null && !ok(x, y) && s.gaps.length === 1 && ok(x, s.gaps[0]!.expected)) what.push(`the invoice of ${show(x, cur)} is what the lines of the order come to, so the wrong figure is the total that the order states`); else if (x !== null && y !== null && !ok(x, y)) { gap = x - y; what.push(`the invoice asks for ${show(x, cur)} and the order is ${show(y, cur)}, a difference of ${show(Math.abs(gap), cur)}`); } else if (m.length) gap = m.reduce((n, d) => n + d.money, 0);
   }
   // An invoice with one total has no quantities, so what came is set against the order.
   const set = inv.lines.length ? inv : po.lines.length ? po : null;
@@ -275,6 +277,7 @@ export async function order(q: { po_number: string; vendor: string; order: strin
   const vague = !arrived_ && whole.replace(BILL, 'invoice ').split(/(?<=[.;?!])\s+|\n/).some((s) => CAME.test(s) && VAGUE.test(s)), unread = !lost && (vague || !(got.lines.length && set)) && !!set && /\d/.test(whole) && whole.replace(BILL, 'invoice ').split(/(?<=[.;?!])\s+|\n/).some((s) => CAME.test(s) && /\d/.test(s));
   const pay = got.lines.length && set && !lost && got.lines.length === set.lines.length && set.lines.every((l) => l.price !== null && l.qty !== null && got.lines.some((g) => g.qty !== null && key(g.item) === key(l.item))) && !set.tax && !set.rate && !set.discount && !set.shipping ? set.lines.reduce((n, l) => n + Math.min(l.qty!, got.lines.find((g) => key(g.item) === key(l.item))!.qty!) * l.price!, 0) : null;
   if (lost) what.push(`the receipt says: "${clean(lost, 160)}"`);
+  const again = billedTwice(whole); if (again) what.push(again);
   const amount = worth(main); if (cap && amount !== null && amount > cash(cap)) what.push(`the amount ${show(amount, cur)} is over the limit of ${show(cash(cap), cur)}`), gap ||= amount - cash(cap);
   if (got.lines.length === 1 && got.lines[0]!.qty === 0 && !what.some((w) => w.includes('receipt'))) what.push('the receipt shows that nothing arrived');
   const checks = s.checks + (seen(po) && seen(inv) ? 1 : 0) + (got.lines.length && set ? 1 : 0) + (cap && amount !== null ? 1 : 0), blank = !seen(po) && !!(q.order.trim() || q.po_number.trim()), good = !what.length && checks > 0 && !blank && !unread, due_ = pay !== null && set && what.length && !ok(pay, sums(set).due ?? pay) ? ` At the prices of the ${set === inv ? 'invoice' : 'order'}, what came is worth ${show(pay, cur)}${amount !== null && !ok(worth(inv) ?? amount, pay) ? `, ${show(Math.abs((worth(inv) ?? amount) - pay), cur)} ${(worth(inv) ?? amount) > pay ? 'less' : 'more'} than the ${worth(inv) !== null ? 'invoice' : 'order'}` : ''}.` : '';

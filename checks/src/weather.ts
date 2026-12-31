@@ -26,6 +26,16 @@ export function partOf(text: string): [number, number] | null {
   if (m && (m[3] || m[6] || (m[2] && m[5]))) { const at = (h: string, half?: string) => (half ? (+h % 12) + (half === 'p' ? 12 : 0) : +h), b = at(m[4]!, m[6]), a = at(m[1]!, m[3] ?? (m[6] && at(m[1]!, m[6]) < b ? m[6] : undefined)), late = m[5] && +m[5] ? 1 : 0, end = b === 0 && !late ? 24 : b + late; if (a % 24 < end && end <= 24) return [a % 24, end]; }
   return /\bafternoon\b/.test(t) ? [12, 18] : /\bmorning\b/.test(t) ? [6, 12] : /\bevening\b/.test(t) ? [18, 24] : null;
 }
+/** "on 3 January 2027", "3 to 5 January", "2027-01-03": the days that the question names. A day without its year is the next one. */
+export function daysNamed(text: string, today: string): [string, string] | null {
+  const M = 'jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec', NAME_ = `(${M})[a-z]*\\.?`, t = text.replace(new RegExp(`\\btoday is\\s+(?:the\\s+)?(?:\\w+day,?\\s+)?(?:\\d{1,2}(?:st|nd|rd|th)?\\s+${NAME_}|${NAME_}\\s+\\d{1,2}(?:st|nd|rd|th)?)(?:,?\\s+20\\d\\d)?`, 'gi'), ' ');
+  const iso = (y: number, m: number, d: number) => { const x = new Date(Date.UTC(y, m, d)); return x.getUTCMonth() === m && x.getUTCDate() === d ? x.toISOString().slice(0, 10) : null; }, mon = (s: string) => M.split('|').indexOf(s.slice(0, 3).toLowerCase());
+  const at = (y: string | undefined, m: number, d: number) => { if (y) return iso(+y, m, d); const y0 = +today.slice(0, 4), one = iso(y0, m, d); return one && Date.parse(one) < Date.parse(today) - 30 * 24 * HOUR ? iso(y0 + 1, m, d) : one; }, out: string[] = [];
+  for (const m of t.matchAll(/\b(20\d\d)-(\d\d)-(\d\d)\b/g)) { const x = iso(+m[1]!, +m[2]! - 1, +m[3]!); if (x) out.push(x); }
+  for (const m of t.matchAll(new RegExp(`\\b(?:(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:-|–|to|and|until)\\s*)?(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${NAME_}(?![a-z])(?:,?\\s+(20\\d\\d))?`, 'gi'))) for (const d of [m[1], m[2]]) { const x = d ? at(m[4], mon(m[3]!), +d) : null; if (x) out.push(x); }
+  for (const m of t.matchAll(new RegExp(`\\b${NAME_}\\s+(\\d{1,2})(?:st|nd|rd|th)?(?!\\d)(?:,?\\s+(20\\d\\d))?`, 'gi'))) { if (/^may$/i.test(m[0].split(/\s/)[0]!) && !/^May/.test(m[0])) continue; const x = at(m[3], mon(m[1]!), +m[2]!); if (x) out.push(x); }
+  return out.length ? [out.sort()[0]!, out.at(-1)!] : null;
+}
 /** The hours that the caller asked for. The answer always repeats them. */
 export function span(text: string, zone: string | null, now: number): { from: number; to: number; label: string } {
   const t = clean(text, 300).toLowerCase();
@@ -128,7 +138,13 @@ export async function forecast(q: { location: string; window_hours: string; ques
   // A day in the question says more than a number of hours that somebody counted from it.
   const asked = clean(q.question ?? '', 800), named = new RegExp(`\\b(?:tomorrow|tonight|weekend|${WEEK.join('|')})\\b`, 'i').test(asked) && (p.zone || !/tomorrow/i.test(asked));
   const w = span(named ? asked.replace(/\b\d+[\s-]*(?:hours?|hrs?|h|days?)\b/gi, ' ') : q.window_hours || asked || `${after.length > 3 && q.location.trim().startsWith(place) ? after : q.location} `.replace(/^\s*-?\d+(?:\.\d+)?\s*$/, 'place'), p.zone, now);
-  const piece = named && p.zone && w.to - w.from >= 20 * HOUR && w.to - w.from <= 25 * HOUR ? partOf(asked) : null;
+  const days = p.zone ? daysNamed(asked, localDay(now, p.zone)) : null;
+  if (days) {
+    const today = localDay(now, p.zone!), past = days[1] < today, far = Date.parse(days[0]) - Date.parse(today) > 8 * 24 * HOUR, name_ = days[0] === days[1] ? days[0] : `${days[0]} to ${days[1]}`;
+    if (past || far) return { status: past ? 'day_is_over' : 'too_far_ahead', location: p.name, window: name_, source: 'none', as_of: new Date(now).toISOString(), answer: `No forecast: ${name_} ${past ? 'is over, and a forecast is only for the days to come. A record of the station has the weather of that day' : `is more than 8 days ahead of today (${today} in ${p.name}). The sources that we read end at about nine days, and no forecast for one day is reliable so far ahead. Ask again nearer to the day`}.` } as Answer;
+    const next = new Date(Date.parse(days[1]) + 24 * HOUR).toISOString().slice(0, 10); w.from = Math.max(now, moment(days[0], '00:00:00', p.zone!)); w.to = Math.min(moment(next, '00:00:00', p.zone!), now + 216 * HOUR); w.label = days[0] === days[1] ? `${days[0]} (local day)` : `${name_} (local days)`;
+  }
+  const piece = (named || days) && p.zone && w.to - w.from >= 20 * HOUR && w.to - w.from <= 25 * HOUR ? partOf(asked) : null;
   if (piece) { const day = localDay(w.to - 12 * HOUR, p.zone!), two = (h: number) => `${String(h).padStart(2, '0')}:00`, from = Math.max(now, moment(day, `${String(piece[0]).padStart(2, '0')}:00:00`, p.zone!)), to = piece[1] === 24 ? w.to : moment(day, `${String(piece[1]).padStart(2, '0')}:00:00`, p.zone!); if (from < to) { w.from = from; w.to = to; w.label = `${day}, ${two(piece[0])} to ${two(piece[1])} (local time)`; } }
   const [met, us] = await Promise.all([global(p, open), american(p).catch(() => undefined)]);
   const a = read(met.timeseries, w.from, w.to);

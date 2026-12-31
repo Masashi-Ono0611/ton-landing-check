@@ -1,3 +1,4 @@
+import { twoPrices } from './briefs.ts';
 import { InputError, clean, type Answer } from './errors.ts';
 import { fx, SIGNS, sources, type Sources } from './fx.ts';
 
@@ -81,6 +82,14 @@ export async function quote(q: { question: string; currency?: string; quoted_rat
   const text = clean(q.question, 1500).replace(/\b(?:on\s+)?(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?),?\s+(?:19|20)\d\d\b|\b(?:in|of|since)\s+(?:19|20)\d\d\b/gi, ' then '), said = clean(q.currency ?? '', 300), codes = codesIn(said).filter((c) => c !== 'USD'), all = codes.length === 1 ? codes : codesIn(text).filter((c) => c !== 'USD');
   if (!text && !said) throw new InputError('Give "question": the rate that you were offered, for example "My bank gave me 9.10 SEK for 1 USD".');
   const net = await withFee(text, src, now); if (net) return net;
+  // "48,000 yen or 330 US dollars. Which is cheaper?" Two prices for one thing.
+  if (twoPrices(text)) {
+    const two = sums(text).filter((x) => x.code && !x.per && x.n > 0), [x, y] = two;
+    if (two.length === 2 && sums(text).length === 2 && x!.code !== y!.code) {
+      const m = await fx({ from_currency: x!.code!, to_currency: y!.code!, amount: String(x!.n) }, src, now), r = typeof m.rate === 'number' ? m.rate : 0;
+      if (r > 0) { const as = x!.n * r, gap = Math.abs(as - y!.n), low = as < y!.n ? x! : y!, high = low === x ? y! : x!, n2 = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 }); return { currency: `${x!.code}/${y!.code}`, rate: Number(r.toPrecision(8)), usd_per_unit: null, rate_at: m.rate_at, ecb_rate: m.ecb_rate ?? null, ecb_date: m.ecb_date, quoted_rate: null, difference_percent: Number(((gap / Math.max(as, y!.n)) * 100).toFixed(2)), cost_per_1000: null, status: 'compared', cheaper: `${n2(low.n)} ${low.code}`, source: m.source, as_of: m.as_of, answer: gap < 0.005 ? `The two prices are equal at the middle rate: ${n2(x!.n)} ${x!.code} is ${n2(as)} ${y!.code}.` : `${n2(low.n)} ${low.code} is cheaper than ${n2(high.n)} ${high.code}, by about ${n2(gap)} ${y!.code}: at the middle rate ${n2(x!.n)} ${x!.code} is ${n2(as)} ${y!.code}. A card or an exchange office adds its own margin, often 1% to 3%, and that margin falls on the price that you must exchange for. ${String(m.answer)}` } as unknown as Answer; }
+    }
+  }
   const none = { currency: null, rate: null, usd_per_unit: null, rate_at: null, ecb_rate: null, ecb_date: null, quoted_rate: null, difference_percent: null, cost_per_1000: null };
   // Two currencies and no dollar: "0.93 GBP for each EUR". The middle rate between them is worked out through the dollar, and the quote is laid beside it.
   if (all.length === 2 && !codesIn(text).includes('USD')) { const x = await cross(text, all as [string, string], src, now); if (x) return { ...none, ...x } as unknown as Answer; }

@@ -93,3 +93,9 @@ export function onTime(text: string, terms: Terms | null, cities: Cities | null,
   return { status: 'depends_on_the_day_count', on_time: null, answer: `It depends on what "days" means here. ${took}. ${rule} The terms of the seller or the carrier say which days count; "business days" leave out weekends and public holidays.` };
 }
 export const fromPublished = (a: Answer): Terms | null => typeof a.transit_days_max === 'number' ? { min: typeof a.transit_days_min === 'number' ? a.transit_days_min : null, max: a.transit_days_max, kind: a.day_kind === 'business' || a.status === 'by_name' ? 'business' : null, saturday: a.saturday_counts === true, from: a.status === 'by_name' ? 'the name of the service' : 'the published time of the carrier' } : null;
+/** "Shipped on Monday 21 December with a promise of 5 business days. It arrived on 30 December." */
+export function counted(question: string): (Answer & { days_late: null }) | null {
+  const text = question.replace(/,?\s*(?:and\s+)?(?:counting|treating|taking|with|if)\s+(?:we\s+(?:count|take)\s+)?(?:25 December|December 25|Christmas(?: Day)?|1 January|January 1|New Year(?:'s Day)?)(?:\s+and\s+(?:25 December|December 25|Christmas(?: Day)?|1 January|January 1|New Year(?:'s Day)?))?\s+(?:is |are |counts? )?(?:as\s+)?(?:a\s+)?(?:public\s+)?holidays?/gi, ''); if (!/\b(?:arrived|came|was delivered|were delivered|received|got here)\b/i.test(text)) return null;
+  const terms = promised(text), r = terms && onTime(text, terms, null); if (!r || r.status === 'expected') return null;
+  return { ...r, risk_level: null, delay_probability: null, days_late: null, source: 'the dates in the question, counted by code', as_of: new Date().toISOString(), answer: `${r.answer} The dates are from your question, and we did not check them with the carrier.` };
+}

@@ -132,6 +132,9 @@ export function spot(text: string): string | null {
   if (a && home(a[1]!)) return `${home(a[1]!)}:${a[2]}@${a[3]!.replace(/\.+$/, '')}`;
   const b = new RegExp(String.raw`(?<![\w@/.-])${PKG}\s*(?:@|==|\s+(?:version|release)\s+|\s+)${VER}(?![\w.])[^.?!]{0,60}?\b(?:on|from|in|at|of)\s+(?:the\s+)?(${ECO})\b`, 'i').exec(t);
   if (b && home(b[3]!) && !/^(?:version|release|v|is|was|at|to|and|or|the|of|cve)$/i.test(b[1]!)) return `${home(b[3]!)}:${b[1]}@${b[2]!.replace(/\.+$/, '')}`;
+  // "We audit a Python service. It pins jinja2 3.1.2": one registry and one package in the whole text.
+  const homes = [...new Set([...t.matchAll(new RegExp(String.raw`\b(${ECO})\b`, 'gi'))].map((m) => home(m[1]!)).filter(Boolean))], pins = [...t.matchAll(new RegExp(String.raw`(?<![\w@/.-])${PKG}\s*(?:@|==|\s+(?:version|release)\s+|\s+)${VER}(?![\w.]*\w)`, 'gi'))].filter((m) => !/^(?:version|release|v|is|was|at|to|and|or|the|of|cve|from|before|after|than|python|node|npm|java|ruby|rust|go|about|score|only|with|in|on|by|for)$/i.test(m[1]!));
+  if (homes.length === 1 && pins.length === 1) return `${homes[0]}:${pins[0]![1]}@${pins[0]![2]!.replace(/\.+$/, '')}`;
   return null;
 }
 

@@ -160,6 +160,14 @@ export async function rates(q: { rate: string; question?: string }, read: ReadRa
   // "Our UK treasury dashboard" is a team and no kind of debt.
   const t = clean(q.rate, 300).replace(/\btreasury (?=(?:dashboard|team|desk|department|report|system|policy|model|function|page)s?\b)/gi, '');
   if (!t) throw new InputError('Give "rate", for example SOFR, federal funds, ECB deposit rate or SONIA.');
+  // "Our loan is SOFR plus 2.25%": the all-in rate, and the interest for some days.
+  const full = q.question || t, plus = /\b((?:term |overnight )?SOFR|€STR|ESTR|SONIA|prime(?: rate)?|(?:the )?Bank Rate|federal funds(?: rate)?|EFFR)\s*(?:plus|\+)\s*(\d{1,2}(?:\.\d+)?)\s*(%|percent(?:age points)?|bps|basis points)/i.exec(full);
+  if (plus && !/\bterm\b/i.test(plus[1]!)) {
+    const base = await rates({ rate: plus[1]!, question: '' }, read, now), add = Number(plus[2]) / (/^b/i.test(plus[3]!) ? 100 : 1); if (typeof base.rate_pct !== 'number') return base;
+    const all = Number((base.rate_pct + add).toFixed(5)), d = /\b(\d{1,3})\s*days?\b/i.exec(full), money = /(?:\b(?:on|of|for)\s+)?([$€£])?\s?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{4,}(?:\.\d+)?|\d+(?:\.\d+)?\s?(?:million|m\b))/i.exec(full.replace(/\b(?:19|20)\d\d\b/g, ' ')), year = /\/\s?365\b/.test(full) || /SONIA|Bank Rate/i.test(plus[1]!) && !/\/\s?360/.test(full) ? 365 : 360;
+    const sum = money ? Number(money[2]!.replace(/[^\d.]/g, '')) * (/m/i.test(money[2]!) ? 1e6 : 1) : 0, n = (x: number) => x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), interest = d && sum ? sum * all / 100 * Number(d[1]) / year : null;
+    return { ...base, all_in_pct: all, margin_pct: add, ...(interest === null ? {} : { interest: Math.round(interest * 100) / 100 }), answer: `Your rate is ${all}% with the newest value: ${base.rate_pct}% plus ${add} points.${interest === null ? '' : ` For ${d![1]} days on ${n(sum)} that is ${n(interest)} of interest, counted as actual/${year} and without compounding. A loan that sets the rate each day, or on another day, gives another sum.`} ${base.answer}` };
+  }
   // Two rates of the ECB in one question.
   const ecb = ([['main refinancing', /main refinanc\w*|\brefi\b/i], ['deposit facility', /deposit (?:facility|rate)/i], ['marginal lending', /marginal lending/i]] as const).filter(([, r]) => r.test(q.question || t));
   if (ecb.length > 1 && /\b(?:ecb|euro\w*)\b/i.test(q.question || t)) { const rest = ecb.reduce((s, [, r]) => s.replace(new RegExp(r.source, 'gi'), ' '), q.question || t), all = await Promise.all(ecb.map(([n]) => rates({ rate: `ECB ${n} rate`, question: rest }, read, now))); return { ...all[0]!, rates: all.map((a, i) => ({ rate: ecb[i]![0], rate_pct: a.rate_pct, date: a.date })), answer: all.map((a) => a.answer).join(' ') }; }

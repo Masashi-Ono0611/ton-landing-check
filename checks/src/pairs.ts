@@ -6,7 +6,7 @@ import type { Answer } from './errors.ts';
  */
 export type Half = { name: string; field: string; value: string; question: string };
 type Item = { text: string; at: number; value: string };
-const JOIN = String.raw`\s*(?:[,;]\s*(?:and|or)?(?:\s*also)?|and also|and|or|vs\.?|versus|against|than|with|&)\s+(?:(?:is|are|was|were|does|do|of|for|in|on|at|to|by|the|that|about)\s+){0,3}`;
+const JOIN = String.raw`\s*(?:[,;]\s*(?:and|or)?(?:\s*also)?|and also|and|or|vs\.?|versus|against|than|with|&)\s+(?:(?:is|are|was|were|does|do|of|for|from|in|on|at|to|by|the|that|about)\s+){0,3}`;
 /** The question with one of the two taken out. Null when no plain "and" or "or" stands between them. */
 export function halves(s: string, a: Item, b: Item, field: string): [Half, Half] | null {
   const m = new RegExp(`^(${JOIN})(?:(?:block|validator|token|version|company|site)\\s+(?:number\\s+)?#?)?$`, 'i').exec(s.slice(a.at + a.text.length, b.at)); if (!m) return null;
@@ -44,11 +44,15 @@ export function pair(path: string, s: string): [Half, Half] | null {
   if (path === '/cert') return two(items(s, HOST), 'url');
   if (path === '/mail') return /@/.test(s) ? null : two(items(s, HOST), 'domain');
   if (path === '/price') return two(items(s, new RegExp(`\\b(?:one |a |1 )?(${Object.keys(COINS).join('|')})\\b`, 'gi'), (m) => COINS[m[1]!.toLowerCase()]!), 'symbol');
-  if (path === '/registry') { if (!/\b(?:LEIs|codes|numbers|both|companies|identifiers)\b|;\s*(?:and\s+)?(?:also\s+)?for\b|\b(?:AG|SE|SA|Inc|Corp|Corporation|plc|PLC|Ltd|Limited|LLC|GmbH|N\.?V)\.?\s+and\s+(?:of\s+|for\s+)?\p{Lu}/u.test(s)) return null; const N = String.raw`(\p{Lu}[\p{L}\d&.'-]*(?:\s+\p{Lu}[\p{L}\d&.'-]*){0,4})`, m = new RegExp(String.raw`\b(?:of|for|are)\s+${N}(?:\s+and|\s*;(?:\s*and)?(?:\s*also)?)\s+(?:of\s+|for\s+)?${N}\s*(?=\?|$|\.$|,)`, 'u').exec(s); if (!m) return null; const at = s.indexOf(m[1]!, m.index), to = s.indexOf(m[2]!, at + m[1]!.length); return halves(s, { text: m[1]!, at, value: m[1]!.replace(/\.$/, '') }, { text: m[2]!, at: to, value: m[2]!.replace(/\.$/, '') }, 'company'); }
+  if (path === '/registry') { if (!/\b(?:LEIs|codes|numbers|both|companies|identifiers)\b|;\s*(?:and\s+)?(?:also\s+)?for\b|\b(?:AG|SE|SA|Inc|Corp|Corporation|plc|PLC|Ltd|Limited|LLC|GmbH|N\.?V)\.?\s+and\s+(?:of\s+|for\s+)?\p{Lu}/u.test(s)) return null; const N = String.raw`(\p{Lu}[\p{L}\d&.'-]*(?:\s+\p{Lu}[\p{L}\d&.'-]*){0,4})`, m = new RegExp(String.raw`\b(?:of|for|are|that|check|whether|if)\s+${N}(?:\s+and|\s*;(?:\s*and)?(?:\s*also)?)\s+(?:of\s+|for\s+)?${N}\s*(?=\?|$|\.$|,|\s(?:are|have|were)\b)`, 'u').exec(s); if (!m) return null; const at = s.indexOf(m[1]!, m.index), to = s.indexOf(m[2]!, at + m[1]!.length); return halves(s, { text: m[1]!, at, value: m[1]!.replace(/\.$/, '') }, { text: m[2]!, at: to, value: m[2]!.replace(/\.$/, '') }, 'company'); }
   if (path === '/packages') { const eco = /\b(npm|pypi|pip|cargo|crates\.io|rubygems|maven|go|nuget|packagist|composer)\b/i.exec(s)?.[1]; return eco ? two(items(s, /(?<![\w@/.-])@?[a-z][\w./-]*[@ ]v?\d+(?:\.\d+)+[\w.-]*(?<!\.)/gi).map((x) => ({ ...x, value: '' })), 'target') : null; }
-  if (path === '/game') return two(items(s, /\bSuper Bowl (?:[IVXL]+|\d{1,2}|(?:19|20)\d\d)\b/g).map((x) => ({ ...x, value: '' })), 'game');
+  if (path === '/game') return two(items(s, /\bSuper Bowl (?:[IVXL]+|\d{1,2}|(?:19|20)\d\d)\b/g).map((x) => ({ ...x, value: '' })), 'game') ?? each(items(s, /\b(?:Super Bowl (?:[IVXL]+|\d{1,2})|(?:19|20)\d\d (?:FIFA )?(?:Women['’]s )?World Cup final|(?:19|20)\d\d (?:NBA Finals|World Series|Stanley Cup Finals?|(?:UEFA )?Champions League final))\b/g), 'game');
+  if (path === '/reserves') return each(items(s, /\b(?:USDT|USDC|DAI|PYUSD|FDUSD|TUSD|EURC|USDe|RLUSD|GUSD|USDP|WBTC|cbBTC)\b/g), 'asset');
+  if (path === '/scan') return each(items(s, /\bhttps?:\/\/[^\s,;"'<>)]+/gi, (m) => m[0].replace(/[.?!]+$/, '')), 'url');
   return null;
 }
+/** Two items that need no words of the question. */
+const each = (l: Item[], field: string): [Half, Half] | null => (l.length === 2 ? (l.map((x) => ({ name: x.value, field, value: x.value, question: '' })) as [Half, Half]) : null);
 /** Two items of a code each, with words between: "is the MD5 aaa known, and is the SHA-1 bbb known?" */
 function twice(s: string, l: Item[], field: string): [Half, Half] | null { return l.length === 2 ? (l.map((x) => ({ name: x.text, field, value: x.value, question: '' })) as [Half, Half]) : null; }
 /** "Site A ... Site B ...": each has its own sentences, and the last one asks for both. */
@@ -60,5 +64,5 @@ export function sides(s: string): { names: [string, string]; texts: [string, str
 }
 /** Both answers with their names. The fields of each stay apart, so that no field of one is read as the field of both. */
 export function joined(names: [string, string], x: Answer, y: Answer, first = ''): Answer {
-  return { status: 'two_answers', results: [{ subject: names[0], ...x }, { subject: names[1], ...y }], source: x.source === y.source ? x.source : [x.source, y.source].filter(Boolean).join('; '), as_of: x.as_of ?? y.as_of ?? new Date().toISOString(), answer: `${first}${names[0]}: ${x.answer} ${names[1]}: ${y.answer}` };
+  return { status: 'two_answers', results: [{ subject: names[0], ...x }, { subject: names[1], ...y }], source: x.source === y.source ? x.source : [x.source, y.source].filter(Boolean).join('; '), as_of: x.as_of ?? y.as_of ?? new Date().toISOString(), answer: `${first}${[x, y].map((r, i) => (String(r.answer).startsWith(`${names[i]}: `) ? r.answer : `${names[i]}: ${r.answer}`)).join(' ')}` };
 }
