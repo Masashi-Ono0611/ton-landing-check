@@ -88,7 +88,7 @@ async function isbn(code: string): Promise<Finding> {
   const b = q.found, o = second?.found, flat = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   if (b && o && !flat(b.title).startsWith(flat(o.title).slice(0, 12)) && !flat(o.title).startsWith(flat(b.title).slice(0, 12))) return { ...base, verdict: 'valid_number', product: null, brand: null, text: `${base.kind} ${code} is well formed. Open Library holds more than one book under it: "${o.title}"${o.publisher ? ` (${o.publisher})` : ''} and "${b.title}"${b.publisher ? ` (${b.publisher})` : ''}. So the number alone does not tell which book it is: compare the publisher in the book. ${NO_PROOF}` };
   return { ...base, verdict: 'valid_number', product: b?.title ?? null, brand: b?.publisher ?? null,
-    text: `${base.kind} ${code} is well formed. ${b ? `Open Library lists it as "${b.title}"${b.by ? ` by ${b.by}` : ''}${b.publisher ? `, ${b.publisher}` : ''}${b.date ? `, ${b.date}` : ''}.` : q.down ? 'Open Library could not be read.' : 'Open Library has no entry for it.'} ${NO_PROOF}` };
+    text: `${base.kind} ${code} is well formed. ${/^978\d{10}$/.test(code) ? `Its ISBN-10 form is ${tenOf(code)}. ` : ''}${b ? `Open Library lists it as "${b.title}"${b.by ? ` by ${b.by}` : ''}${b.publisher ? `, ${b.publisher}` : ''}${b.date ? `, ${b.date}` : ''}.` : q.down ? 'Open Library could not be read.' : 'Open Library has no entry for it.'} ${NO_PROOF}` };
 }
 
 async function vin(code: string): Promise<Finding> {
@@ -382,3 +382,6 @@ export async function authentic(q: { code: string; brand: string }): Promise<Ans
     // A typing error and a copy give the same wrong number, so the number says nothing certain about the item.
     answer: good.map((g) => g.text).join(' ') + (good.some((g) => g.verdict === 'invalid_number') ? ' This is about the number and not yet about the item: read the number again from the item itself. If it is printed there like this, that is a strong sign of a copy.' : '') + (left ? ` ${left} part${left > 1 ? 's' : ''} of the request ${left > 1 ? 'were' : 'was'} not checked${left > 1 || codes.length === 4 ? ': send at most four codes, each written in full' : ', because no code was found in it'}.` : '') };
 }
+
+/** The ISBN-10 of an ISBN-13 that starts with 978: nine digits and a new check digit. */
+function tenOf(code: string): string { const d = code.slice(3, 12), sum = [...d].reduce((n, x, i) => n + Number(x) * (10 - i), 0), c = (11 - (sum % 11)) % 11; return d + (c === 10 ? 'X' : c); }

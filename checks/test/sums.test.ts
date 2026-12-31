@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { coolingOff, floorOf, outages, overhead, publicOrNot, statement, twoSellers, variance, voyage, workdays } from '../src/sums.ts';
-import { settle } from '../src/asks.ts';
+import { arrived, changeFee, monthly, tipped, twoBooks, hourLock, paidFor, savings, coolingOff, floorOf, outages, overhead, publicOrNot, statement, twoSellers, variance, voyage, workdays } from '../src/sums.ts';
+import { after, settle } from '../src/asks.ts';
 import { plan } from '../src/claims.ts';
 
 const NOW = Date.parse('2027-01-01T00:00:00Z');
@@ -50,5 +50,39 @@ describe('sums that the question holds in full', () => {
   });
   it('takes the warmest hour for "stay below"', () => {
     const a = { max: 40, min: 18, mm: 0, chance: null, sky: null, wind: 5, gust: null }; expect(plan('will it stay below 30 degrees C?', a, 'AU')).toMatch(/^No, it does not stay below 30/); expect(plan('will it fall below 30 degrees C?', a, 'AU')).toMatch(/^Yes/);
+  });
+  it('counts hours for a lock and for a change fee', () => {
+    const t = (h: string) => `A 72 hour price lock started Thursday 31 December 2026 at 15:00 UTC. Will it still cover a payment on Sunday 3 January 2027 at ${h} UTC?`;
+    expect(hourLock(t('16:00'), NOW)?.locked).toBe(false); expect(hourLock(t('14:30'), NOW)?.locked).toBe(true); expect(hourLock(t('14:30').replace('15:00 UTC', '15:00 EST'), NOW)).toBeNull();
+    const c = (h: string) => `The fare rule says a change costs 30 USD more than 24 hours before departure, 75 USD within 24 hours, and no changes after departure. My flight is 3 January 2027 at 09:00 and I change it on 2 January at ${h}, same time zone. What is the fee?`;
+    expect(changeFee(c('14:00'), NOW)?.change_fee).toBe(75); expect(changeFee(c('08:00'), NOW)?.change_fee).toBe(30); expect(changeFee(c('09:00'), NOW)).toBeNull();
+  });
+  it('pays for what arrived, and for what was billed', () => {
+    const t = 'We ordered 120 mugs at 3.75 and 40 lids at 0.90. Only 112 mugs and all the lids arrived, but the invoice is 486.00. What should we pay?';
+    expect(arrived(t)).toMatchObject({ amount_due: 456, overbilled: 30 }); expect(arrived(t.replace('all the lids', 'some lids'))).toBeNull(); expect(arrived(t.replace('112', '130'))).toBeNull();
+    const p = 'Invoice 88 lists 7 chairs at 49.90 and a 35.00 delivery fee, plus 19% VAT on everything. We paid 457.30 EUR. Too much or too little?';
+    expect(paidFor(p)).toMatchObject({ expected_total: 457.32, difference: -0.02 }); expect(paidFor(p.replace('on everything', 'on the chairs'))).toBeNull(); expect(paidFor(p.replace('We paid', 'After a discount we paid'))).toBeNull();
+  });
+  it('counts a cash box and the money that a lower PUE saves', () => {
+    expect(statement('petty cash started at 500.00, we spent 42.30, 118.75, 9.99 and 230.00 and topped up 100.00. the box now has 189.96. short or over, and by how much?')?.answer).toMatch(/^Short by 9\.00/);
+    expect(savings('Our PUE is 1.6 with an IT load of 500 kW. What is the total facility power, and how much money a year would we save at 0.12 dollars per kWh if we got the PUE down to 1.3?')).toMatchObject({ total_kw: 800, saved_per_year: 157680 });
+  });
+  it('puts the direct answer in front', () => {
+    const a = (x: object) => ({ status: 'ok', source: '', as_of: '', answer: 'Finding.', ...x }) as never, say = (p: string, q: string, x: object) => String((after(p, q, a(x)) as { answer: string }).answer);
+    expect(say('/sensor', 'is it below 10 C?', { value: 8.4, unit: '°C', live: true })).toMatch(/^Yes/); expect(say('/sensor', 'is it below 40 F?', { value: 8.4, unit: '°C', live: true })).toMatch(/^No/);
+    expect(say('/power', 'is it negative?', { price_per_mwh: 15, currency: 'EUR' })).toMatch(/^No/); expect(say('/cve', 'Is CVE-2021-44228 worse than 9?', { cvss_score: 10 })).toMatch(/^Yes/); expect(say('/macro', 'is it above 200 million?', { value: 237527782 })).toMatch(/^Yes/);
+    expect(say('/credit', 'does it count as good? 668', { answer: '668 lies in the range "fair".' })).toMatch(/not "good"/); expect(say('/headlines', 'bitcoin news from the last 24 hours', { headlines: ['a'], dates: ['2020-01-01'] })).toMatch(/^We found none/);
+  });
+  it('gives nothing when a word changes what a number means', () => {
+    expect(arrived('We ordered 100 mugs at $10. All but 5 mugs arrived. The invoice is $1000. What should we pay?')).toBeNull();
+    expect(paidFor('We bought 10 chairs at $120 each including 20% VAT on everything. We paid $1200. Did we pay the right amount?')).toBeNull();
+    expect(hourLock('A 1.5 hour price lock started 2 January 2027 at 12:00 UTC. Does it cover 2 January 2027 at 14:00 UTC?', NOW)?.locked).toBe(false);
+    expect(outages('Our SLA is 99.9% in a 30-day month. We had 30 minutes of downtime out of the allowed 43.2 minutes. Did we meet it?')).toBeNull();
+    expect(changeFee('A change costs 30 USD more than 24 hours before departure, 75 EUR within 24 hours. My flight is 3 January 2027 at 09:00 and I change it on 2 January 2027 at 14:00. What is the fee?', NOW)).toBeNull();
+  });
+  it('checks a monthly bill, a tip and two books', () => {
+    expect(monthly('We bought 15 licences at 24 USD per month for 6 months. Invoice 2,160 USD. Correct?')).toMatchObject({ verified: true, expected_total: 2160 }); expect(monthly('We bought 15 licences at 24 USD per month for 2 years. Invoice 2,160 USD. Correct?')).toBeNull();
+    expect(tipped('Bill: 2 pizzas 14.50 each, 1 salad 8.00, 10% tip. Total 40.70. Correct?')?.verified).toBe(true); expect(tipped('Bill: 2 pizzas 14.50, 10% tip. Total 40.70. Correct?')).toBeNull();
+    expect(twoBooks('Bank says 8,410.20. Books say 8,532.70. Outstanding cheque 122.50. Do they agree?')?.reconciled).toBe(false); expect(twoBooks('Bank says 8,532.70. Books say 8,410.20. Outstanding cheque 122.50. Do they agree?')?.reconciled).toBe(true);
   });
 });
