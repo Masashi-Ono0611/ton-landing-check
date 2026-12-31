@@ -28,7 +28,7 @@ export function wanted(text: string): { mmsi: string | null; imo: string | null;
   const is = /^\s*(?:[Ii]s|[Ww]as)\s+(?:[Tt]he\s+)?((?:\p{Lu}[\p{L}\d'.-]*)(?:\s+(?:\p{Lu}[\p{L}\d'.-]*|\d{1,4}|of(?= the \p{Lu}| \p{Lu})|the(?= \p{Lu})))*)\s+(?:an?|registered|flagged|under|sailing|still|moving|now|in|at|near|currently)\b/u.exec(text)?.[1];
   const named = /"([^"]{2,40})"/.exec(text)?.[1] ?? kind ?? (is && /^\p{Lu}/u.test(is) && !/^(?:it|she|this|that|there|MMSI|IMO|ship|vessel)\b/i.test(is) ? is : undefined) ?? after ?? of ?? text.replace(/\b(?:IMO|MMSI)\b\D{0,12}\d*/gi, ' ').replace(/\d{7,}/g, ' ').replace(/[?.!,;:()].*$/s, (x) => (/^[?.!,;:()\s]*$/.test(x) ? '' : x.replace(/^[^\p{L}]*$/su, ''))).split(/[?!;:(,]/)[0]!
     .replace(/^\s*(?:please\s+)?(?:(?:what|where|give|show|find|track|report|locate)\b(?:\s+(?:is|are|me|us|the|current|latest|last|live|ais|reported|position|speed|heading|course|draft|draught|destination|location|and|of|for|to|declared|telemetry|status))*)\s*/i, '').replace(/^\s*(?:(?:the|of|for|vessel|ship|cargo|container|tanker|ferry|cruise|bulk carrier|m\/?v|m\/?t|m\/?s|s\/?s)\s+)+/i, '').replace(/\s+(?:right now|now|currently|today|at the moment|heading|located)\b.*$/i, '').trim();
-  return { mmsi, imo, name: clean(named, 40).length > 1 && /\p{L}{2}/u.test(named) && !((mmsi || imo) && ASKS.test(named)) ? clean(named, 40) : null };
+  return { mmsi, imo, name: clean(named, 40).length > 1 && !((mmsi || imo) && !/\p{Lu}/u.test(named)) && /\p{L}{2}/u.test(named) && !((mmsi || imo) && ASKS.test(named)) ? clean(named, 40) : null };
 }
 /** The time in an AIS message has no year. */
 export function due(n: number, now: number): number | null {
@@ -54,7 +54,12 @@ async function known(w: { mmsi: string | null; imo: string | null; name: string 
   return fit.length === 1 ? { run: firm ? `its ${by_![0] === 'P137' ? 'operator' : 'owner'} by Wikidata is ${clean(firm, 80)}` : null, name: clean(fit[0]!.labels!.en!.value, 60), about: clean(fit[0]!.descriptions?.en?.value ?? '', 120), imo: one(fit[0]!.claims, 'P458'), mmsi: one(fit[0]!.claims, 'P587') } : null;
 }
 
+/** "Is the number valid?" is answered first: the check digit says it, with no feed. */
 export async function vessel(q: { vessel: string; question?: string }, open: Open = new Map(), now = Date.now()): Promise<Answer> {
+  const a = await look(q, open, now), text = `${q.vessel} ${q.question ?? ''}`, imo = wanted(clean(q.vessel, 2000)).imo;
+  return imo && imoOk(imo) && /\b(?:valid|well[- ]formed|real|correct|genuine)\b/i.test(text) && /\bnumber\b|\bIMO\b/i.test(text) ? { ...a, imo_valid: true, answer: `IMO ${imo} is a well-formed number: its last digit fits the other six. ${a.answer}` } : a;
+}
+async function look(q: { vessel: string; question?: string }, open: Open = new Map(), now = Date.now()): Promise<Answer> {
   const text = clean(q.vessel, 2000), w = wanted(text); if (!text || (!w.mmsi && !w.imo && !w.name)) throw new InputError('Give "vessel": a name, a 9-digit MMSI or a 7-digit IMO number.');
   const base = { as_of: new Date(now).toISOString(), source: 'Fintraffic / digitraffic.fi, license CC BY 4.0; Wikidata (CC0) for the names of ships' }, none = { vessel: w.name ?? (w.imo ? `IMO ${w.imo}` : `MMSI ${w.mmsi}`), speed_knots: null, latitude: null, longitude: null, course_deg: null, observed_at: null };
   if (w.imo && !w.mmsi && !imoOk(w.imo)) return { ...base, status: 'wrong_number', ...none, answer: `${w.imo} is not an IMO number: its last digit does not fit the other six. No ship can have it, so any position for it would be made up. Check the number.` };

@@ -16,6 +16,7 @@ import { tidied } from '../../checks/src/tidy';
 import { crossing } from './crossing';
 import { satoshis, small, wrongLength, shortAddress, emptySaid, noSwap, rateSaid, stated, claims, enough, halving, limit } from './limit';
 import { profit } from './profit';
+import { farm, machines } from './farm';
 import { conflicts, verify } from './verify';
 import { chainsIn, EVM, farChain, findTonAddress, resolveChain } from './chains';
 import { parseTonAddress } from './ton';
@@ -28,6 +29,11 @@ const inWords = (finding: unknown, real: unknown, no: string) => ({ verdict: rea
 /** Names of parameters that the log may hold. */
 const KNOWN = new Set(['question', 'account', 'address', 'amount', 'asset', 'block', 'block_height', 'brand', 'chain', 'chains', 'checksum', 'code', 'currency', 'document', 'domain', 'efficiency', 'from', 'memo', 'merchant', 'metric', 'name', 'network', 'order_id', 'pool', 'product', 'project', 'protocol', 'symbol', 'record_type', 'reference', 'signature', 'signer', 'since', 'timestamp', 'to', 'token', 'tx_hash', 'type', 'unit', 'validator', 'validator_index']);
 
+/** The exact sum of decimal texts, or null when one is no number. */
+export function total(l: string[]): string | null {
+  if (!l.length || l.some((x) => !/^\d+(?:\.\d+)?$/.test(x))) return null; const d = Math.max(...l.map((x) => (x.split('.')[1] ?? '').length)), n = l.reduce((s, x) => { const [w, f = ''] = x.split('.'); return s + BigInt(w + f.padEnd(d, '0')); }, 0n).toString().padStart(d + 1, '0');
+  return d ? `${n.slice(0, -d)}.${n.slice(-d)}`.replace(/\.?0+$/, '') : n;
+}
 /** "On Base and on Ethereum" asks for two answers. One of them alone, without a word on the other, would mislead. */
 export async function each(q: URLSearchParams, one: (chain: string | null) => Promise<Answer>, field: string): Promise<Answer> {
   // "ethereum, base" in the field asks for two chains.
@@ -41,8 +47,9 @@ export async function each(q: URLSearchParams, one: (chain: string | null) => Pr
   if (!got.length) return one(q.get('chain') || names[0]!);
   const low = field === 'gas_price_gwei' && got.length > 1 ? [...got].sort((x, y) => Number(x.a[field]) - Number(y.a[field])) : null;
   if (got.length === 1 && !miss.length) return got[0]!.a;
+  const coins = [...new Set(got.map((x) => String(x.a.token_symbol ?? x.a.symbol ?? x.a.token ?? x.a.unit ?? '')))], sum = field === 'balance' && got.length > 1 && coins.length === 1 && coins[0] ? total(got.map((x) => String(x.a.balance_exact ?? ''))) : null;
   // A block, a price or a time belongs to one chain, so each stands with its chain and none for all.
-  return { chain: got.map((x) => x.c).join(', '), chains: got.map((x) => ({ chain: x.c, [field]: x.a[field] ?? null, block: x.a.block ?? null, source: x.a.source ?? null, as_of: x.a.as_of ?? null })), source: [...new Set(got.flatMap((x) => (x.a.source ? [String(x.a.source)] : [])))].join('; ') || null, as_of: got.flatMap((x) => (x.a.as_of ? [String(x.a.as_of)] : [])).sort()[0] ?? null, answer: `${low && Number(low[0]!.a[field]) < Number(low.at(-1)!.a[field]) ? `Lowest on ${low[0]!.c}: ${low.map((x) => `${x.c} ${x.a[field]} gwei`).join(', ')}. ` : ''}${got.map((x) => x.a.answer).join(' ')}${miss.length ? ` For ${miss.join(' and ')} we have no answer now.` : ''}` };
+  return { chain: got.map((x) => x.c).join(', '), chains: got.map((x) => ({ chain: x.c, [field]: x.a[field] ?? null, block: x.a.block ?? null, source: x.a.source ?? null, as_of: x.a.as_of ?? null })), source: [...new Set(got.flatMap((x) => (x.a.source ? [String(x.a.source)] : [])))].join('; ') || null, as_of: got.flatMap((x) => (x.a.as_of ? [String(x.a.as_of)] : [])).sort()[0] ?? null, ...(sum === null ? {} : { total: sum }), answer: `${sum === null ? '' : `Together ${sum} ${/^0x/.test(coins[0]!) ? 'tokens' : coins[0]} on ${got.map((x) => x.c).join(', ')}. `}${low && Number(low[0]!.a[field]) < Number(low.at(-1)!.a[field]) ? `Lowest on ${low[0]!.c}: ${low.map((x) => `${x.c} ${x.a[field]} gwei`).join(', ')}. ` : ''}${got.map((x) => x.a.answer).join(' ')}${miss.length ? ` For ${miss.join(' and ')} we have no answer now.` : ''}` };
 }
 
 /** "Aave V3 on Arbitrum and Compound V3 on Ethereum": two names, each with its own chain. */
@@ -80,7 +87,7 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
     const a = await atBlock({ address: q.get('address') ?? '', block: q.get('block') ?? '', chain: q.get('chain'), metric: q.get('metric') ?? '' });
     return /\bcirculating supply\b/i.test(q.get('question') ?? '') && /supply/i.test(q.get('metric') ?? '') ? { ...a, answer: `${a.answer} This is the total supply on this chain and not the circulating supply: a contract does not say which coins circulate.` } : a;
   },
-  '/hashprice': async (q) => { const half = await halving(q.get('question') ?? '', () => hashprice({ network: '', unit: '', efficiency: '', block_height: '', fees: '' })); if (half) return half; const a = await hashprice({ network: q.get('network') ?? '', unit: q.get('unit') ?? '', efficiency: (q.get('efficiency') ?? '').trim().replace(/^(\d+),(\d{1,2})$/, '$1.$2'), block_height: q.get('block_height') ?? '', fees: q.get('fees') ?? '' }); const r = satoshis(q.get('question') ?? '', { ...a, ...profit(q.get('question') ?? '', a), block_height: a.block ?? null }); return /\b(?:subsidy|block reward)\b/i.test(q.get('question') ?? '') ? stated(q.get('question') ?? '', 'block_subsidy_btc', 'block subsidy in BTC', r) : r; },
+  '/hashprice': async (q) => { const half = await halving(q.get('question') ?? '', () => hashprice({ network: '', unit: '', efficiency: '', block_height: '', fees: '' })); if (half) return half; if (machines(q.get('question') ?? '')) { const b = await hashprice({ network: '', unit: '', efficiency: '', block_height: '', fees: '' }), f = farm(q.get('question') ?? '', b); if (f) return { ...b, ...f, block_height: b.block ?? null }; } const a = await hashprice({ network: q.get('network') ?? '', unit: q.get('unit') ?? '', efficiency: (q.get('efficiency') ?? '').trim().replace(/^(\d+),(\d{1,2})$/, '$1.$2'), block_height: q.get('block_height') ?? '', fees: q.get('fees') ?? '' }); const r = satoshis(q.get('question') ?? '', { ...a, ...profit(q.get('question') ?? '', a), block_height: a.block ?? null }); return /\b(?:subsidy|block reward)\b/i.test(q.get('question') ?? '') ? stated(q.get('question') ?? '', 'block_subsidy_btc', 'block subsidy in BTC', r) : r; },
   '/supply': async (q) => stated(q.get('question') ?? '', 'total_supply', 'total supply', await limit(q.get('question') ?? '', await each(q, (chain) => supply({ token: q.get('token') ?? '', chain }), 'total_supply'))),
   '/liquidity': async (q) => {
     const a = await liquidity({ pool: q.get('pool') ?? '', chain: q.get('chain') }), s = q.get('question') ?? '', t = filled('/route', new URLSearchParams({ question: s }));
