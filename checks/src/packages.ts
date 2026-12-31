@@ -166,8 +166,10 @@ export async function packages(q: { target: string; question?: string }): Promis
     const say = `"${t.name}" is on Packagist, but without any released version, so no list of flaws by version can be asked about it. That is no sign that it is safe.`;
     return { ...base, status: 'no_such_version', ...none, package: t.name, ecosystem: 'Packagist', version: t.version, summary: say, answer: say };
   }
-  const has = (v: Versions) => v.versions.find((x) => x.versionKey.version.replace(/^v/, '') === t.version?.replace(/^v/, ''));
-  const with_ = t.version ? got.filter((x) => has(x.v!)) : got;
+  // The list writes the PyPI release 5.3 as 5.3.0. By the rules of PyPI (PEP 440) and RubyGems the two are the same version.
+  const zeros = (x: string) => x.replace(/^v/, '').replace(/^(\d+(?:\.\d+)*?)(?:\.0)+$/, '$1');
+  const has = (v: Versions, h = '') => v.versions.find((x) => x.versionKey.version.replace(/^v/, '') === t.version?.replace(/^v/, '')) ?? (/^(?:pypi|rubygems|gem)$/.test(h) && t.version ? v.versions.find((x) => zeros(x.versionKey.version) === zeros(t.version!)) : undefined);
+  const with_ = t.version ? got.filter((x) => has(x.v!, x.h)) : got;
   let left = with_.length ? with_ : got;
   // What the flaw database says about a version that no registry lists. Null: it gave no answer, and that is not "nothing known".
   const asked = new Map<string, ReturnType<typeof merge> | null>(), removed = async (h: string) => { if (!asked.has(h)) asked.set(h, await known(h, h === 'composer' ? t.name.toLowerCase() : t.name, t.version!).then((v) => merge(v).filter((g) => g.rank === 9), (e) => { if (e instanceof UpstreamError) return null; throw e; })); return asked.get(h)!; };
@@ -191,7 +193,7 @@ export async function packages(q: { target: string; question?: string }): Promis
   }
   home = left[0].h; found = left[0].v!;
   const newest = found.versions.find((x) => x.isDefault) ?? null;
-  const pick = t.version ? has(found) : newest;
+  const pick = t.version ? has(found, home) : newest;
   const label = `${HOMES[home][0]} ${t.name}`;
   if (!pick && t.version) {
     // A harmful version is taken off the registry, so "it does not exist" would hide the one thing that matters.
