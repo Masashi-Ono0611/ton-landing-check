@@ -221,6 +221,8 @@ function fromSnapshot(x: NonNullable<ReturnType<typeof snapshot>>, base: Record<
 }
 
 export async function order(q: { po_number: string; vendor: string; order: string; invoice: string; received: string; limit: string }, now = Date.now()): Promise<Answer> {
+  // "Invoice 88 lists 7 chairs": 88 is its name and no quantity.
+  const named = (t: string) => t.replace(/\b(invoice|order|bill|quote|PO)\s+(?:no\.?\s*|number\s+|#\s*)?\d+\s+(?=(?:lists?|has|shows?|says|is for|covers|contains)\b)/gi, '$1 '); q = { ...q, order: named(q.order), invoice: named(q.invoice) };
   const priced = !q.invoice.trim() && !q.received.trim() && !q.limit.trim() ? lines(q.order) : null; if (priced) return { po_number: q.po_number || null, vendor: q.vendor || null, ...priced };
   [q.order, q.invoice, q.received].forEach(long);
   const texts = [q.order, q.invoice, q.received].map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean), two = new Set(texts).size === 1 ? claimedIn(texts[0]!) : null; if (two) q = { ...q, order: two.file, invoice: two.claimed, received: '', limit: q.limit.length > 60 ? '' : q.limit };

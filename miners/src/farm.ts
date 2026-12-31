@@ -36,3 +36,15 @@ export function overLine<T extends object>(s: string, a: T): T {
   const lim = Number(m[0]![2]), w = m[0]![1]!.toLowerCase(), ok = /above|over|more/.test(w) ? n > lim : w === 'at least' ? n >= lim : n < lim;
   return { ...a, meets_limit: ok, answer: `${ok ? 'Yes' : 'No'}, it is ${ok ? '' : 'not '}${w} $${lim}: it is $${n.toFixed(2)}. ${x.answer}` };
 }
+
+/** A yes or a no in front of a finding, when the question has one plain limit or one plain property. */
+export function direct<T extends object>(path: string, s: string, a: T): T {
+  const x = a as Record<string, unknown>, say = String(x.answer ?? ''); if (!say || s.length > 400 || /^(?:Yes|No|It is (?:above|below|exactly))\b/.test(say)) return a; const lead = (t: string): T => ({ ...a, answer: `${t} ${say}` });
+  if (path === '/balance' && typeof x.balance === 'number' && typeof x.token_symbol === 'string') {
+    const m = [...s.matchAll(/\b(more than|over|above|at least|less than|under|below)\s+(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*([A-Za-z]{2,8})\b/gi)]; if (m.length !== 1 || m[0]![3]!.toUpperCase() !== x.token_symbol.toUpperCase()) return a;
+    const n = Number(m[0]![2]!.replace(/,/g, '')), w = m[0]![1]!.toLowerCase(), ok = /more|over|above/.test(w) ? x.balance > n : w === 'at least' ? x.balance >= n : x.balance < n; return { ...lead(`${ok ? 'Yes' : 'No'}, it is ${ok ? '' : 'not '}${w} ${m[0]![2]} ${x.token_symbol}.`), meets_limit: ok };
+  }
+  if (path === '/tx' && x.status === 'landed' && / succeeded and is confirmed\b/.test(say)) return /^\s*(?:did|has|was)\b[^?]*\b(?:fail|failed|revert|reverted)\b[^?]*\?\s*$/i.test(s) && !/\b(?:or|succe\w*|not)\b/i.test(s) ? lead('No, it did not fail.') : /^\s*(?:did|has|was|is)\b[^?]*\b(?:succeed|succeeded|successful|confirmed|go through|gone through|land|landed)\b[^?]*\?\s*$/i.test(s) && !/\b(?:or|fail\w*|not|and)\b/i.test(s) ? lead('Yes, it went through.') : a;
+  if (path === '/dns' && typeof x.dnssec === 'boolean' && /\bDNSSEC\b/i.test(s) && /^\s*(?:does|is|has)\b/i.test(s) && !/\b(?:MX|TXT|CAA|SPF|DMARC|and|or)\b/i.test(s)) return lead(x.dnssec ? 'Yes, its answers are signed with DNSSEC.' : 'No, its answers are not signed with DNSSEC.');
+  return a;
+}
