@@ -42,6 +42,11 @@ describe('a number that the question tells how to get', () => {
 it('answers the question before the number', async () => {
   const q = { text: '', first: 'She purchased a new automobile.', second: 'She bought a new car.', question: 'Is semantic similarity high or low?' }, says = (r: object) => async () => ({ differences: [], relation: 'same', scale: 5, ...r });
   expect((await similar(q, says({ reply: 'High: both say that she bought a new car.', about: 'texts' }), async () => [[1, 0], [1, 0]])).answer).toMatch(/^High: both say.*Similarity of the meaning: 1 of 1/);
+  // A reply that the model left out: the word that was asked for follows from the grade.
+  const no = async (question: string) => (await similar({ ...q, question }, says({ reply: '', about: 'texts' }), async () => [[1, 0], [1, 0]])).answer;
+  expect(await no('Is the similarity high or low?')).toMatch(/^High\. Similarity/); expect(await no('Are these equivalent?')).toMatch(/^Yes\. Similarity/); expect(await no('Do these two differ, or are they the same?')).toMatch(/^Similarity/); expect(await no('Is the semantic distance high or low?')).toMatch(/^Similarity/);
+  expect((await similar({ ...q, question: 'Are these equivalent?' }, says({ reply: '', about: 'texts', relation: 'related', scale: 4 }), async () => [[1, 0], [1, 0]])).answer).toMatch(/^No\. /);
+  expect((await similar({ ...q, question: 'Are these similar?' }, says({ reply: '', about: 'texts', relation: 'part', scale: 4.5 }), async () => [[1, 0], [1, 0]])).answer).toMatch(/^Yes\. /);
   expect(await similar(q, says({ reply: 'Rounding can push the dot product above 1.', about: 'method' }), async () => [[1, 0], [1, 0]])).toMatchObject({ status: 'explained', similarity: null });
 });
 it('keeps two different figures apart, whatever the model says', async () => {

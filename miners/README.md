@@ -55,6 +55,8 @@ Most TON services copy an indexer. These answers come from the contracts, so the
 | `/at-block` | `ONCHAIN_METRIC_VERIFY_GENERAL` | `address`, `block`, optional `chain`, `metric` |
 | `/hashprice` | `MINING_HASHPRICE_VERIFY_GENERAL` | optional `block_height`, `unit`, `efficiency` |
 
+`/route` answers with one JSON string: the finding in words, ready to read or to quote. Add `format=json` for every field.
+
 ## Where the data comes from
 
 | Source | Used for |

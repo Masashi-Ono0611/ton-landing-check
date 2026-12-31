@@ -34,9 +34,6 @@ endpoints:
 semantics:
   supported_intents:
     - SHIPMENT_DELAY_RISK_GENERAL
-  signal_mapping:
-    label_field: status
-    reason_field: answer
 
 input_schema:
   type: object
@@ -50,19 +47,8 @@ input_schema:
       description: "The full question of the user, word for word. Put it here even when the other field is filled."
 
 output_schema:
-  type: object
-  required: [status, answer]
-  properties:
-    risk_level: { type: string }
-    delay_probability: { type: number }
-    factors: { type: array }
-    summary: { type: string }
-    base_rate: { type: number }
-    sources: { type: array }
-    status: { type: string }
-    source: { type: string }
-    as_of: { type: string }
-    answer: { type: string }
+  type: string
+  description: "The finding in words: the result first, then what it rests on. Add format=json to the address for every field."
 
 intent_mapping:
   SHIPMENT_DELAY_RISK_GENERAL:
@@ -71,10 +57,4 @@ intent_mapping:
       shipment: { from: shipment }
       question: { from: question }
     output:
-      risk_level: { path: risk_level }
-      delay_probability: { path: delay_probability }
-      factors: { path: factors }
-      summary: { path: summary }
-      status: { path: status }
-      source: { path: source }
-      answer: { path: answer }
+      answer: { how: "The whole reply, word for word. It is one text." }

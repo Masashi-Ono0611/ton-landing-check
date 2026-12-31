@@ -34,9 +34,6 @@ endpoints:
 semantics:
   supported_intents:
     - TEXT_AUTHENTICITY_CHECK_GENERAL
-  signal_mapping:
-    label_field: verdict
-    reason_field: answer
 
 input_schema:
   type: object
@@ -50,19 +47,8 @@ input_schema:
       description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 output_schema:
-  type: object
-  required: [status, answer]
-  properties:
-    status: { type: string }
-    verdict: { type: string }
-    confidence: { type: number }
-    reasons: { type: array }
-    quote: { type: string }
-    named: { type: [string, "null"] }
-    source: { type: string }
-    as_of: { type: string }
-    limits: { type: string }
-    answer: { type: string }
+  type: string
+  description: "The finding in words: the result first, then what it rests on. Add format=json to the address for every field."
 
 intent_mapping:
   TEXT_AUTHENTICITY_CHECK_GENERAL:
@@ -71,11 +57,4 @@ intent_mapping:
       text: { from: text }
       question: { from: question }
     output:
-      verdict: { path: verdict }
-      reasons: { path: reasons }
-      confidence: { path: confidence }
-      named: { path: named }
-      status: { path: status }
-      source: { path: source }
-      limits: { path: limits }
-      answer: { path: answer }
+      answer: { how: "The whole reply, word for word. It is one text." }

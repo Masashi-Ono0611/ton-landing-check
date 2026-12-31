@@ -34,9 +34,6 @@ endpoints:
 semantics:
   supported_intents:
     - EVENT_OUTCOME_RESOLUTION_GENERAL
-  signal_mapping:
-    label_field: status
-    reason_field: answer
 
 input_schema:
   type: object
@@ -50,19 +47,8 @@ input_schema:
       description: "The full question of the user, word for word. Put it here even when the other fields are filled."
 
 output_schema:
-  type: object
-  required: [status, answer]
-  properties:
-    event: { type: string }
-    outcome: { type: string }
-    resolved_yes: { type: [boolean, "null"] }
-    winner: { type: [string, "null"] }
-    resolved_at: { type: [string, "null"] }
-    sources: { type: array }
-    status: { type: string }
-    source: { type: string }
-    as_of: { type: string }
-    answer: { type: string }
+  type: string
+  description: "The finding in words: the result first, then what it rests on. Add format=json to the address for every field."
 
 intent_mapping:
   EVENT_OUTCOME_RESOLUTION_GENERAL:
@@ -71,12 +57,4 @@ intent_mapping:
       event: { from: event }
       question: { from: question }
     output:
-      event: { path: event }
-      outcome: { path: outcome }
-      resolved_yes: { path: resolved_yes }
-      winner: { path: winner }
-      resolved_at: { path: resolved_at }
-      sources: { path: sources }
-      status: { path: status }
-      source: { path: source }
-      answer: { path: answer }
+      answer: { how: "The whole reply, word for word. It is one text." }

@@ -52,6 +52,8 @@ describe('/task', () => {
     const one = { parts: [p('Sum 2, 3 and 4', 'yes', '8')], steps: [], brief: '8' };
     expect(await task({ task: 'Sum 2, 3 and 4' }, turns(one, { faults: [{ n: 1, fault: 'The sum is 9', corrected: '9' }] }))).toMatchObject({ status: 'completed', result: '9', brief: '9' });
     expect(await task({ task: 'Sum 2, 3 and 4' }, turns(one, { faults: [{ n: 1, fault: 'The sum is wrong', corrected: '' }] }))).toMatchObject({ status: 'failed' });
+    // A number that comes back as a number is a result too.
+    expect(await task({ task: 'Give flour_g as a number' }, turns({ parts: [{ part: 'flour_g', can: 'yes', result: 1500, missing: '' }], steps: [], brief: '' }, { faults: [] }))).toMatchObject({ status: 'completed', result: '1500' });
   });
   it('believes no deed, and no missing part', async () => {
     expect((await task({ task: 'Email Ann' }, turns({ parts: [p('Email the report to Ann', 'yes', 'Email sent.')], steps: [] }, { faults: [] }))).status).toBe('failed');

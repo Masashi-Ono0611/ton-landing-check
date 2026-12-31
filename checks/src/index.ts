@@ -82,6 +82,14 @@ import { answer, factcheck, summarize, telegraph, usage } from './wiki.ts';
 import { cited, classify, entities, fulfilled, keywords, moderate, rate, sentiment, similar, together, translate } from './words.ts';
 
 const json = (body: unknown, status = 200, path = '') => Response.json(front(body, path), { status, headers: { 'cache-control': 'no-store' } });
+/** These routes answer with one JSON string: the finding in words, ready to read or to quote. With format=json they give every field. */
+export const IN_WORDS = new Set(['/similar', '/down', '/game', '/shipment', '/vessel', '/event', '/code', '/facility', '/lock', '/attribution', '/ip']);
+export async function inWords(req: Request, res: Response): Promise<Response> {
+  const { pathname, searchParams } = new URL(req.url);
+  if (!res.ok || !IN_WORDS.has(pathname) || searchParams.get('format')?.trim().toLowerCase() === 'json') return res;
+  const { answer } = await res.clone().json() as { answer?: unknown };
+  return typeof answer === 'string' && answer.trim() ? Response.json(answer, { headers: { 'cache-control': 'no-store' } }) : res;
+}
 /** Names of parameters that the log may hold. */
 const KNOWN = new Set(['prompt', 'target', 'image_url', 'company', 'media_url', 'claim', 'question', 'metrics', 'change', 'source', 'subject', 'ticket', 'categories', 'output', 'result', 'target_language', 'task', 'text1', 'text2', 'chain', 'code', 'content', 'fields', 'text', 'contract', 'host', 'invoice', 'ip', 'ledger', 'limit', 'order', 'po_number', 'received', 'tolerance', 'transaction', 'amount', 'asset', 'company', 'country', 'cve', 'cves', 'date', 'domain', 'downtime', 'failed_requests', 'maintenance', 'measured_uptime', 'total_requests', 'expect', 'from_currency', 'indicator', 'institution', 'interval_start', 'jurisdiction', 'list', 'location', 'message', 'name', 'node_or_zone', 'number', 'patch', 'period', 'query', 'quoted_rate', 'currency', 'rate', 'record_type', 'route_or_flight', 'service', 'symbol', 'target', 'to_currency', 'url', 'vat_number', 'vendor', 'version', 'window_hours', 'year']);
 const PATHS = ['/down', '/picture', '/write', '/rewrite', '/synthesis', '/code', '/task', '/evidence', '/search', '/lock', '/liveness', '/voice', '/landing', '/attribution', '/facility', '/reply', '/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/indicator', '/quote', '/contract', '/tx-risk', '/order', '/ledger', '/temperature', '/grammar', '/extract', '/review', '/moderate', '/sentiment', '/classify', '/entities', '/keywords', '/translate', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/ports', '/original', '/hash', '/parcel', '/regression', '/factcheck', '/answer', '/summary', '/usage', '/telegraph', '/profile', '/wash', '/signup', '/stock', '/geo', '/vessel', '/sensor', '/game', '/event', '/headlines', '/news', '/bot', '/credit', '/fare', '/returns', '/carrier', '/delivery', '/shipment', '/satellite', '/speech', '/caption', '/embed', '/media'];
@@ -112,7 +120,7 @@ export default {
     try {
       const ask = (name: unknown) => env.CHECKER.get(env.CHECKER.idFromName(`checker-${name}`)).fetch(req), at = await seat(req);
       // Two large checks in one place can use up its memory. The second try sits elsewhere.
-      return await (HUNGRY.has(pathname) ? ask(at).catch(() => ask(`second-${at}`)) : ask(at));
+      return await inWords(req, await (HUNGRY.has(pathname) ? ask(at).catch(() => ask(`second-${at}`)) : ask(at)));
     } catch (e) {
       console.error(pathname, String(e));
       return json({ error: 'The check stopped before it had an answer. Try again.' }, 502);
