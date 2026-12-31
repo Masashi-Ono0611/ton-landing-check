@@ -26,7 +26,7 @@ describe('/carrier and /delivery', () => {
   it('does not say no for a border when only the pages about parcels at home were read', () => {
     const at = (c: string, area: string) => carrier({ carrier: c, area }); expect(at('UPS', 'Paris, France')).toMatchObject({ status: 'page_not_read', serviceable: null }); expect(at('PostNL', 'Germany')).toMatchObject({ serviceable: null });
     expect(at('UPS', 'Hawaii').services).not.toContain('UPS 3 Day Select'); expect(at('UPS', 'Texas').services).toContain('UPS 3 Day Select');
-    expect(delivery({ carrier: 'UPS 3 Day Select', route: 'Texas to Hawaii' }).transit_days_min).toBeNull(); expect(delivery({ carrier: 'UPS 3 Day Select', route: '10001 to 96815' }).transit_days_min).toBeNull(); expect(delivery({ carrier: 'UPS Next Day Air Saver', route: 'California' }).transit_days_min).toBeNull(); expect(at('Royal Mail 1st Class', 'United Kingdom, 500 kg').serviceable).toBeNull();
+    expect(delivery({ carrier: 'UPS 3 Day Select', route: 'Texas to Hawaii' }).transit_days_min).toBeNull(); expect(delivery({ carrier: 'UPS 3 Day Select', route: '10001 to 96815' }).transit_days_min).toBeNull(); expect(delivery({ carrier: 'UPS Next Day Air Saver', route: 'California' }).transit_days_min).toBeNull(); expect(at('Royal Mail 1st Class', 'United Kingdom, 500 kg').serviceable).toBe(false); /* its page gives 20 kg */
     expect(delivery({ carrier: 'Royal Mail Tracked 48', route: 'SW1A 1AA to M1 1AE' })).toMatchObject({ transit_days_min: 2, transit_days_max: 3 });
   });
   it('checks the country, the weight and the goods', () => {

@@ -1,0 +1,30 @@
+const POWER = /(?:\$\s?(\d*\.?\d+)|(\d*\.?\d+)\s*(cents?|¢|dollars?|usd))\s*(?:per|a|an|\/)\s*(?:kwh|kilowatt[- ]?hour)/i;
+const N = String.raw`(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)`, num = (x: string) => Number(x.replace(/,/g, ''));
+
+/** "12 Antminer S21 miners, 200 TH/s and 3,500 W each": the machines of the asker. Null when a part is missing or stands there twice. */
+export function machines(s: string): { count: number; th: number; watts: number; joules: number } | null {
+  const h = [...s.matchAll(new RegExp(N + String.raw`\s*(TH|PH)(?:\/s|ps)?\b`, 'gi'))], w = [...s.matchAll(new RegExp(N + String.raw`\s*(kW|W|watts?|kilowatts?)\b(?!\s*h)`, 'gi'))];
+  if (h.length !== 1 || w.length !== 1) return null;
+  const n = /\b(\d{1,5})\s+(?:[\w-]+\s+){0,5}?(?:miners?|machines?|rigs?|units?|ASICs?|Antminers?|Whatsminers?)\b/i.exec(s), count = n ? Number(n[1]) : 1;
+  const th = num(h[0]![1]!) * (/^P/i.test(h[0]![2]!) ? 1000 : 1), watts = num(w[0]![1]!) * (/^k/i.test(w[0]![2]!) ? 1000 : 1);
+  if (!n && /\b(?:miners|machines|rigs|units|ASICs|Antminers|Whatsminers|fleet|farm|each|dozen|several|two|three|four|five|six|seven|eight|nine|ten|twelve|twenty|hundred)\b/i.test(s)) return null;
+  // Without "each" the numbers can stand for one machine or for all.
+  if (!(th > 0 && watts > 0 && count > 0) || (count > 1 && !/\beach\b|\bper (?:machine|miner|unit|rig)\b/i.test(s))) return null;
+  const joules = watts / th;
+  return joules >= 5 && joules <= 200 ? { count, th, watts, joules } : null;
+}
+
+/** The whole farm for one day, from the income of one PH/s. */
+export function farm(s: string, a: Record<string, unknown>): Record<string, unknown> | null {
+  const m = machines(s), p = POWER.exec(s), income = a.hashprice_usd_per_ph_day, sats = a.hashprice_sats_per_ph_day;
+  if (!m || !p || typeof income !== 'number') return null;
+  const price = Number(p[1] ?? p[2]) / (/^(?:cent|¢)/i.test(p[3] ?? '') ? 100 : 1);
+  if (!(price > 0) || price > 5) return null;
+  const all = m.th * m.count, earn = (income * all) / 1000, kwh = (m.watts * m.count * 24) / 1000, cost = kwh * price, left = earn - cost, even = earn / kwh, one = m.count === 1;
+  const usd = (n: number) => `$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, cents = (n: number) => Number(n.toFixed(2)), plain = (n: number, d = 1) => n.toLocaleString('en-US', { maximumFractionDigits: d });
+  return {
+    machines: m.count, efficiency_j_per_th: cents(m.joules), your_hashrate: `${plain(all)} TH/s`, your_income_usd_per_day: cents(earn), your_income_btc_per_day: typeof sats === 'number' ? Number(((sats / 1e8) * (all / 1000)).toPrecision(8)) : null,
+    power_kwh_per_day: cents(kwh), power_price_usd_per_kwh: price, power_cost_usd_per_day: cents(cost), profit_usd_per_day: cents(left), break_even_usd_per_kwh: Number(even.toFixed(4)),
+    answer: `${left > 0 ? `Yes, about ${usd(left)} a day is left after power` : `No, about ${usd(left)} a day is lost`} at $${price} per kWh. ${one ? 'The machine earns' : `The ${m.count} machines together earn`} about ${usd(earn)} a day (${plain(all)} TH/s at $${(income / 1000).toFixed(4)} per TH/s) and ${one ? 'uses' : 'use'} ${plain(kwh)} kWh, which costs ${usd(cost)}. Income and power are equal at about $${even.toFixed(4)} per kWh. We took ${plain(m.watts)} W and ${plain(m.th)} TH/s for one machine from your question, which is ${m.joules.toFixed(1)} J/TH. Pool fees, cooling and the price of the machines are not counted. This is the income of now${typeof a.btc_usd === 'number' ? `, at $${a.btc_usd.toLocaleString('en-US')} per BTC` : ''}, and it changes with the price and the difficulty.`,
+  };
+}

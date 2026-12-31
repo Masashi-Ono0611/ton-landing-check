@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { total } from '../src/index';
 import { all, atLeast, batch, several } from '../src/several';
 
 it('asks for every token and every name', () => {
@@ -12,3 +13,4 @@ it('multiplies a batch and reads a floor', () => {
 it('does not read a limit in ether as dollars', () => {
   expect(batch('Will 100 transactions of 21,000 gas each on Ethereum cost under 0.1 ETH?', { chain: 'ethereum', gas_units: 21000, transaction_cost_native: '0.00021', transaction_cost_usd: 0.42, answer: 'x' }).answer).toMatch(/^100 of them cost about 0\.021 ETH/);
 });
+it('adds balances exactly', () => { expect(total(['3.167753484211250815', '5.994036275400875978'])).toBe('9.161789759612126793'); expect(total(['0', '0.112036', '0.009929'])).toBe('0.121965'); expect(total(['1', '2'])).toBe('3'); expect(total(['1', 'x'])).toBeNull(); });

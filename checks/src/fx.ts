@@ -63,6 +63,7 @@ export function bothOf(s: string): Pair[] | null {
 export const capOf = (s: string): number | null => { const m = /\b(?:under|below|within|over|above|exceeds?|limit of|budget of|maximum of|at most)\s+(?:our\s+|the\s+|my\s+|an?\s+)?(?:[$€£]|[A-Z]{3}\s)?\s?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)/i.exec(s); return m ? Number(m[1]!.replace(/,/g, '')) : null; };
 /** "12,400 Swiss francs, 3,150 British pounds and 880,000 yen, each into euros": several sums and one target. */
 export function manyOf(s: string): Pair[] | null {
+  s = s.replace(/\b(swiss|british|japanese|canadian|australian|swedish|norwegian|danish|mexican|indian|hong kong)(?= (?:francs?|pounds?|yen|dollars?|kron[aoe]r?|pesos?|rupees?)\b)/g, (m) => m[0]!.toUpperCase() + m.slice(1));
   const to = [...new Set([...s.matchAll(/\b(?:into|to|in)\s+((?:US |British |Swiss |Japanese )?[A-Za-z]{3,8})\b/g)].map((m) => pairOf(`Convert 1 ${/^(?:CHF|Swiss)/i.test(m[1]!) ? 'JPY' : 'CHF'} to ${m[1]}`)?.to_currency).filter(Boolean))] as string[]; if (to.length !== 1) return null;
   const l = [...s.matchAll(/(?:[$€£¥]\s?)?(?<![\d.,])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?:\s+(?:thousand|million|billion))?(?:\s+(?:[A-Z]{3}\b|(?:\p{Lu}\p{L}+\s+)?\p{L}+))?|(?:[$€£¥]\s?)?(?<![\d.,])\d+(?:\.\d+)?(?:\s+(?:thousand|million|billion))?(?:\s+(?:[A-Z]{3}\b|(?:\p{Lu}\p{L}+\s+)?\p{L}+))?/gu)].map((m) => pairOf(`Convert ${m[0]} to NOK`) ?? pairOf(`Convert ${m[0]} to SEK`)).filter((p): p is Pair => !!p && /^(?:NOK|SEK)$/.test(p.to_currency));
   // The one sum in the target money is a limit and no invoice, when the words say so.

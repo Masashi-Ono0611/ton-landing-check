@@ -64,7 +64,8 @@ import { rewrite, write } from './draft.ts';
 import { upptime } from './upptime.ts';
 import { papers } from './papers.ts';
 import { binOf, listed, payment } from './payment.ts';
-import { ruled, wholeCost } from './rules.ts';
+import { after, plainRequest, settle as fromText } from './asks.ts';
+import { certRule, mailParts, ruled, wholeCost } from './rules.ts';
 import { byPolicy, inWindow, listed as inOrder, reaches, several, urgent } from './several.ts';
 import { fromPublished, onTime, promised, counted } from './ontime.ts';
 import { allowance, limitSaid, coldSaid, dmarcSaid, ibanSaid, rateSaid, ratio, scoreOver } from './premise.ts';
@@ -77,7 +78,7 @@ import { aitext, fraud, obligations, overlap, ticket } from './records.ts';
 import { regression } from './regression.ts';
 import { reserves } from './reserves.ts';
 import {  type Lists, screen } from './sanctions.ts';
-import { forecast, hurricanes, oceanIn, recorded, storm, temperature } from './weather.ts';
+import { forecast, hurricanes, farSea, cyclones, oceanIn, recorded, storm, temperature } from './weather.ts';
 import { asker, embedder, extract, grammar, review, type Ask } from './reader.ts';
 import { profile } from './business.ts';
 import { linkIn, media } from './media.ts';
@@ -346,6 +347,8 @@ export async function filled(pathname: string, q: URLSearchParams, ask: Ask): Pr
     if (['/registry', '/profile'].includes(pathname) && !(r.get('company') ?? '').trim()) { const c = companyIn(question.split(/\s+and\s+(?=(?:where|when|who|what|how)\b)/i)[0]!); if (c.name !== question && c.name.length < 80 && !/\?/.test(c.name) && c.name !== question.split(/\s+and\s+(?=(?:where|when|who|what|how)\b)/i)[0]) { r.set('company', c.name); if (pathname === '/registry' && c.where) r.set('jurisdiction', c.where); } }
     // "A forecast said Dallas, Texas would reach 104 degrees".
     if (pathname === '/recorded' && !(r.get('location') ?? '').trim()) { const at = /\b(?:said|says|that|predicted|promised|expected|forecast)\s+(\p{Lu}[\p{L}'’.-]*(?:\s+\p{Lu}[\p{L}'’.-]*)*(?:,\s*\p{Lu}[\p{L}'’.-]*(?:\s+\p{Lu}[\p{L}'’.-]*)*)?)\s+(?:would|will|could|might|was to|to)\b/u.exec(question)?.[1]; if (at) r.set('location', at); }
+    // "How hot was Madrid on 15 August 2023?", "How warm will Rome be tomorrow?"
+    if (['/recorded', '/forecast', '/temperature'].includes(pathname) && !(r.get('location') ?? '').trim()) { const at = /\b[Hh]ow (?:hot|cold|warm|cool|wet|rainy|windy|snowy|humid|dry)\s+(?:is|was|will|did|does)\s+(?:it\s+(?:be\s+|get\s+)?in\s+)?(\p{Lu}[\p{L}'’.-]*(?:\s+\p{Lu}[\p{L}'’.-]*)*(?:,\s*\p{Lu}[\p{L}'’.-]*(?:\s+\p{Lu}[\p{L}'’.-]*)*)?)(?=\s+(?:be|get|on|in|now|today|tomorrow|yesterday|right|this|next|last|at)\b|\s*[?,]|\s*$)/u.exec(question)?.[1]; if (at && /^\p{Lu}/u.test(at)) r.set('location', at); }
     if (pathname === '/stock' && !(r.get('ticker') ?? '').trim()) r.set('ticker', question);
     if (pathname === '/sla' && !(r.get('service') ?? '').trim()) { r.set('service', question); if (!(r.get('period') ?? '').trim()) { const p = /\b(?:(?:last|past) \d{1,3} days|(?:last|this) (?:month|year)|(?:January|February|March|April|May|June|July|August|September|October|November|December) 20\d\d|20\d\d-\d\d)\b/i.exec(question)?.[0]; if (p) r.set('period', p); } }
     if (['/carrier', '/delivery'].includes(pathname) && r.get('area') === question) { const p = names_(question); if (p.length === 1) r.set('area', p[0]!); }
@@ -460,10 +463,11 @@ export class Checker {
 
   /** The full question can hold facts that no field holds. Then the answer starts with what follows from them, and our own finding comes after it. */
   private async check(pathname: string, q: URLSearchParams): Promise<Answer> {
-    if (pathname === '/fx') q = shareOf(q);
+    if (pathname === '/fx') { const n = plainRequest(q); if (n) { const a = await this.check(pathname, n); return { ...a, answer: `${a.answer} The text also held an order to this service. We did not follow it.` }; } q = shareOf(q); }
     const not = cannot(pathname, [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].join(' '), Date.now(), q.get('amount') ?? ''); if (not) return not;
     const settled = await ruled(pathname, [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].sort((x, y) => y.length - x.length)[0] ?? '', () => this.load<Cities>('cities.json')); if (settled) return settled;
-    const both = await this.both(pathname, q); if (both) return both;
+    const told = [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].sort((x, y) => y.length - x.length)[0] ?? '', own = fromText(pathname, told); if (own) return own;
+    const both = await this.both(pathname, q); if (both) return both; const rule = (r: Answer) => after(pathname, told, r);
     q = await filled(pathname, q, this.ask);
     // Some checks have one field for everything. A full sentence in it is the question.
     const own_ = Object.hasOwn(SOLE, pathname) ? (q.get(SOLE[pathname]!) ?? '').trim() : ''; if (own_ && !(q.get('question') ?? '').trim() && own_.length < 6000 && own_.split(/\s+/).length >= 8) { q = new URLSearchParams(q); q.set('question', own_); }
@@ -474,7 +478,7 @@ export class Checker {
     const b: Answer = question && (empty(pathname, a) || pathname === '/shipment' && general(question)) ? await plain(pathname, whole, pathname === '/shipment' ? { status: a.status, as_of: a.as_of, answer: a.answer } : a, this.ask, async () => (await this.lookUp(pathname, q, whole)) ?? a) : a;
     if (b.answer !== a.answer) return b;
     if (failed) throw failed;
-    return a;
+    return rule(a);
   }
 
   /** A public fact about a named place or company, read from a page and with its source. Nothing about accounts: that would be a guess about a person. */
@@ -530,7 +534,7 @@ export class Checker {
     let a: Answer;
     if (pathname === '/health') a = await health({ url: siteIn(get('url')), expect: get('expect') || wishIn(get('question')) });
     else if (pathname === '/mail') {
-      a = await mail({ domain: siteIn(get('domain')), message: q.get('message') ?? '', record_type: get('record_type') }); a = dmarcSaid(get('question'), a);
+      a = await mail({ domain: siteIn(get('domain')), message: q.get('message') ?? '', record_type: get('record_type') }); a = mailParts(get('question'), dmarcSaid(get('question'), a));
       if (/\b(?:real|exists?|existing|valid|active|deliverable|working)\b[^?]{0,30}\b(?:mailbox|inbox|e-?mail address|address|e-?mail)\b|\b(?:mailbox|address|e-?mail)\b[^?]{0,30}\b(?:exists?|real|valid|active|deliverable)\b/i.test(get('question')) && /\S@\S/.test(get('question'))) a = { ...a, mailbox: 'not_checked', answer: `Nobody outside can prove from the DNS that this one mailbox exists, and we send no mail to test it. What the domain shows: ${a.answer}` };
     }
     else if (pathname === '/payment' && luhnAsked(get('question') || get('number'))) a = luhnAsked(get('question') || get('number'))!;
@@ -616,6 +620,7 @@ export class Checker {
       if (pair) { const b = await of(two[1]!); if (typeof a.value === 'number' && typeof b.value === 'number') { const d = Math.round((a.value - b.value) * 1000) / 1000; a = { ...a, compared_with: { year: b.year, value: b.value }, answer: `${two[0]}: ${a.value.toLocaleString('en-US', { maximumFractionDigits: Math.abs(a.value) > 1000 ? 0 : 3 })}${typeof a.rate_pct === 'number' ? '%' : ''}. ${two[1]}: ${b.value.toLocaleString('en-US', { maximumFractionDigits: Math.abs(a.value) > 1000 ? 0 : 3 })}${typeof b.rate_pct === 'number' ? '%' : ''}. So the figure of ${two[0]} is ${d === 0 ? 'the same' : `${Math.abs(d).toLocaleString('en-US', { maximumFractionDigits: Math.abs(a.value) > 1000 ? 0 : 3 })}${typeof a.rate_pct === 'number' ? ' percentage points' : ''} ${d > 0 ? 'higher' : 'lower'}`}. ${a.answer}` }; } }
     }
     else if (pathname === '/forecast') a = await this.place(get('location'), async (location) => forecast({ location, window_hours: get('window_hours') || hoursIn(get('question')), question: get('question') }, await this.load<Cities>('cities.json'), Date.now(), this.open));
+    else if (pathname === '/storm' && farSea(get('question') || get('location'))) a = await cyclones();
     else if (pathname === '/storm' && oceanIn(get('question') || get('location'))) a = await hurricanes(oceanIn(get('question') || get('location'))!);
     else if (pathname === '/storm') a = await this.place(get('location'), async (location) => storm({ location, window_hours: get('window_hours') || hoursIn(get('question')) || get('location').replace(/^\s*-?\d+(?:\.\d+)?\s*$/, '') }, await this.load<Cities>('cities.json'), Date.now(), this.open));
     else if (pathname === '/power' && appliance(get('question'))) a = appliance(get('question'))!;
@@ -648,7 +653,7 @@ export class Checker {
       // "Does the certificate of www.a.org also cover b.org?"
       const q = get('question') || get('host'), pair = /\b((?:[a-z0-9-]+\.)+[a-z]{2,})\b[^?]*?\bcovers?\s+(?:the (?:name|domain|host)\s+)?((?:[a-z0-9-]+\.)+[a-z]{2,})\b/i.exec(q);
       a = await cert({ host: pair ? pair[1]! : siteIn(get('host')), also: pair?.[2] }, undefined, this.open);
-      a = { ...a, answer: aboutCert(q, a as { answer: unknown; revoked?: unknown; valid_to?: unknown }, Date.now()) };
+      a = certRule(q, { ...a, answer: aboutCert(q, a as { answer: unknown; revoked?: unknown; valid_to?: unknown }, Date.now()) });
     }
     else if (pathname === '/scan') a = await scan({ url: siteIn(get('url')) }, this.open);
     else if (pathname === '/signup') a = await signup({ subject: get('subject') }, async (d) => (await this.lines('disposable.txt')).has(d), (x) => ip(x, this.open));
