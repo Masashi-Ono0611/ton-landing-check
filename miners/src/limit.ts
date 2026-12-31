@@ -33,6 +33,7 @@ export function claims<T extends object>(asked: string, a: T): T {
   };
   const is = String.raw`\s*(?:was|is|of|were|=|:)?\s*(?:really\s+|about\s+)?`, gas = /at (\d+(?:\.\d+)?) gwei/.exec(String(r.answer))?.[1];
   told('native value', new RegExp(`\\bvalue${is}${N}\\s*(?:ETH|ether)\\b`, 'i'), r.value_eth, ' ETH');
+  if (!said.length) told('native value', new RegExp(`\\b(?:payment|transfer|deposit)s? of\\s+(?:about\\s+)?${N}\\s*(?:ETH|ether)\\b`, 'i'), r.value_eth, ' ETH');
   told('gas price', new RegExp(`\\bgas price${is}${N}\\s*gwei\\b`, 'i'), gas, ' gwei');
   told('nonce', new RegExp(`\\bnonce${is}${N}\\b`, 'i'), r.nonce, '', true);
   told('block', new RegExp(`\\b(?:in|was) block\\s+(?:number\\s+)?${N}\\b`, 'i'), r.block_number, '', true);

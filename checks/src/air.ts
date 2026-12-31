@@ -83,6 +83,8 @@ export async function air(q: { location: string }, cities: Cities, now = Date.no
     const all = await cached(open, 'airnow', 600, async () => { const r = rows(await (await grab('https://files.airnowtech.org/airnow/today/reportingarea.dat', {}, 20))?.text() ?? ''); if (r.length < 100) throw new UpstreamError('AirNow: the file is too short'); return r; }).catch(() => { silent = true; return []; });
     const near = all.map((r) => ({ r, d: km(p, r.lat, r.lon) })).filter((x) => x.d <= MAX_KM && x.r.at !== null && now - x.r.at < 4 * 3600_000 && x.r.at - now < 3600_000).sort((a, b) => a.d - b.d);
     if (near.length) {
+      // New Jersey's area has its middle nearer to Manhattan than New York's own.
+      const town = words(p.name.split(',')[0]!), own = near.find((x) => town.length > 3 && (words(x.r.area) === town || words(x.r.area).startsWith(`${town} `))); if (own) near.unshift(own);
       const { area, state } = near[0].r, same = near.filter((x) => x.r.area === area && x.r.state === state).map((x) => x.r).sort((a, b) => b.at! - a.at!);
       const here = same.filter((x, i) => same.findIndex((y) => y.kind === x.kind) === i); // the newest value of each pollutant
       const top = here.reduce((a, b) => (b.aqi > a.aqi ? b : a)), d = round(near[0].d, 0);

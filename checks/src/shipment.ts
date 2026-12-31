@@ -35,6 +35,12 @@ export function canals(p: { lat: number; lon: number }[]): string[] {
 }
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 /** The first day that the text names, if it is one. */
+/** "leaving in early February 2027" names no day, and the weather of the next 72 hours says nothing about it. */
+export function monthAhead(text: string, now: number): number | null {
+  const m = /\b(?:in|during|for|early|mid|late|by|of|next)[\s-]+(?:in\s+)?(january|february|march|april|may|june|july|august|september|october|november|december)\b(?!\s+\d{1,2}\b)(?:,?\s+(20\d\d))?/i.exec(text); if (!m) return null;
+  const at = new Date(now), k = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'].indexOf(m[1]!.toLowerCase()), y = m[2] ? +m[2] : at.getUTCFullYear() + (k < at.getUTCMonth() ? 1 : 0), t = Date.UTC(y, k, /\blate\b/i.test(m[0]) ? 25 : /\bmid\b/i.test(m[0]) ? 15 : /\bearly\b/i.test(m[0]) ? 5 : 15);
+  return k === at.getUTCMonth() && y === at.getUTCFullYear() || t <= now ? null : t;
+}
 export function dayIn(text: string, now: number): number | null {
   const found: { at: number; t: number }[] = [], add = (at: number, y: number, m: number, d: number) => { const x = new Date(Date.UTC(y, m, d)); if (x.getUTCMonth() === m && x.getUTCDate() === d) found.push({ at, t: x.getTime() }); }, names = '(jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\\.?', year = (y: string | undefined, m: number, d: number) => { const n = new Date(now).getUTCFullYear(); return y ? +y : Date.UTC(n, m, d) < now - 60 * DAY ? n + 1 : n; }, month = (x: string) => MONTHS.indexOf(x.slice(0, 3).toLowerCase());
   for (const m of text.matchAll(/\b(20\d\d)-(\d\d)-(\d\d)\b/g)) add(m.index, +m[1]!, +m[2]! - 1, +m[3]!);
@@ -59,7 +65,7 @@ const TOLD: [RegExp, string, number][] = [[/\b(?:customs (?:hold|backlog|delay|i
 export async function shipment(q: { shipment: string }, cities: Cities, now = Date.now(), open: Open = new Map()): Promise<Answer> {
   const text = clean(q.shipment, 2000); if (!text.replace(/\W/g, '')) throw new InputError('Give "shipment": the kind of transport and the lane, for example "container from Shanghai to Rotterdam, arriving next week".');
   const mode = modeOf(text), base = baseOf(mode, text), ends = lane(text), places = (await Promise.all(ends.map((e) => locate(e, cities, open).catch((x) => { if (x instanceof InputError || x instanceof UpstreamError) return null; throw x; })))).filter((p): p is Place => !!p), factors: Factor[] = [], notes: string[] = [];
-  const named = dayIn(text, now), when = named !== null && named > now ? named : now, soon = when - now < 5 * DAY;
+  const named = dayIn(text, now) ?? monthAhead(text, now), when = named !== null && named > now ? named : now, soon = when - now < 5 * DAY;
   const light = [...text.matchAll(/\b(?:open port|normal|low|light|clear) (?:port )?congestion\b|\bcongestion(?: status| level)?(?: is|:)? (?:normal|low|light|clear|none|open)\b/gi)]; // "congestion low" is no congestion, at that place only
   for (const [re, name, step] of TOLD) { const said = [...text.matchAll(new RegExp(re.source, 'gi'))].filter((x) => !(name === 'congestion' && light.some((l) => x.index >= l.index && x.index < l.index + l[0].length)) && !/\b(?:no|not|without)\s+(?:\w+\s+){0,2}$/i.test(text.slice(0, x.index))), m = said[0]; if (m) factors.push({ name, step, why: `your question says "${m[0]}"; we did not check it`, short: `${list([...new Set(said.map((x) => x[0].toLowerCase()))].slice(0, 2))}, ${name === 'bad weather' ? (mode === 'ocean' ? 'which can slow a ship down or keep it outside the port' : 'which can close roads and hubs') : `so ${EFFECT[name] ?? 'time is lost'}`}` }); }
   // Good conditions that the question gives count too, and then they are the weather that it asks about.
