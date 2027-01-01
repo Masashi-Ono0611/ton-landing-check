@@ -12,7 +12,7 @@ const EICAR = new Set(['44d88612fea8a8f36de82e1278abb02f', '3395856ce81f2b7382de
 const text = (v: unknown, max = 100) => (typeof v === 'string' && v && v !== 'NULL' ? clean(v, max) : null);
 
 /** Short texts that people hash to try a tool. Lists of malware hold some of them, and a file of four letters is no malware. */
-const TINY = [' ', '  ', '\t', '\r', '\0', 'test', 'Test', 'TEST', 'hello', 'Hello', 'hello world', 'Hello World', 'Hello, World!', 'Hello, world!', 'Hello World!', 'hello world!', 'abc', 'a', 'foo', 'bar', 'foobar', 'admin', 'password', 'ok', 'OK', 'yes', 'no', 'true', 'false', 'on', 'off', 'up', 'down', 'none', '123', '1234', '12345', '123456', '12345678', '123456789', 'qwerty', 'letmein', 'root', 'user', 'guest', 'secret', '0', '1', 'null', 'The quick brown fox jumps over the lazy dog', 'The quick brown fox jumps over the lazy dog.', ''];
+const TINY = ['{}', '[]', '{ }', '[ ]', 'null', '{\n}', '""', ' ', '  ', '\t', '\r', '\0', 'test', 'Test', 'TEST', 'hello', 'Hello', 'hello world', 'Hello World', 'Hello, World!', 'Hello, world!', 'Hello World!', 'hello world!', 'abc', 'a', 'foo', 'bar', 'foobar', 'admin', 'password', 'ok', 'OK', 'yes', 'no', 'true', 'false', 'on', 'off', 'up', 'down', 'none', '123', '1234', '12345', '123456', '12345678', '123456789', 'qwerty', 'letmein', 'root', 'user', 'guest', 'secret', '0', '1', 'null', 'The quick brown fox jumps over the lazy dog', 'The quick brown fox jumps over the lazy dog.', ''];
 async function tiny(h: string, name: string): Promise<{ say: string; feed: boolean; size: number } | null> {
   const kind = name === 'MD5' ? 'MD5' : name;
   for (const feed of [false, true]) for (const say of TINY) {
