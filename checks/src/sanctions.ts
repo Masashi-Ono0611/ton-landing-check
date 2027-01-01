@@ -123,6 +123,7 @@ export function find(text: string, lists: Lists): Hit[] {
     if (other) level = 'partial';
     else if (allExact && o.used.size === n.w.length) level = within(whole, listed) && listed.every((w) => whole.includes(w) || FORMS.has(w)) ? 'same' : 'close';
     else if (allExact && (q.length >= 2 ? n.e.t === 'p' || back >= 0.5 : back >= 0.8)) level = 'close';
+    else if (n.e.t === 'p' && n.w.length >= 3 && o.used.size === n.w.length && o.exact === n.w.length && q.length === n.w.length + 1) level = 'close';
     else if (cover >= 0.9 && back >= (o.exact ? 0.6 : 0.9) && o.used.size === q.length && (q.length >= 2 || back >= 0.9)) level = 'close';
     else if (allExact || (cover >= 0.75 && back >= 0.6 && o.used.size >= 2)) level = 'partial';
     if (!level) continue;
@@ -218,7 +219,7 @@ export function sanctions(q: { name: string; list: string; question?: string }, 
     const where = names(seen), have = seen.length > 1 ? 'have' : 'has';
     const lead = weak ? `No exact entry: "${asked}" itself is on none of ${names(shown)}. The nearest name on ${where} is written with "${weak[1]}" where you wrote "${weak[0]}", and it has more words, so it reads as another name. This is no clearance and no match: compare the birth date and the nationality before you decide.`
       : loose ? `Not clear: ${where} ${have} a longer name that contains "${asked}", but nothing shows that it is the same one.`
-      : sure.length ? `Yes, "${asked}" is on ${names(exact)}.${almost.length ? ` ${names(almost)[0]!.toUpperCase()}${names(almost).slice(1)} ${almost.length > 1 ? 'have' : 'has'} a name in another spelling or a longer form.` : ''}` : `Yes, "${asked}" matches a name on ${where} in another spelling or a longer form.`;
+      : sure.length ? `Yes, "${asked}" is on ${names(exact)}.${almost.length ? ` ${names(almost)[0]!.toUpperCase()}${names(almost).slice(1)} ${almost.length > 1 ? 'have' : 'has'} a name in another spelling or a longer form.` : ''}` : `Yes, "${asked}" matches a name on ${where} ${best.level === 'close' && best.entry.t === 'p' && words(best.name).length < words(asked).length ? 'that leaves out one of the names that you wrote' : 'in another spelling or a longer form'}.`;
     return { ...base, status: only ? 'undetermined' : sure.length ? 'name_listed' : 'similar_name_listed', listed: sure.length && !unsure ? true : null, matched: only || loose ? null : true, ...(weak ? { match_level: 'weak_likeness' } : {}), identity_confirmed: false, lists: seen.map((l) => NAME[l]), matches, match_score: only ? null : sure.length ? 1 : Math.round((weak ? Math.min(best.score, 0.5) : best.score) * 100) / 100,
       limits: `${people ? 'Many people share a name. Compare the birth date and the nationality.' : 'Compare the country and the registration number.'} Searched: ${dates}.${missing}${narrow}`,
       answer: `${aside}${lead} The ${weak ? 'nearest ' : ''}entry is ${one(best)}.${strong.length > 1 ? ` ${strong.length} entries ${weak ? 'are alike' : 'match'} in all.` : ''}${people && !loose ? ' A name match alone does not show that it is the same person: compare the birth date, the nationality and a document number.' : ''}${seen.every((l) => l === 'OFAC-other') ? " OFAC's non-SDN lists restrict some dealings only. They are not a full block." : ''}${old}${gap} Searched: ${dates}.` };

@@ -35,3 +35,18 @@ it('two fleets, two ends of a span, and a text in another encoding', () => {
   expect(blocksIn('Between blocks 18000000 and 18500000, how did the base fee per gas change?')).toEqual([18000000n, 18500000n]); expect(blocksIn('What was the average base fee between blocks 100 and 200, and did it change?')).toBeNull();
   expect(sums('Does a UTF-16LE file containing exactly the plain text abc without a BOM or newline match MD5 900150983cd24fb0d6963f7d28e17f72?')).toBeNull();
 });
+
+it('the coin of a fee is not the chain of the question', async () => {
+  const { farOnly } = await import('../src/chains.js'), { filled } = await import('../src/filled.js');
+  expect(farOnly('A service on Linea mainnet needs 78,000 gas. Would 0.0001 ETH cover it?')).toBe('Linea'); expect(farOnly('Compare gas on Linea and on Ethereum')).toBeNull();
+  expect(filled('/yield', new URLSearchParams({ question: 'What does the Aave V3 reserve of Coinbase Wrapped BTC (cbBTC) on Ethereum pay?' })).get('asset')).toBe('cbBTC');
+  expect(filled('/dns', new URLSearchParams({ question: 'Which nameservers does the root zone list for the country-code domain jp., and how many?' })).get('name')).toBe('jp.');
+});
+
+it('an amount is compared with the cost only in the coin of the chain', async () => {
+  const { enough } = await import('../src/gasmore.js'), { filled } = await import('../src/filled.js');
+  expect(enough('Will 0.01 ETH cover 21000 gas on Gnosis?', 'xDAI', 0.000021, false)).toBe(''); expect(enough('Will 0.000021 ETH cover 21000 gas on Scroll?', 'ETH', 0.000021, true)).toMatch(/^For the execution alone, yes: .*keep a reserve/);
+  expect(enough('Do I have enough gas to send 1 ETH with only 0.00001 ETH left for fees on Linea?', 'ETH', 0.0001, true)).toBe('');
+  expect(enough('Is 0.00001 ETH enough?', 'ETH', 0.000021, true)).toMatch(/^No, /); expect(enough('Would 1 xDAI cover it?', 'xDAI', 0.5, false)).toBe('Yes, 1 xDAI covers the gas now, about 2 times over. ');
+  expect(filled('/balance', new URLSearchParams({ question: 'What is the USDC balance of vitalik.eth on Ethereum? Exclude Wrapped Ether (WETH).' })).get('token')).toBe('USDC');
+});

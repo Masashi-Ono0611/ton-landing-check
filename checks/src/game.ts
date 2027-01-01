@@ -121,7 +121,7 @@ export function more(text: string, g: Game, league: League | null): string {
   return out.length ? `${out.join(' ')} ` : '';
 }
 const margin = (text: string, g: { hs: number; as: number }, unit: string): string[] => {
-  if (!/\b(?:margin|by how (?:much|many)|(?:goal|point|run)s? difference)\b/i.test(text)) return [];
+  if (!(unit === 'point' && g.hs !== g.as) && !/\b(?:margin|by how (?:much|many)|(?:goal|point|run)s? difference)\b/i.test(text)) return [];
   const n = Math.abs(g.hs - g.as); return [n ? `The margin was ${n}${unit ? ` ${unit}${n === 1 ? '' : 's'}` : ''}.` : 'The score itself was level, so there is no margin.'];
 };
 

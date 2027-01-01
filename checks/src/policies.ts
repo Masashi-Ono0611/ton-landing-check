@@ -128,6 +128,11 @@ function rows(text: string): { mine: Carrier[]; silent: string | null } {
   const part = long.length ? long : mine.filter((c) => { const w = flat(c.service).trim().split(' ').filter((x) => x.length > 1 && !GENERIC.has(x)); return w.length > 0 && w.every((x) => holds(text, x)); });
   return { mine: part.length ? part : mine, silent: mine.length ? null : SILENT.find((s) => holds(text, s)) ?? null };
 }
+/** "Yu-Pack" alone names a service, and only one carrier has it. Null when the text names a carrier, or when two carriers have such a service. */
+function ofService(who: string): { mine: Carrier[]; silent: null } | null {
+  const w = flat(who).trim(); if (w.length < 5 || w.split(' ').every((x) => GENERIC.has(x)) || rows(who).mine.length || rows(who).silent) return null;
+  const mine = T.carriers.filter((c) => [c.service, ...(c.aliases ?? [])].some((s) => holds(s, who))); return mine.length && new Set(mine.map((c) => c.carrier)).size === 1 ? { mine, silent: null } : null;
+}
 /** The country of one place: from its name, a postal code, or a city that we know. */
 function landOf(place: string, cities: Cities | null): string | null {
   const w = place.replace(/[^\p{L}\p{N}\s,'-]/gu, ' ').split(/[\s,]+/).filter(Boolean);
@@ -142,7 +147,16 @@ function landOf(place: string, cities: Cities | null): string | null {
   return null;
 }
 /** The countries at the ends of a route, or of one place. Null stands for an end that we cannot find. "lithium battery to Honolulu" has only one end. */
-const lands = (t: string, cities: Cities | null) => /\b(?:within|inside) the (?:US|USA|United States)\b/.test(t) ? ['US', 'US'] : t.replace(/^\s*from\s+/i, '').split(/\s*(?:->|→|\bto\b|–|\s-\s)\s*/i).filter((x) => /\w/.test(x)).map((x) => ({ x, land: landOf(x, cities) })).filter((e, _, all) => e.land || /\p{Lu}|\d/u.test(e.x) || !all.some((o) => o.land)).map((e) => e.land);
+const lands = (t: string, cities: Cities | null) => near2(t, endsOf(t, cities), cities);
+/** "from Kobe to Nara": a town of that name in the country of the other end is meant, when the text names no country. */
+const near2 = (t: string, all: { x: string; land: string | null }[], cities: Cities | null): (string | null)[] => {
+  const two = all.map((e) => e.land); if (!cities || all.length !== 2 || two[0] === two[1]) return two;
+  const bare = all.map((e) => /(?:^|\b(?:from|in|at)\s+)(\p{Lu}[\p{L}'’-]+(?: \p{Lu}[\p{L}'’-]+)?)[\s.?!]*$/u.exec(e.x.trim())?.[1] ?? null), size = (i: number, land: string) => Math.max(0, ...cities.rows.filter((r) => r[3] === land && (r[0] === bare[i] || r[0] === `${bare[i]}-shi`)).map((r) => r[5])),
+    // London in Kentucky does not take the place of London: only a small town, or none, gives way to a larger one.
+    has = (i: number, land: string | null) => !!land && !!bare[i] && !countryOf(bare[i]!) && size(i, land) >= 100 && (!two[i] || size(i, two[i]!) < 100);
+  return has(1, two[0]!) ? [two[0]!, two[0]!] : has(0, two[1]!) ? [two[1]!, two[1]!] : two;
+};
+const endsOf = (t: string, cities: Cities | null): { x: string; land: string | null }[] => /\b(?:within|inside) the (?:US|USA|United States)\b/.test(t) ? [{ x: '', land: 'US' }, { x: '', land: 'US' }] : t.replace(/^\s*from\s+/i, '').split(/\s*(?:->|→|\bto\b|–|\s-\s)\s*/i).filter((x) => /\w/.test(x)).map((x) => ({ x, land: landOf(x, cities) })).filter((e, _, all) => e.land || /\p{Lu}|\d/u.test(e.x) || !all.some((o) => o.land));
 /** Does the service go there? A domestic service needs both ends at home, and an international one must start there. */
 /** For the US post its territories are a part of the country: the same services and prices, and no customs form of an international parcel. */
 const OWN_LAND = new Set(['PR', 'GU', 'VI', 'AS', 'MP']);
@@ -152,7 +166,7 @@ const goes = (c: Carrier, places: (string | null)[]) => { const ends = c.carrier
 const EMBARGO: Record<string, string> = { CU: 'Cuba', IR: 'Iran', KP: 'North Korea' };
 export function carrier(q: { carrier: string; area: string; /** The whole question: the weight, the size and the goods are often only there. */ question?: string }, cities: Cities | null = null, now = Date.now()): Answer {
   const who = clean(q.carrier, 500), area = clean(q.area, 2000), text = who === area ? who : `${who}. ${area}`; if (!text.replace(/\W/g, '')) throw new InputError('Give "carrier" and "area".');
-  const { mine, silent } = rows(who.length > 1 && !/^any\b/i.test(who) ? who : text), ends = lands(area || text, cities), home = ends.find(Boolean) ?? null, where = home && /\bdomestic(?:ally)?\b/i.test(`${text} ${q.question ?? ''}`) && ends.every((x) => !x || x === home) ? ends.map(() => home) : ends, ctx = q.question && !text.includes(clean(q.question, 2000)) ? `${text}. ${clean(q.question, 2000)}` : text, kilos = weight(ctx), as_of = new Date(now).toISOString(), free = who === area || !who || /^(?:any|all|which|what|best|a|the)\b/i.test(who), any = !mine.length && !silent, pool = any ? T.carriers : mine;
+  const { mine, silent } = ofService(who) ?? rows(who.length > 1 && !/^any\b/i.test(who) ? who : text), ends = lands(area || text, cities), home = ends.find(Boolean) ?? null, where = home && /\bdomestic(?:ally)?\b/i.test(`${text} ${q.question ?? ''}`) && ends.every((x) => !x || x === home) ? ends.map(() => home) : ends, ctx = q.question && !text.includes(clean(q.question, 2000)) ? `${text}. ${clean(q.question, 2000)}` : text, kilos = weight(ctx), as_of = new Date(now).toISOString(), free = who === area || !who || /^(?:any|all|which|what|best|a|the)\b/i.test(who), any = !mine.length && !silent, pool = any ? T.carriers : mine;
   const land0 = where.find((x) => x && EMBARGO[x]), barred = land0 ? EMBARGO[land0]! : !where.some(Boolean) && !/\b(?:not|no|never|without|lifted|ended|free of)\b[^.]{0,40}\b(?:embargo|sanction)|n't\b/i.test(text) && /\b(?:comprehensive(?:ly)?|OFAC)\b[^.]{0,60}\b(?:embargo\w*|sanction\w*)|\b(?:embargo\w*|sanctioned)\b[^.]{0,60}\b(?:country|jurisdiction|OFAC)\b/i.test(text) ? 'today Cuba, Iran, North Korea and the occupied regions of Ukraine' : null;
   if (barred) return { carrier: clean(who, 80), area: clean(area, 120), as_of, status: 'not_served', serviceable: false, services: [], max_weight_kg: null, sources: ['https://ofac.treasury.gov/sanctions-programs-and-country-information'], source: 'The sanctions programmes of the US Treasury (OFAC)', answer: `No, not as a normal parcel. The place is under a comprehensive embargo of the United States (${barred}). US carriers do not take parcels to it without a licence or an exemption, for example for documents or humanitarian goods. Other carriers follow the sanctions of their own country and mostly refuse too.` };
   const safe = ctx.replace(/\b(?:without|no|not|free of|contains? no)\s+(?:any\s+)?(?:lithium\s+)?batter(?:y|ies)\b/gi, ' ');
