@@ -117,7 +117,7 @@ function imei(code: string): Finding {
     text: code.length === 14 ? `${code} is an IMEI without its check digit, so it cannot be checked. Send all 15 digits.` : code.length === 16 ? `${code} has 16 digits, which is the IMEISV form. It has no check digit, so it cannot be checked. Send the 15-digit IMEI.` : `${code} is not an IMEI: an IMEI has 15 digits, and this has ${code.length}.` };
   const ok = luhn(code);
   return { kind: 'IMEI', code, source: 'Luhn check digit rule', verdict: ok ? 'valid_number' : 'invalid_number',
-    text: ok ? `IMEI ${code} is well formed: its check digit is correct. The device model registry (GSMA) is not public, so the model is not confirmed here. Dial *#06# on the phone and compare, then check the number with the maker. Fake phones often reuse a real IMEI.` : `IMEI ${code} is not valid: its check digit is wrong, so no maker can have issued it.` };
+    text: ok ? `IMEI ${code} is well formed: its check digit is correct. The device model registry (GSMA) is not public, so the model is not confirmed here. Dial *#06# on the phone and compare, then check the number with the maker. Fake phones often reuse a real IMEI.` : `IMEI ${code} is not valid: its check digit is wrong. If the first 14 digits are right, the last one must be ${[...'0123456789'].find((d) => luhn(code.slice(0, 14) + d))}, and not ${code[14]}. As it stands, no maker can have issued it.` };
 }
 
 /** The spellings that one US drug number can have in the FDA list. Pharmacies write 11 digits (5-4-2) and add one zero, the list has 10. */
