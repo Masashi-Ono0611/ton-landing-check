@@ -154,6 +154,8 @@ ${wanted && wanted !== clean(text, 600) ? `The fields that are wanted: ${JSON.st
     // "due_date (YYYY-MM-DD)" asks for another form of a date that stands in the text.
     const iso = new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\(?[^,;)]{0,20}(?:YYYY-MM-DD|ISO)`, 'i').test(`${text} ${wanted}`), written = iso ? datesIn(text).filter((d) => isoOf(d) === (isoOf(value) ?? '')) : [];
     if (written.length === 1 && !elsewhere(text, name, written[0]!)) { const i = places(text, written[0]!)[0]!; found.push({ name, value: isoOf(value)!, at: i, line: `${written[0]}`, other: '' }); continue; }
+    // "acquisition date: Gift of the Westbrook Collection" is no date.
+    if (/\bdate$/i.test(name.replace(/_/g, ' ')) && !/\d|\b(?:today|tomorrow|yesterday|(?:mon|tues|wednes|thurs|fri|satur|sun)day|january|february|march|april|may|june|july|august|september|october|november|december|spring|summer|autumn|winter|week|month|year)\b/i.test(value) && !/\p{Lo}/u.test(value)) { missing.push(name); continue; }
     if (at === undefined || elsewhere(text, name, value)) { refused.push(name); continue; }
     // The words of the text itself, not the copy of the model: a quotation mark can differ.
     found.push({ name, value: text.slice(at, at + value.length), at, line: within === undefined ? '' : clean(text.slice(row!, row! + str(f.line).length), 160), other: other !== value && places(text, other).length && !(digits(other) && digits(other) === digits(value)) ? other : '' });

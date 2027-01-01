@@ -15,7 +15,7 @@ const usual = (v: unknown, order: string) => { const t = text(v); return /[\u201
 const OWNCHECK = /\n+\s*[*#_]*\s*(?:constraint|constraints|count|word count|checks?|verification|validation|self-?check|requirement)[\w /-]{0,30}[*_]*\s*:[\s\S]*$/i;
 const bare = (v: unknown, order: string) => { const t = usual(v, order), cut = t.replace(OWNCHECK, '').trim(); return cut.length > 20 ? cut : t; };
 /** The caller asked to see the counts, so they stand below the text. */
-const SHOWN = /\b(?:show|give|list|add|include|state|report|verify)\b[^.?!]{0,60}\b(?:checks?|counts?|counted|verification)\b|\b(?:checks?|counts?) (?:separately|below|after)\b/i;
+const SHOWN = /\b(?:show|give|list|add|provide|include|state|report|verify)\b[^.?!]{0,60}\b(?:checks?|counts?|counted|verification)\b|\b(?:checks?|counts?) (?:separately|below|after)\b/i;
 const split = (t: string, by: RegExp) => t.split(by).map((x) => x.trim()).filter(Boolean);
 const COUNT: Record<string, (t: string) => number> = {
   words: (t) => (t.replace(/^\s*\d+[.)]\s+/gm, '').match(/[\p{L}\p{N}]+(?:['’.,\-/][\p{L}\p{N}]+)*/gu) ?? []).length,
@@ -55,7 +55,7 @@ export const write = (q: { prompt: string }, ask: Ask): Promise<Answer> => quota
   const count = (x: Record<string, unknown>, b: string): Kept[] => named.flatMap((d) => measure(/^(?:include|avoid|without_letter)$/.test(d.what) ? `${clean(str(x.title), 160)}\n${b}` : b, [d]));
   let kept = count(one, body);
   for (let turn = 0; turn < (hard ? 4 : 2) && body && kept.some((k) => !k.met) && Date.now() - began < 15_000; turn++) {
-    const two = await until(began + LIMIT, 'second version', ask(rules, `${order}\n\nYour last version:\n${body}\n\nA program counted it: ${kept.map((k) => `${k.demand}: ${k.met ? 'met' : `not met, found ${k.found}${gap(k)}`}`).join('; ')}. Change only as much of the last version as is needed, so that every demand is met. ${hard ? 'Replace each named word by one without that letter.' : 'Count the words one by one.'}`, 'demands', hard ? 'strong' : 'medium')).catch(() => null), b = two ? bare(two.text, order) : '', k = two ? count(two, b) : [];
+    const two = await until(began + LIMIT, 'second version', ask(rules, `${order}\n\nYour last version:\n${body}\n\nA program counted it: ${kept.map((k) => `${k.demand}: ${k.met ? 'met' : `not met, found ${k.found}${gap(k)}`}`).join('; ')}. Change only as much of the last version as is needed, so that every demand is met. ${hard ? 'Replace each named word by one without that letter.' : 'Count the words one by one.'}`, 'demands', hard || turn ? 'strong' : 'medium')).catch(() => null), b = two ? bare(two.text, order) : '', k = two ? count(two, b) : [];
     if (b && miles(k) < miles(kept)) { body = b; kept = k; r = two!; again = true; }
   }
   const base = { as_of: now(), source: `${MODEL}; the counts are from code` };

@@ -152,6 +152,10 @@ export function oddOne(text: string): Answer | null {
 }
 
 /** Numbers of machines that stand in the question. The model only finds them, code calculates. */
+/** "6400 of 8000" and "1960 against a ceiling of 2000": the limit that stands right behind the highest value. */
+function beside(text: string, v: number[]): string {
+  const top = Math.max(...v), m = [...text.matchAll(/(?<![\d.])(\d+(?:\.\d+)?)\s*(?:of|out of|against (?:a|the|its|our) (?:ceiling|limit|cap|capacity|maximum|quota) of)\s+(\d+(?:\.\d+)?)(?![\d.]*\d)/gi)].filter((x) => Number(x[1]) === top); return m.length === 1 && Number(m[0]![2]) > 0 && (text.match(/(?<![\d.])\d+(?:\.\d+)?/g) ?? []).filter((x) => Number(x) === top).length === 1 ? m[0]![2]! : '';
+}
 export const usage = (q: { metrics: string }, ask: Ask): Promise<Answer> => quota(async () => {
   const outlier = oddOne(q.metrics); if (outlier) return outlier;
   const text = input(q.metrics, 'metrics').replace(/(?<![\d,[])\d{1,3}(?:,\d{3})+(?![\d,\]])/g, (x) => x.replace(/,/g, ''));
@@ -163,7 +167,7 @@ One entry for each resource, metric and label: an average and a peak are two ent
   const read = rows(r.series).flatMap((s) => {
     const raw = Array.isArray(s.values) ? s.values : [], v = raw.filter(stands).map(num).filter((x): x is number => x !== null); dropped += raw.length - v.length;
     if (!v.length) return [];
-    const unit = clean(str(s.unit), 12), given = str(s.limit), top = /%/.test(unit) ? 100 : size(given, s.limit_unit, unit), asked = top === null ? size(str(s.request), s.request_unit, unit) : null, limit = top ?? asked, sorted = [...v].sort((a, b) => a - b), at = (p: number) => sorted[Math.max(0, Math.ceil(p * v.length) - 1)]!, mean = v.reduce((a, b) => a + b, 0) / v.length, peak = sorted.at(-1)!, metric = str(s.metric).toLowerCase().replace(/^mem$/, 'memory'), average = /av|mean|median|typical|p[1-8]\d/i.test(str(s.label)) && !/max|peak/i.test(str(s.label)), share = limit ? peak / limit : null, few = v.length < 5;
+    const unit = clean(str(s.unit), 24), next = beside(text, v), given = str(s.limit) || next, top = /%/.test(unit) ? 100 : given === next && next && !str(s.limit_unit) ? Number(next) : size(given, !unit || str(s.limit_unit) === str(s.unit) ? '' : s.limit_unit, unit), asked = top === null ? size(str(s.request), s.request_unit, unit) : null, limit = top ?? asked, sorted = [...v].sort((a, b) => a - b), at = (p: number) => sorted[Math.max(0, Math.ceil(p * v.length) - 1)]!, mean = v.reduce((a, b) => a + b, 0) / v.length, peak = sorted.at(-1)!, metric = str(s.metric).toLowerCase().replace(/^mem$/, 'memory'), average = /av|mean|median|typical|p[1-8]\d/i.test(str(s.label)) && !/max|peak/i.test(str(s.label)), share = limit ? peak / limit : null, few = v.length < 5;
     const state = share === null ? 'no_limit_given' : share > 1 ? 'over_limit' : share >= (metric === 'memory' ? 0.9 : 0.85) ? 'tight' : average ? 'peak_not_given' : share <= 0.3 ? 'oversized' : 'healthy';
     return [{ resource: clean(str(s.resource), 60) || 'the machine', metric: metric || 'usage', unit, samples: v.length, mean: r2(mean), p95: few ? null : at(0.95), peak, limit, peak_share: share === null ? null : r2(share * 100), state, label: clean(str(s.label), 20) || null, against: asked !== null ? 'request' : limit === null ? null : 'limit' }];
   });

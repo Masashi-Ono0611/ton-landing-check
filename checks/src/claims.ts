@@ -15,7 +15,7 @@ export type Seen = { max: number; min: number; mm: number | null; estimate: bool
 type Point = { what: string; ok: boolean | null; say: string };
 /** Compares the forecast in the question with the record. `null` when the question holds no forecast. */
 export function judge(question: string, s: Seen, country: string): { verdict: 'came_true' | 'partly' | 'missed' | 'cannot_say'; say: string } | null {
-  let t = clean(question, 800).replace(/[−–](?=\d)/g, '-');
+  let t = clean(question, 800).replace(/[−–](?=\d)/g, '-').replace(/(?<!\bor )\b(?:minus|negative)\s+(?=\d)/gi, '-');
   if (!/\b(?:forecast\w*|predict\w*|call(?:ed|s)? for|said|expect\w*|outlook|promised|warned|projected|verif\w*|came true|come true|accurate|correct|right|wrong)\b/i.test(t)) return null;
   const f = isF(t, country), margin = /(?:within|margin of|tolerance of|give or take|plus or minus|±|\+\/-)\s*(\d+(?:\.\d+)?)\s*(?:°|degrees?)?\s*(C|F|celsius|fahrenheit|mm|%)?/i.exec(t);
   if (margin) t = t.replace(margin[0], ' ');
@@ -57,6 +57,9 @@ export function judge(question: string, s: Seen, country: string): { verdict: 'c
     else if (/\bfog\w*\b/i.test(u)) out.push({ what: 'fog', ok: s.fog, say: `the forecast had fog, and ${s.fog ? 'fog was reported' : 'no fog was reported'}` });
   }
   if (!out.length) return null;
+  // "Did it actually reach 19°C?" asks about the mark itself, and not if the forecast was close enough.
+  const mark = /\b(?:reach(?:ed)?|hit|touch(?:ed)?|climb(?:ed)? to|ris(?:e|en) to|rose to|get to|got to|make it to)\b/i.test(t) && highs && !range && out.length === 1 && !margin && out[0]!.what === 'high' ? c(Number(highs[1]), highs[2], f) : null;
+  const other = mark === null ? null : new RegExp(String.raw`\b(?:reach(?:ed)?|hit|touch(?:ed)?|to)\s+(?:the\s+|a\s+)?${DEG}`, 'i').exec(u); if (mark !== null && !(other && Math.abs(c(Number(other[1]), other[2], f) - mark) > 1e-6)) { const ok = s.max >= mark - 1e-9, F = (x: number) => `${x}°C${f ? ` (${round(x * 1.8 + 32)}°F)` : ''}`, d = round(Math.abs(s.max - mark)); return { verdict: ok ? 'came_true' : 'missed', say: `${ok ? 'Yes, it reached' : 'No, it did not reach'} ${F(round(mark))}: the recorded high was ${F(s.max)}, ${d ? `${d}°C ${s.max > mark ? 'above' : 'below'} that mark` : 'exactly that mark'}.` }; }
   const yes = out.filter((x) => x.ok).length, bad = out.filter((x) => x.ok === false).length, verdict = yes && bad ? 'partly' : bad ? 'missed' : yes ? 'came_true' : 'cannot_say';
   const rule = [out.some((x) => /^(?:high|low)$/.test(x.what)) && `${near}°C for a temperature`, out.some((x) => x.what === 'rain' && /amount was/.test(x.say)) && (wetOwn !== null ? `${wetOwn} mm for rain` : `${Math.round(wetPart * 100)}% or 1 mm for rain`)].filter(Boolean) as string[];
   return { verdict, say: `${{ came_true: 'Yes, the forecast came true', partly: 'The forecast was only partly right', missed: 'No, the forecast did not come true', cannot_say: 'This record cannot prove the forecast right or wrong' }[verdict]}: ${out.map((x) => x.say).join('; ')}.${rule.length ? ` We count it as right within ${list(rule)}${margin ? ' (your question gave a margin)' : ''}.` : ''}` };

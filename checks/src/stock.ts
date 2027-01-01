@@ -46,8 +46,8 @@ export function session(ms: number): { open: boolean; words: string } {
   const p = Object.fromEntries(YORK.formatToParts(ms).map((x) => [x.type, x.value])), date = `${p.year}-${p.month}-${p.day}`, at = Number(p.hour) * 60 + Number(p.minute);
   if (p.weekday === 'Sat' || p.weekday === 'Sun') return { open: false, words: 'the exchange is closed for the weekend' };
   if (CLOSED.has(date)) return { open: false, words: 'the exchange is closed for a holiday' };
-  if (at < 570) return { open: false, words: 'the regular session of today has not started' };
-  if (at >= (SHORT.has(date) ? 780 : 960)) return { open: false, words: 'the regular session of today is over' };
+  if (at < 570) return { open: false, words: `the regular session of ${date} in New York has not started` };
+  if (at >= (SHORT.has(date) ? 780 : 960)) return { open: false, words: `the regular session of ${date} in New York is over${CLOSED.has(new Date(Date.parse(date) + 864e5).toISOString().slice(0, 10)) ? ', and the next day is a holiday without trading' : ''}` };
   return { open: true, words: 'the regular session is open' };
 }
 

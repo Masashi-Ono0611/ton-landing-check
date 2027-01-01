@@ -19,6 +19,8 @@ type Finding = { kind: string; code: string; verdict: Verdict; source: string; t
 
 const digits = (t: string) => [...t].map(Number);
 
+/** The sum behind the check digit: from the right, the digits count three times and once in turn. */
+export const weighed = (code: string) => [...code.slice(0, -1)].reverse().reduce((n, d, i) => n + Number(d) * (i % 2 ? 1 : 3), 0);
 /** GTIN-8, UPC-A (12), EAN-13 and GTIN-14 share one rule: weights 3 and 1 from the right. */
 export function gtinCheck(code: string): number {
   return (10 - (digits(code.slice(0, -1)).reverse().reduce((sum, d, i) => sum + d * (i % 2 ? 1 : 3), 0) % 10)) % 10;
@@ -71,7 +73,7 @@ async function gtin(code: string): Promise<Finding> {
   const q = await lookup(readJson(`https://world.openfoodfacts.org/api/v3/product/${unit}?product_type=all&fields=product_name,brands`, 600_000, (b) => (b.product ? { name: String(b.product.product_name ?? ''), brand: String(b.product.brands ?? '') } : null)));
   const known = q.found && (q.found.name || q.found.brand) ? q.found : null;
   return { ...base, verdict: 'valid_number', product: known?.name ?? null, brand: known?.brand ?? null, issuer: office,
-    text: `${kind} ${code} is a well-formed number: the check digit ${right} is correct${office ? `, and the prefix was issued by ${office} (that is not the country of origin)` : ''}. ${known ? `The open product database lists ${unit === full.slice(1) ? 'it' : `the related retail number ${unit}`} as ${[known.brand, known.name].filter(Boolean).join(': ')}.` : q.down ? 'The open product database could not be read, so the product is not known here.' : 'The open product database has no entry for it, so the product is not confirmed here. That database covers mainly food, cosmetics and household goods.'} The owner of the number can be checked in the official registry, Verified by GS1 (gs1.org/services/verified-by-gs1). ${NO_PROOF}` };
+    text: `${kind} ${code} is a well-formed number: the check digit ${right} is correct (the other digits times 3 and 1 in turn, from the right, add up to ${weighed(code)}, and ${weighed(code)} + ${right} is a multiple of 10)${office ? `, and the prefix was issued by ${office} (that is not the country of origin)` : ''}. ${known ? `The open product database lists ${unit === full.slice(1) ? 'it' : `the related retail number ${unit}`} as ${[known.brand, known.name].filter(Boolean).join(': ')}.` : q.down ? 'The open product database could not be read, so the product is not known here.' : 'The open product database has no entry for it, so the product is not confirmed here. That database covers mainly food, cosmetics and household goods.'} The owner of the number can be checked in the official registry, Verified by GS1 (gs1.org/services/verified-by-gs1). ${NO_PROOF}` };
 }
 
 async function isbn(code: string): Promise<Finding> {

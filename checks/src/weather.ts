@@ -22,7 +22,7 @@ export function placeOnly(text: string): string {
 /** "between noon and 6 pm" or "afternoon" inside one named day: the hours of that day, from 0 to 24. */
 export function partOf(text: string): [number, number] | null {
   const t = text.toLowerCase().replace(/\bnoon\b|\bmidday\b/g, '12 pm').replace(/\bmidnight\b/g, '24:00'), T = '(\\d{1,2})(?::(\\d{2}))?(?:\\s*([ap])\\.?m\\b\\.?)?';
-  const m = new RegExp(`\\b(?:between|from)\\s+${T}\\s*(?:to|and|until|till|-|–)\\s*${T}(?![\\d°%])`).exec(t);
+  const m = new RegExp(`\\b(?:between|from)\\s+${T}\\s*(?:to|and|until|till|through|-|–)\\s*${T}(?![\\d°%])`).exec(t);
   if (m && (m[3] || m[6] || (m[2] && m[5]))) { const at = (h: string, half?: string) => (half ? (+h % 12) + (half === 'p' ? 12 : 0) : +h), b = at(m[4]!, m[6]), a = at(m[1]!, m[3] ?? (m[6] && at(m[1]!, m[6]) < b ? m[6] : undefined)), late = m[5] && +m[5] ? 1 : 0, end = b === 0 && !late ? 24 : b + late; if (a % 24 < end && end <= 24) return [a % 24, end]; }
   return /\bafternoon\b/.test(t) ? [12, 18] : /\bmorning\b/.test(t) ? [6, 12] : /\bevening\b/.test(t) ? [18, 24] : null;
 }

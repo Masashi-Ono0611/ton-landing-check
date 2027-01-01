@@ -75,6 +75,31 @@ Rules: use no knowledge about the company, the ship or the device that is not in
     ...(wrong ? { amount: parts![0] + parts![1], computed_total: agreed } : {}), answer: `${answer}${/[.!?]$/.test(answer) ? '' : '.'}${steps.length ? ` Steps: ${steps.map((s) => s.replace(/[.;]+$/, '')).join('; ')}.` : ''} This rests on what your question says (${list(facts.map((f) => `"${clean(f, 120)}"`))}). We did not check these facts at the source.` };
 }
 
+/** Subjects where the question can bring all that decides it, and where our code reads it first. */
+const MIND = 'Answer each part of the question. Use all numbers of the text that matter, and keep a limit apart from a measured value.';
+export const SECOND: Record<string, Want> = {
+  '/credit': { about: 'credit scores, credit use and debt ratios, from the figures in the question', more: `Credit use = all balances / all limits * 100. Give the value before and after a change. ${MIND}`, fields: {} },
+  '/lock': { about: 'which parts of a booking are fixed, and until when', more: `The seat and the fare can have two different ends. Turn named zones into UTC (India is UTC+5:30, Tokyo UTC+9) and say how long each part is still held. ${MIND}`, fields: {} },
+  '/sla': { about: 'whether a service level was kept, from the figures in the question', more: `Uptime % = 100 * (total - bad) / total. If a partial outage has a weight, work out two sums and judge each against the target: one where all minutes of every partial outage count in full, and one where they count by their weight. ${MIND}`, fields: { measured_pct: { kind: 'number', what: 'the rate that was reached, in percent' } } },
+  '/liveness': { about: 'whether a check of a living face passed, from the scores, the limits and the other results in the question', more: `Each demand of the text must be met on its own; one that failed stops the pass. ${MIND}`, fields: {} },
+  '/facility': { about: 'the power and the climate of a data centre, from the readings in the question', more: `PUE = all power / IT power. Add up the named parts and compare the sum with the total. ${MIND}`, fields: {} },
+  '/returns': { about: 'the return policy of a shop and the purchases of the question', more: `Goods of different kinds can have different windows: judge each one. Count the days from the day that the text names. ${MIND}`, fields: { returnable: { kind: 'yes_no', what: 'can all of these purchases still be returned' } } },
+  '/signup': { about: 'the risk that a new account is fake, from the signs in the question', more: `Name each sign and say if it raises or lowers the risk. No score may be made up. ${MIND}`, fields: {} },
+  '/usage': { about: 'how close servers and cloud resources are to their limits', more: `Give used / limit for each resource with both numbers, and order them by the share that is used: the highest first. Say what to do first. ${MIND}`, fields: {} },
+  '/obligations': { about: 'the duties and the dates of an agreement, from the text and the facts in the question', more: `Work out the last day, and then how many days late or early the act was. Say what the text demands because of that, in its own words. Count days as numbers of one month, such as "19 + 8 = 27" and "29 - 27 = 2". No penalty that the text does not name. ${MIND}`, fields: {} },
+  '/fare': { about: 'the rules of an airline ticket, from the terms in the question', more: MIND, fields: {} },
+  '/invoice': { about: 'whether a purchase was paid as ordered, from the figures in the question', more: MIND, fields: {} },
+  '/order': { about: 'whether an invoice fits its purchase order, from the figures in the question', more: MIND, fields: {} },
+  '/ledger': { about: 'whether invoices and ledger entries agree, from the figures in the question', more: MIND, fields: {} },
+};
+/** The numbers of a question that our answer never uses. Code that reads "0.88 or higher ... scored 0.93" can take the limit for the score, and a number that is left out shows it. */
+export function unread(question: string, a: Answer): { missing: number[]; of: number } {
+  // A day, a clock, a name such as "ISO 27001" or "W72", and an address are no quantity.
+  const t = tidy(question).replace(/https?:\/\/\S+|0x[0-9a-f]+/gi, ' ').replace(/\b20\d\d-\d\d-\d\d\b/g, ' ').replace(/\b(?:\d{1,2}(?:st|nd|rd|th)?\s+)?(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?(?:\s+\d{1,2}(?:st|nd|rd|th)?\b)?(?:,?\s+20\d\d)?/gi, ' ').replace(/\b(?:in|of|since|by|year)\s+20\d\d\b/gi, ' ').replace(/(?<![\w.])(?:[A-Z]{2,}[- ]?|[A-Z]+-?|#)\d+(?:[.-]\d+)*\b/g, (m) => (/^(?:USD|EUR|GBP|AUD|CAD|JPY|CHF|NZD|SGD)/.test(m) ? m : ' '));
+  const all = [...new Set((t.match(/(?<![\w.])\d+(?:\.\d+)?/g) ?? []).map(Number))], used = numbers(String(a.answer)), near = (n: number) => used.has(n) || n < 1 && used.has(Number((n * 100).toPrecision(12))) || n >= 1000 && used.has(n / 1000);
+  return { missing: all.filter((n) => !near(n)), of: all.length };
+}
+
 export const WANTS = {
   fare: { about: 'the rules of an airline ticket: refund, change, baggage, seat and compensation', more: 'A refund "less a fee" is taken from all that was paid, fare and taxes together, unless the text limits it to the fare.', fields: { refundable: { kind: 'yes_no', what: 'can the passenger get money back' }, change_allowed: { kind: 'yes_no', what: 'are changes allowed' }, change_fee: { kind: 'number', what: 'the fee for a change' }, checked_bags: { kind: 'number', what: 'the number of checked bags in the price' } } },
   returns: { about: 'the return policy of a shop and one purchase', fields: { return_window_days: { kind: 'number', what: 'the length of the return window in days' }, returnable: { kind: 'yes_no', what: 'can this purchase still be returned' } } },

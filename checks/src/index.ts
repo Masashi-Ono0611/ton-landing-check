@@ -1,4 +1,4 @@
-import { eachOf, labelsIn, lastDay, mostFrequent, noText, numbered, sampled } from './many.ts';
+import { daysLate, eachOf, labelsIn, lastDay, mostFrequent, noText, numbered, sampled } from './many.ts';
 import { allowances, appliance, byRule, changeCost, position, withTax } from './briefs.ts';
 import { cannot } from './cannot.ts';
 import { add, metered, type Sums } from './budget.ts';
@@ -9,7 +9,7 @@ import { front } from './front.ts';
 import { attribution } from './attribution.ts';
 import { air, forMe } from './air.ts';
 import { tidied } from './tidy.ts';
-import { EXTRA, given, story, unproven, WANTS } from './given.ts';
+import { EXTRA, given, story, unproven, WANTS, SECOND, unread } from './given.ts';
 import { arrived, lateYet } from './arrived.ts';
 import { repeats, shipment } from './shipment.ts';
 import { ledger, order, settle } from './books.ts';
@@ -20,7 +20,7 @@ import { ip } from './ip.ts';
 import { quote } from './quote.ts';
 import { voice } from './voice.ts';
 import { lock } from './lock.ts';
-import { search } from './search.ts';
+import { namesIn, search } from './search.ts';
 import { evidence } from './evidence.ts';
 import { fareTerms, returnTerms } from './terms.ts';
 import { stale } from './stale.ts';
@@ -78,6 +78,7 @@ import { power } from './power.ts';
 import { COINS, price, readFeed, type Open } from './price.ts';
 import { rates, reader } from './rates.ts';
 import { byNumber, numberOfCompany, registry, vendor } from './registry.ts';
+import { again } from './again.ts';
 import { aitext, fraud, obligations, overlap, ticket } from './records.ts';
 import { regression } from './regression.ts';
 import { reserves } from './reserves.ts';
@@ -364,7 +365,7 @@ export async function filled(pathname: string, q: URLSearchParams, ask: Ask): Pr
     if (['/recorded', '/forecast'].includes(pathname) && !(r.get('location') ?? '').trim()) { const at = /\b(?:did|does|will|has|had)\s+(\p{Lu}[\p{L}'’.-]*(?:\s+\p{Lu}[\p{L}'’.-]*)*(?:,\s*\p{Lu}[\p{L}'’.-]*)*)\s+(?:get|have|see|receive|record|got|had|reach|hit)\b/u.exec(question)?.[1]; if (at) r.set('location', at); }
     if (pathname === '/stock' && !(r.get('ticker') ?? '').trim()) r.set('ticker', question);
     if (pathname === '/sla' && !(r.get('service') ?? '').trim()) { r.set('service', question); if (!(r.get('period') ?? '').trim()) { const p = /\b(?:(?:last|past) \d{1,3} days|(?:last|this) (?:month|year)|(?:January|February|March|April|May|June|July|August|September|October|November|December) 20\d\d|20\d\d-\d\d)\b/i.exec(question)?.[0]; if (p) r.set('period', p); } }
-    if (['/carrier', '/delivery'].includes(pathname) && r.get('area') === question) { const p = names_(question); if (p.length === 1) r.set('area', p[0]!); }
+    if (['/carrier', '/delivery'].includes(pathname) && r.get('area') === question && !/\bfrom\s+\p{Lu}[^?!]*\bto\s+\p{Lu}/u.test(question)) { const p = names_(question); if (p.length === 1) r.set('area', p[0]!); }
     // "Youth unemployment" and "how many people died" are other figures than the ones that this names.
     if (pathname === '/macro' && !(r.get('indicator') ?? '').trim() && !SUBGROUP.test(question)) { const hit = Object.keys(YEARLY).filter((k) => YEARLY[k]!(question)); if (hit.length === 1) { r.set('indicator', hit[0] === 'GDP growth rate' && !/\bgr[eo]w/i.test(question) && new Set(question.match(/\b(?:19|20)\d\d\b/g)).size === 2 ? 'GDP' : hit[0]!); const where = countriesIn(question), group = groupIn(question); if (!r.get('country') && where.length === 1 && !group) r.set('country', where[0]!); if (!r.get('country') && !where.length && group) r.set('country', group); const y = [...new Set(question.match(/\b(?:19|20)\d\d\b/g) ?? [])]; if (!r.get('year') && y.length === 1) r.set('year', y[0]!); } }
     const k = Object.hasOwn(SENTENCE, pathname) ? SENTENCE[pathname]! : ''; if (k && !(r.get(k) ?? '').trim()) r.set(k, question); return r; };
@@ -398,6 +399,12 @@ export async function subject(question: string, ask: Ask): Promise<string[]> {
   return [];
 }
 
+/** "The composer of The Four Seasons violin concertos": a name of several words says more than "composer", so it comes first when the model left it out. */
+export const titled = (said: string, terms: string[]): string[] => {
+  const names = namesIn(said).filter((n) => /\s/.test(n) && !/\b(?:Wikipedia|Google|Wikidata|Internet)\b/i.test(n) && !/^(?:Could|Would|Please|My|Our|We|In|For)\b/.test(n)); if (!terms.length || names.length !== 1 || terms.some((t) => t.toLowerCase().includes(names[0]!.toLowerCase()) || names[0]!.toLowerCase().includes(t.toLowerCase()) && /\s/.test(t))) return terms;
+  return [names[0]!, ...terms].slice(0, 4);
+};
+
 /** A rule on top of the score, such as a spread, needs more than the score. */
 export const RULE = /\b(?:spreads?|cover(?:s|ed)?|over|under|handicap|bets?|wagers?|odds|market|settles?|settled|aggregate|advance[sd]?|qualif\w+|if)\b|(?:^|\s)[-+−]\d+\.5\b/i;
 export class Checker {
@@ -421,7 +428,7 @@ export class Checker {
     // Only another checker can ask this: the entry above lets no such path in.
     if (pathname === '/budget') return Response.json({ sum: await add(this.store as Sums, Number(q.get('add')) || 0) });
     try {
-      return json(hours ? await memo(this.store, await keyOf(pathname, q, this.env.VERSION?.id), hours, () => this.check(pathname, q)) : await this.check(pathname, q), 200, pathname);
+      return json(hours ? await memo(this.store, await keyOf(pathname, q, this.env.VERSION?.id), hours, () => this.sure(pathname, q)) : await this.sure(pathname, q), 200, pathname);
     } catch (e) {
       if (e instanceof InputError) {
         // Only the shape of each value: a for letters, 0 for digits, and the length. The message can repeat a value, so it stays out.
@@ -479,6 +486,18 @@ export class Checker {
   }
 
   /** The full question can hold facts that no field holds. Then the answer starts with what follows from them, and our own finding comes after it. */
+  /** Our code worked out an answer, but a third of the numbers of the question is not in it. Then a model reads the question again, and its numbers are repeated by code. */
+  private async sure(pathname: string, q: URLSearchParams): Promise<Answer> {
+    const a = await this.check(pathname, q), want = Object.hasOwn(SECOND, pathname) ? SECOND[pathname]! : null, told = want ? [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].sort((x, y) => y.length - x.length)[0] ?? '' : '';
+    if (!want || !story(told) || told.length > 3000 || a.status === 'from_your_facts') return a;
+    const n = unread(told, a); // What a model said from its own head is worth less than a reading with sums that code repeated.
+    const loose = /^(?:explained|from_your_words|facts_not_enough)$/.test(a.status); if (!loose && (!n.missing.length || pathname !== '/usage' && n.missing.length * 3 < n.of)) return a;
+    const b = await again(a, told, want, this.ask).catch((e) => { console.error('again', pathname, String(e)); return null; });
+    if (b && (loose || unread(told, b).missing.length < n.missing.length)) return { ...b, first_finding: a.status };
+    // No second reading came through. Then the reader must know what our sum left out.
+    return loose || !n.missing.length || typeof a.answer !== 'string' ? a : { ...a, not_used: n.missing, answer: `${a.answer} Take care: this answer does not use ${n.missing.length === 1 ? 'this number' : 'these numbers'} of your question: ${n.missing.slice(0, 6).join(', ')}.` };
+  }
+
   private async check(pathname: string, q: URLSearchParams): Promise<Answer> {
     if (['/recorded', '/forecast', '/delivery', '/parcel', '/lock'].includes(pathname)) for (const [k, v] of [...q]) { const w = feastDays(v); if (w !== v) q.set(k, w); }
     if (['/news', '/headlines'].includes(pathname)) for (const [k, v] of [...q]) if (/\b(?:the|US) Fed\b(?! Cup)/.test(v)) q.set(k, v.replace(/\b(?:the |US )Fed\b/g, 'the Federal Reserve'));
@@ -516,7 +535,7 @@ export class Checker {
 
   private async found(pathname: string, q: URLSearchParams): Promise<Answer> {
     const name = pathname === '/reply' ? q.get('for') ?? '' : pathname, extra = Object.hasOwn(EXTRA, name) ? EXTRA[name]! : null, question = (q.get('question') ?? '').trim(), subject = extra ? (q.get(extra.field) ?? '').trim() : '';
-    if (pathname === '/reply') { if (!question || !(extra || about(name))) throw new InputError('Give "for" and "question".'); const own: Answer = { status: q.get('status') || 'not_checked', answer: q.get('finding') ?? '' }, sum = name === '/invoice' ? ((p) => (p ? { ...p, check: p.status, status: 'from_your_facts' } : null))(paidFor(question) ?? partPaid(question)) ?? basket(question) ?? charge(question) : null; if (sum) return { ...sum, as_of: new Date().toISOString() }; const a = extra ? await given(own, question, extra.want, this.ask) : own; if (a.status === 'from_your_facts' || !/^(?:not_checked|nothing_to_check|undetermined|no_input)$/.test(own.status)) return a === own ? { status: 'not_checked', answer: 'No answer follows from the question alone.' } : a;
+    if (pathname === '/reply') { if (!question || !(extra || about(name))) throw new InputError('Give "for" and "question".'); const own: Answer = { status: q.get('status') || 'not_checked', answer: q.get('finding') ?? '' }, sum = name === '/invoice' ? ((p) => (p ? { ...p, check: p.status, status: 'from_your_facts' } : null))(paidFor(question) ?? partPaid(question)) ?? basket(question) ?? charge(question) : null; if (sum) return { ...sum, as_of: new Date().toISOString() }; const sure = extra && /^(?:not_checked|undetermined)$/.test(own.status) && story(question) ? await again(own, question, extra.want, this.ask) : null; if (sure) return sure; const a = extra ? await given(own, question, extra.want, this.ask) : own; if (a.status === 'from_your_facts' || !/^(?:not_checked|nothing_to_check|undetermined|no_input)$/.test(own.status)) return a === own ? { status: 'not_checked', answer: 'No answer follows from the question alone.' } : a;
       const b = about(name) ? await plain(name, question, own, this.ask) : own; return b === own ? a === own ? { status: 'not_checked', answer: 'No answer follows from the question alone.' } : a : b; }
     if (!extra || !question) return this.look(pathname, q);
     if (pathname === '/original') { const c = compared(question); if (c) return c; }
@@ -648,7 +667,7 @@ export class Checker {
       }
       const two = [...new Set(get('question').match(/\b(?:19|20)\d\d\b/g) ?? [])], pair = two.length === 2 && countriesIn(get('question')).length < 2 && /\b(?:compar\w*|against|versus|vs|than|from|between|chang\w*|both)\b/i.test(get('question')), of = (year: string) => withoutMonth(get('indicator'), (indicator) => macro({ indicator, country: get('country'), year }, loader(this.open, yearly as unknown as Copy)));
       a = await of(pair ? two[0]! : get('year')); if (!pair) a = against(get('question'), a, a.value, typeof a.rate_pct === 'number' ? '%' : '');
-      if (pair) { const b = await of(two[1]!); if (typeof a.value === 'number' && typeof b.value === 'number') { const d = Math.round((a.value - b.value) * 1000) / 1000; a = { ...a, compared_with: { year: b.year, value: b.value }, answer: `${two[0]}: ${a.value.toLocaleString('en-US', { maximumFractionDigits: Math.abs(a.value) > 1000 ? 0 : 3 })}${typeof a.rate_pct === 'number' ? '%' : ''}. ${two[1]}: ${b.value.toLocaleString('en-US', { maximumFractionDigits: Math.abs(a.value) > 1000 ? 0 : 3 })}${typeof b.rate_pct === 'number' ? '%' : ''}. So the figure of ${two[0]} is ${d === 0 ? 'the same' : `${Math.abs(d).toLocaleString('en-US', { maximumFractionDigits: Math.abs(a.value) > 1000 ? 0 : 3 })}${typeof a.rate_pct === 'number' ? ' percentage points' : ''} ${d > 0 ? 'higher' : 'lower'}`}. ${a.answer}` }; } }
+      if (pair) { const b = await of(two[1]!); if (typeof a.value === 'number' && typeof b.value === 'number') { const d = Math.round((a.value - b.value) * 1000) / 1000; a = { ...a, compared_with: { year: b.year, value: b.value }, answer: `${two[0]}: ${a.value.toLocaleString('en-US', { maximumFractionDigits: Math.abs(a.value) > 1000 ? 0 : 3 })}${typeof a.rate_pct === 'number' ? '%' : ''}. ${two[1]}: ${b.value.toLocaleString('en-US', { maximumFractionDigits: Math.abs(a.value) > 1000 ? 0 : 3 })}${typeof b.rate_pct === 'number' ? '%' : ''}. So the figure of ${two[0]} is ${d === 0 ? 'the same' : `${Math.abs(d).toLocaleString('en-US', { maximumFractionDigits: Math.abs(a.value) > 1000 ? 0 : 3 })}${typeof a.rate_pct === 'number' ? ' percentage points' : ''} ${d > 0 ? 'higher' : 'lower'}`}. ${/\binflation\b/i.test(a.answer) && typeof a.rate_pct === 'number' && a.value !== 0 ? `The average price level ${a.value < 0 ? 'fell' : 'rose'} in ${two[0]}, because the rate of that year is ${a.value < 0 ? 'below' : 'above'} zero. ` : ''}${a.answer}` }; } }
     }
     else if (pathname === '/forecast') a = await this.place(get('location'), async (location) => forecast({ location, window_hours: get('window_hours') || hoursIn(get('question')), question: get('question') }, await this.load<Cities>('cities.json'), Date.now(), this.open));
     else if (pathname === '/storm' && farSea(get('question') || get('location'))) a = await cyclones();
@@ -728,7 +747,7 @@ export class Checker {
     else if (pathname === '/rate') a = await rate({ task: get('task') ? q.get('task')! : get('question'), output: q.get('output') ?? '' }, asker(this.env.AI));
     else if (pathname === '/fulfilled') a = await fulfilled({ task: q.get('task') ?? '', result: q.get('result') ?? '' }, asker(this.env.AI));
     else if (pathname === '/similar') a = await similar(together(get('question') || q.get('text') || '', ['text1', 'text2', 'text3'].map(get)), asker(this.env.AI), embedder(this.env.AI));
-    else if (pathname === '/obligations') { const s = get('question') || (q.get('contract') ?? ''), end = lastDay(s); a = await obligations({ contract: q.get('contract') || get('question') }, asker(this.env.AI)); if (end) a = { ...a, answer: `${end}${a.answer}` }; }
+    else if (pathname === '/obligations') { const s = get('question') || (q.get('contract') ?? ''), end = daysLate(s) ?? lastDay(s); a = await obligations({ contract: q.get('contract') || get('question') }, asker(this.env.AI)); if (end) a = { ...a, answer: `${end}${/\d+ days? late|Not late/.test(end) ? String(a.answer).replace(/ The text does not say if the duties were met\./, '') : a.answer}` }; }
     else if (pathname === '/ticket') a = await ticket({ ticket: q.get('ticket') ?? '' }, asker(this.env.AI));
     else if (pathname === '/fraud') a = await fraud({ subject: q.get('subject') ?? '' }, asker(this.env.AI));
     else if (pathname === '/ai-text') a = await aitext({ text: q.get('text') ?? '' }, asker(this.env.AI));
@@ -751,7 +770,7 @@ export class Checker {
     else if (pathname === '/code') a = await code({ question: q.get('question') ?? '' }, asker(this.env.AI));
     else if (pathname === '/task') a = await task({ task: q.get('task') ?? '' }, asker(this.env.AI));
     else if (pathname === '/evidence') a = await evidence({ question: q.get('question') ?? '', terms: await subject(q.get('question') ?? '', this.ask) });
-    else if (pathname === '/search') { const said = q.get('query') ?? q.get('question') ?? '', t = !q.get('query')?.trim() && said.trim().split(/\s+/).length > 14 ? await subject(said, this.ask) : []; a = await search({ query: said, terms: t }); }
+    else if (pathname === '/search') { const said = q.get('query') ?? q.get('question') ?? '', t = !q.get('query')?.trim() && said.trim().split(/\s+/).length > 14 ? titled(said, await subject(said, this.ask)) : []; a = await search({ query: said, terms: t }); }
     else if (pathname === '/lock') a = lock({ question: q.get('question') ?? '', booking: get('booking') });
     else if (pathname === '/liveness') a = liveness({ question: q.get('question') ?? '', session: get('session') });
     else if (pathname === '/voice') { const w = get('question'); a = voice({ text: q.get('text') ?? '', question: q.get('question') ?? '' }); if (!get('text') && asksAboutVoice(w)) a = await plain(pathname, w, a, this.ask); }

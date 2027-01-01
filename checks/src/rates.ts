@@ -12,7 +12,7 @@ const RATES: [RegExp, Rate][] = [
   [/sofr.*\b90[- ]?day|\b90[- ]?day.*sofr/i, { source: 'nyfed', key: 'SOFR90', name: '90-day average SOFR', by: 'the New York Fed', note: LOAN }],
   [/sofr.*\b180[- ]?day|\b180[- ]?day.*sofr/i, { source: 'nyfed', key: 'SOFR180', name: '180-day average SOFR', by: 'the New York Fed', note: LOAN }],
   [/\bsofr\b|secured overnight/i, { source: 'nyfed', key: 'SOFR', name: 'SOFR (overnight)', by: 'the New York Fed', note: LOAN }],
-  [/\bobfr\b|overnight bank funding/i, { source: 'nyfed', key: 'OBFR', name: 'the Overnight Bank Funding Rate', by: 'the New York Fed', note: LOAN }],
+  [/\bobfr\b|overnight bank funding/i, { source: 'nyfed', key: 'OBFR', name: 'the Overnight Bank Funding Rate', by: 'the New York Fed', note: `It covers loans between banks and some of their deposits for one night without security, so it is not SOFR, which comes from loans against Treasuries. The value of a day comes out on the next business day. ${LOAN}` }],
   [/\btgcr\b|tri-?party general/i, { source: 'nyfed', key: 'TGCR', name: 'the Tri-Party General Collateral Rate', by: 'the New York Fed', note: LOAN }],
   [/\bbgcr\b|broad general/i, { source: 'nyfed', key: 'BGCR', name: 'the Broad General Collateral Rate', by: 'the New York Fed', note: LOAN }],
   [/(fed|federal|fomc).*(target|policy|range|upper|lower|bound)|(lower|upper|bottom|top|target|range).*(fed|federal) funds|\bfomc\b/i, { source: 'nyfed', key: 'TARGET', name: 'the federal funds target range', by: 'the New York Fed', note: MARGIN }],

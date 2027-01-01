@@ -86,7 +86,7 @@ const subsidyAt = (height: number) => Math.floor(50e8 / 2 ** Math.floor(height /
 
 /** Bitcoin per day for 1 PH/s. A block takes difficulty * 2^32 hashes on average. */
 export const btcPerPh = (difficulty: number, rewardSats: number) => ((1e15 * 86400) / (difficulty * 2 ** 32)) * (rewardSats / 1e8);
-const UNITS: Record<string, number> = { T: 1e-3, P: 1, E: 1e3 };
+const UNITS: Record<string, number> = { M: 1e-9, G: 1e-6, T: 1e-3, P: 1, E: 1e3 };
 /** Bitcoin takes 600 seconds per block as its target, so difficulty stands for this hash rate. */
 const network = (difficulty: number) => (difficulty * 2 ** 32) / 600 / 1e18;
 const usd = (n: number) => `$${n.toLocaleString('en-US', n < 1 ? { maximumSignificantDigits: 4 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -104,7 +104,7 @@ function fromQuestion(text: string, part: RegExp, name: string): string {
   if (!isQuestion(text)) return text;
   if (OTHER_COINS.test(text)) throw new InputError('Only Bitcoin is covered. Other networks, Bitcoin Cash included, have their own difficulty and price.');
   if (OTHER_TIMES.test(text)) throw new InputError('Only the income per day is given.');
-  if (name === 'unit' && /(?<![\w-])[KMGZ]H(?:\/s(?:ec(?:ond)?)?|ps)?\b/i.test(text)) throw new InputError('"unit" must be TH/s, PH/s or EH/s.');
+  if (name === 'unit' && /(?<![\w-])[KZ]H(?:\/s(?:ec(?:ond)?)?|ps)?\b/i.test(text)) throw new InputError('"unit" must be TH/s, PH/s or EH/s.');
   const found = [...new Set([...text.matchAll(part)].map((m) => m[1].toUpperCase()))];
   if (found.length > 1) throw new InputError(`"${name}" holds more than one value. Send only one.`);
   return found[0] ?? '';
@@ -119,7 +119,7 @@ export async function hashprice(q: Parameters<typeof perUnit>[0]): Promise<Answe
   return { ...a, your_hashrate: mine, your_income_btc_per_day: Number(btc.toPrecision(8)), your_income_usd_per_day: dollars === null ? null : Number(dollars.toPrecision(8)), answer: `${mine} earns about ${dollars === null ? `${coins(btc)} BTC` : `${usd(dollars)} (${coins(btc)} BTC)`} per day before costs. ${a.answer}` };
 }
 async function perUnit(q: { network: string; unit: string; efficiency: string; block_height?: string; fees?: string }): Promise<Answer> {
-  const unitLetter = fromQuestion(q.unit, /(?<![\w-])(?<![JW]\/)([TPE])H(?:\/s(?:ec(?:ond)?)?|ps)?\b/gi, 'unit');
+  const unitLetter = fromQuestion(q.unit, /(?<![\w-])(?<![JW]\/)([MGTPE])H(?:\/s(?:ec(?:ond)?)?|ps)?\b/gi, 'unit');
   q = {
     ...q,
     unit: isQuestion(q.unit) && unitLetter ? `${unitLetter}H/s` : unitLetter,
@@ -127,8 +127,10 @@ async function perUnit(q: { network: string; unit: string; efficiency: string; b
     network: fromQuestion(q.network, /\b(bitcoin)\b/gi, 'network'),
   };
   if (q.network.trim() && !/^\s*(btc|bitcoin|bitcoin mainnet|sha-?256)\s*$/i.test(q.network)) throw new InputError('Only Bitcoin is covered. Other networks, Bitcoin Cash included, have their own difficulty and price.');
-  const unit = q.unit.trim() ? /^(?:(?:usd|\$|btc)\s*(?:\/|per)\s*)?(?:1\s*)?([TPE])H(?:\/s|ps|\/sec|\/second)?(?:\s*(?:\/|per)\s*(?:d|day))?$/i.exec(q.unit.trim())?.[1].toUpperCase() : 'P';
+  const unit = q.unit.trim() ? /^(?:(?:usd|\$|btc)\s*(?:\/|per)\s*)?(?:1\s*)?([MGTPE])H(?:\/s|ps|\/sec|\/second)?(?:\s*(?:\/|per)\s*(?:d|day))?$/i.exec(q.unit.trim())?.[1].toUpperCase() : 'P';
   if (!unit) throw new InputError('"unit" must be TH/s, PH/s or EH/s.');
+  // In our time such a small machine earns a part of a satoshi that no reader needs. In the first years it earned whole coins.
+  if (/[MG]/.test(unit) && !q.block_height?.trim()) throw new InputError('"unit" must be TH/s, PH/s or EH/s. MH/s and GH/s work for an old block only, with "block_height".');
   const joules = q.efficiency.trim() ? Number(/^(\d+(?:\.\d+)?)\s*(?:J\/TH|W\/TH(?:\/s)?|joules? per terahash)?$/i.exec(q.efficiency.trim())?.[1]) : 20;
   if (!(joules >= 1 && joules <= 10_000)) throw new InputError('"efficiency" must be the joules per terahash of the machine, for example 17.5.');
 
@@ -193,6 +195,6 @@ async function atHeight(at: number, scale: number, unit: string, mean = false): 
   return {
     network: 'bitcoin', unit: `${unit}H/s per day`, hashprice_sats_per_ph_day: round(perPh), hashprice_usd_per_ph_day: null, hashprice_usd: null, hashprice_btc: Number(amount.toPrecision(10)), btc_usd: null, hashrate_eh_s: Number(network(difficulty).toPrecision(12)), difficulty,
     block_subsidy_btc: subsidy / 1e8, block_fees_btc: own.fees / 1e8, fee_share_percent: reward ? Number(((own.fees / reward) * 100).toFixed(2)) : 0, fees_from: day ? `average of the ${day.blocks} blocks up to this one` : 'this block', block: at, blocks_since: own.since, source: own.name, as_of: when,
-    answer: `At block ${at} (${when}), the Bitcoin hashprice was ${text(perPh)} satoshis per PH/s per day (${coins(perPh)} BTC)${unit === 'P' ? '' : `, which is ${text(amount)} satoshis (${amount.toFixed(12).replace(/0+$/, '')} BTC) per ${unit}H/s per day`}. It takes ${day ? `the subsidy and the average fees of the ${day.blocks} blocks that end at this one` : 'all that this block could pay'}, ${subsidy / 1e8} BTC of subsidy and ${coins(own.fees / 1e8) || '0'} BTC of fees (${reward ? ((own.fees / reward) * 100).toFixed(2) : '0'}% of the reward), at its difficulty of ${difficulty < 1e9 ? difficulty.toLocaleString('en-US') : `${(difficulty / 1e12).toFixed(2)}T`}, which stands for a network of ${network(difficulty).toLocaleString('en-US', { maximumSignificantDigits: 5 })} EH/s. ${day ? '' : `${mean ? 'The average fees of the 144 blocks could not be read now, so the fees are those of this one block. ' : ''}The fees of one block jump up and down, so blocks next to it can differ. `} No value in dollars is given, because the price at that time was not read. It is income before electricity and pool fees.`,
+    answer: `At block ${at} (${when}), the Bitcoin hashprice was ${text(perPh)} satoshis per PH/s per day (${coins(perPh)} BTC)${unit === 'P' ? '' : `, which is ${text(amount)} satoshis (${/[MG]/.test(unit) && amount < 1e-9 ? amount.toPrecision(4) : amount.toFixed(12).replace(/\.?0+$/, '')} BTC) per ${unit}H/s per day`}. It takes ${day ? `the subsidy and the average fees of the ${day.blocks} blocks that end at this one` : 'all that this block could pay'}, ${subsidy / 1e8} BTC of subsidy and ${coins(own.fees / 1e8) || '0'} BTC of fees (${reward ? ((own.fees / reward) * 100).toFixed(2) : '0'}% of the reward), at its difficulty of ${difficulty < 1e9 ? difficulty.toLocaleString('en-US') : `${(difficulty / 1e12).toFixed(2)}T`}, which stands for a network of ${network(difficulty).toLocaleString('en-US', { maximumSignificantDigits: 5 })} EH/s. ${day ? '' : `${mean ? 'The average fees of the 144 blocks could not be read now, so the fees are those of this one block. ' : ''}The fees of one block jump up and down, so blocks next to it can differ. `} No value in dollars is given, because the price at that time was not read. It is income before electricity and pool fees.`,
   };
 }

@@ -52,21 +52,27 @@ Many did not pass at first, and we do not hide it:
 
 The service runs on Cloudflare Workers. It is registered on the Telegraph test network (Ethereum Sepolia), and it reads the real TON and EVM networks.
 
-## A harder test, and we failed much of it, twice
+## A harder test, and we still fail much of it
 
 On 31 December we let another AI write 107 new questions, one for each of the 107 miners that were active then. It got the description of each service and our older test questions, and it had to choose other subjects. Our services had never seen the new questions. The same AI model graded the answers in a second step.
 
-On 1 January, after many corrections, we did it again with 107 other questions that were new to our services too.
+Then we corrected faults and did it again, with 107 new questions each time. There were five sets in two days.
 
-| Result | 31 December | 1 January |
-|---|---|---|
-| Right | 32 | 38 |
-| Partly right | 44 | 50 |
-| Wrong or no real answer | 31 | 19 |
+| Set | Day | Right | Partly right | Wrong or no real answer |
+|---|---|---|---|---|
+| 1 | 31 December | 32 | 44 | 31 |
+| 2 | 1 January | 38 | 50 | 19 |
+| 3 | 1 January | 39 | 40 | 28 |
+| 4 | 1 January | 42 | 44 | 21 |
+| 5 | 1 January | 40 | 46 | 21 |
 
-So it got better, but only about one answer in three is fully right. The grades stand as the AI gave them. We found a few that are wrong: for example, it called our right register number of the bank HSBC a mistake.
+Each row shows the first answers, before we corrected anything in that set. So we got better after the first set, and then we stayed near the same level: fewer than two answers in five are fully right, and about one in five is wrong. The set changes each time, so a difference of a few answers means nothing.
 
-On the first day, half of the answers came within 2.7 seconds, and the slowest took 30. Most mistakes were in reading the question, not in the data. For example, a branch in Paris and the head office of the same bank have one name in the register, and we did not say which is which. We corrected many of these cases on the same day. Such corrections prove little about the next new question, so we do not count them as passed. All questions, answers and grades are in [the file of 31 December](evidence/new-questions-2026-12-31.jsonl) and [the file of 1 January](evidence/new-questions-2027-01-01.jsonl).
+The grades stand as the AI gave them. We found a few that are wrong. It called our right register number of the bank HSBC a mistake. In the fifth set it says that the postal number RR000000019CA is valid, but the eight digits 00000001 need the check digit 4.
+
+In the first set, half of the answers came within 2.7 seconds, and the slowest took 30. Most mistakes are in reading the question, not in the data. For example, a bus pass had ten journeys and four were used, and we paid back all ten. We correct such cases on the same day, but that proves little about the next new question, so we do not count them as passed.
+
+All questions, answers and grades are public: [set 1](evidence/new-questions-2026-12-31.jsonl), [set 2](evidence/new-questions-2027-01-01.jsonl), [set 3](evidence/new-questions-2027-01-01-set3.jsonl), [set 4](evidence/new-questions-2027-01-01-set4.jsonl) and [set 5](evidence/new-questions-2027-01-01-set5.jsonl).
 
 ## Who did what
 

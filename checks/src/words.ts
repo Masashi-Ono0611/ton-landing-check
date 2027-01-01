@@ -121,7 +121,7 @@ ${MATERIAL} Types: ${KINDS.join(', ')}. "words": the full name as it stands in t
 }, { entities: null });
 
 /** The one long passage in quotation marks of a request is its material. */
-export const quotedBody = (s: string): string | null => { const all = [...s.matchAll(/"([^"]+)"|“([^”]+)”|(?<![\p{L}\p{N}])'((?:[^']|'(?=[\p{L}\p{N}]))+)'(?![\p{L}\p{N}])/gu)].map((m) => (m[1] ?? m[2] ?? m[3])!.trim()).filter((t) => t.split(/\s+/).length >= 6); return all.length === 1 && s.replace(all[0]!, '').split(/\s+/).length > 4 ? all[0]! : null; };
+export const quotedBody = (s: string): string | null => { if (/‘[^‘]*’(?![\p{L}\p{N}])[^‘]*’(?![\p{L}\p{N}])/u.test(s)) return null; const all = [...s.matchAll(/"([^"]+)"|“([^”]+)”|(?<![\p{L}\p{N}])'((?:[^']|'(?=[\p{L}\p{N}]))+)'(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])‘([^‘]+)’(?![\p{L}\p{N}])/gu)].map((m) => (m[1] ?? m[2] ?? m[3] ?? m[4])!.trim()).filter((t) => t.split(/\s+/).length >= 6); return all.length === 1 && s.replace(all[0]!, '').split(/\s+/).length > 4 ? all[0]! : null; };
 /** "How often does 'crate' occur?" names the words to count. */
 const toCount = (s: string, body: string) => (/\bhow (?:often|many)\b|\bcount\b/i.test(s) ? [...new Set([...s.replace(body, ' ').matchAll(/["“'‘]([\p{L}\p{N}][\p{L}\p{N} '-]{0,40}?)["”'’](?![\p{L}\p{N}])/gu)].map((m) => m[1]!.trim()))].slice(0, 8) : []);
 const LITTLE = new Set('the a an and or but of in on at to for with from by as is are was were be been it its this that these those he she they we you i his her their our your not no so too also again then than there here has have had do does did will would can could if into out up down over'.split(' '));
