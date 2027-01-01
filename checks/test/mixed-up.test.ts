@@ -26,3 +26,8 @@ it('walks a record with exists', () => {
   expect(spfExists(q.replace('exists:check.example.org', '-exists:check.example.org'))!.answer).not.toContain('in the world passes'); expect(spfExists(q.replace('returns an A record containing 192.0.2.200', 'returns no answer because of a timeout'))).toBeNull();
   for (const x of [q.replace('exists:check', 'include:x.org exists:check'), q.replace('query for check.example.org', 'query for other.example.org')]) expect(spfExists(x), x).toBeNull();
 });
+it('takes a forged feed as an attack, and a town with its own standard time as local time', async () => {
+  expect(twoLimits('A jewellery auction house requires bidder liveness of at least 0.92 and facial similarity of at least 0.88. The bidder scored 0.97 and 0.93 respectively. Capture quality passed, but the provider detected a forged camera feed. Can bidding privileges be activated automatically?')).toMatchObject({ verdict: 'fail', status: 'attack_reported' });
+  const { twoEnds } = await import('../src/reckon.ts'), { readFileSync } = await import('node:fs'), cities = JSON.parse(readFileSync(new URL('../yaml/cities.json', import.meta.url), 'utf8'));
+  expect(Object.values(twoEnds('A guided electric scooter tour in Seoul reserves my scooter until 19:35 Korea Standard Time on 1 January 2027 and guarantees the rental price until 19:05 that evening. It is 09:40 UTC and no ticket exists. When must I act to keep both?', cities, Date.parse('2027-01-01T11:00:00Z'))!.minutes_left as Record<string, number>).sort((a, b) => a - b)).toEqual([25, 55]);
+});

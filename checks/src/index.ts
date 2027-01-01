@@ -769,7 +769,7 @@ export class Checker {
     }
     else if (pathname === '/vendor') {
       const all = `${get('vendor')} ${get('vat_number')} ${get('question')}`, lei = /\b[0-9A-Z]{18}\d{2}\b/.exec(all)?.[0], vat = /\d/.test(get('vat_number')) ? get('vat_number') : /\b[A-Z]{2}(?=[0-9A-Z]*\d{4})[0-9A-Z]{6,13}\b/.exec(all)?.[0] ?? (/\bvat\b/i.test(all) ? /\b(?:AT|BE|BG|CY|CZ|DE|DK|EE|EL|GR|ES|FI|FR|HR|HU|IE|IT|LT|LU|LV|MT|NL|PL|PT|RO|SE|SI|SK)(?=[0-9A-Z]*\d)[0-9A-Z]{3,20}\b/.exec(all)?.[0] : null) ?? get('vat_number');
-      a = lei && !/\bvat\b/i.test(all) ? await registry({ company: lei, jurisdiction: '' }) : await vendor({ vendor: get('vendor') || (vat ? firmIn(get('question')) ?? get('question') : ''), vat_number: vat });
+      a = lei && !/\bvat\b/i.test(all) ? await registry({ company: lei, jurisdiction: '' }) : await vendor({ vendor: get('vendor') || (vat ? firmIn(get('question')) ?? get('question') : ''), vat_number: vat, question: get('question') });
     }
     else if (pathname === '/papers') a = await papers({ query: get('query') || get('question') });
     else if (pathname === '/packages') a = await packages({ target: get('target') || get('question'), question: get('question') });
