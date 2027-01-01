@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { perKwh, schedule } from '../src/farm.js';
+import { feeShare, perKwh, schedule } from '../src/farm.js';
 import { filled } from '../src/filled.js';
 
 it('reads a word whose letters are counted, for a checksum', () => {
@@ -15,4 +15,8 @@ it('divides the income of a day by the power of a day', () => {
 it('adds up a day with two hashrates', () => {
   const a = { answer: '180 TH/s earns about 1 BTC per day before costs, and at the same rate 7 BTC in 7 days or 30 BTC in 30 days. At block 1.', hashprice_sats_per_ph_day: 291679.46 } as Record<string, unknown>, q = 'A shop ran 180 TH/s for sixteen hours and 420 TH/s for the remaining eight hours each day. What reward in satoshis?';
   expect(schedule(q, a)).toMatchObject({ earned_sats_per_day: 75837 }); expect(String(schedule(q, a).answer)).not.toMatch(/30 days/); expect(schedule(q.replace('sixteen', 'twenty'), a)).toBe(a); expect(schedule(q.replace('420 TH/s for the remaining eight hours', 'less later'), a)).toBe(a); expect(schedule('Should I run 100 TH/s for 12 hours or 200 TH/s for 12 hours?', a)).toBe(a);
+});
+it('gives the share of a fixed daily charge', () => {
+  const a = { answer: 'x in 30 days. At block 1.', hashprice_sats_per_ph_day: 59309.91 } as Record<string, unknown>, q = 'A host charged a fixed 2,500 satoshis daily for a 220 TH/s miner. What percentage of gross revenue is that?';
+  expect(feeShare(q, a)).toMatchObject({ fee_share_of_gross_percent: 19.16 }); expect(feeShare(q.replace('a 220 TH/s miner', 'two 220 TH/s miners'), a)).toBe(a); expect(feeShare(q.replace('What percentage', 'How much'), a)).toBe(a); expect(feeShare('My 1 PH/s miner earns 40,000 sats daily. What percentage of gross revenue remains after hosting costs?', a)).toBe(a);
 });

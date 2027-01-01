@@ -30,6 +30,13 @@ export function farm(s: string, a: Record<string, unknown>): Record<string, unkn
   };
 }
 
+/** "The host charges a fixed 2,500 satoshis daily for a 220 TH/s miner. What percentage of the gross revenue is that?" */
+export function feeShare<T extends object>(s: string, a: T): T {
+  const x = a as Record<string, unknown>, sats = x.hashprice_sats_per_ph_day, N = String.raw`(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)`, fee = [...s.matchAll(new RegExp(String.raw`${N}\s*(satoshis?|sats?|BTC)\s+(?:daily|(?:per|a|each|every)\s+day)\b`, 'gi'))], rig = [...s.matchAll(new RegExp(String.raw`${N}\s*([TPE])H(?:\/s|ps)?\b`, 'g'))];
+  if (typeof sats !== 'number' || !(sats > 0) || typeof x.answer !== 'string' || fee.length !== 1 || rig.length !== 1 || !/\b(?:charg\w*|fees?|costs?|rent|pays?|paid)\b[^.?!]{0,60}$/i.test(s.slice(0, fee[0]!.index!)) || /\b(?:earn\w*|mak(?:es?|ing)|produc\w*|yield\w*|receiv\w*|generat\w*|revenue|income)\b[^.?!]{0,40}$/i.test(s.slice(0, fee[0]!.index!)) || /\b(?:remains?|left|keep|after)\b/i.test(s) || !/\b(?:what|which)\s+(?:percent(?:age)?|share|fraction)\b/i.test(s) || /\b(?:(?:each|per|every) (?:machine|miner|unit|rig)|two|three|four|five|six|seven|eight|nine|ten|\d+\s+(?:\w+\s+)?(?:miners|machines|rigs|units)|uptime|pool fee|electricity|power cost)\b|\bhours?\b|\d\s?%/i.test(s)) return a;
+  const v = (t: string) => Number(t.replace(/,/g, '')), cost = v(fee[0]![1]!) * (/^btc/i.test(fee[0]![2]!) ? 1e8 : 1), gross = sats * v(rig[0]![1]!) * ({ T: 0.001, P: 1, E: 1000 } as Record<string, number>)[rig[0]![2]!]!, n = (t: number) => Math.round(t).toLocaleString('en-US'); if (!(gross > 0)) return a;
+  const part = (cost / gross) * 100; return { ...a, gross_sats_per_day: Math.round(gross), fee_share_of_gross_percent: Number(part.toFixed(2)), answer: `${part.toFixed(2)}% of the gross revenue: the charge is ${n(cost)} satoshis per day, and ${rig[0]![1]} ${rig[0]![2]}H/s earns about ${n(gross)} satoshis per day before costs.${part > 100 ? ' So the charge is more than the whole revenue.' : ` ${n(gross - cost)} satoshis per day are left before power.`} ${x.answer.replace(/^.*? in 30 days\. /s, '')}` };
+}
 /** "180 TH/s for sixteen hours and 420 TH/s for the remaining eight hours each day": the shares of the day, added up. */
 export function schedule<T extends object>(s: string, a: T): T {
   const N = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'], x = a as Record<string, unknown>, sats = x.hashprice_sats_per_ph_day;

@@ -25,7 +25,7 @@ const NAMES: Record<string, string[]> = {
   USD: ['us dollar', 'u.s. dollar', 'american dollar', 'united states dollar', 'us$', 'us $', 'dollar', '$'], EUR: ['euro', '€'], GBP: ['british pound sterling', 'pound sterling', 'british pound', 'uk pound', 'sterling', 'pound', '£'], JPY: ['japanese yen', 'yen'],
   CHF: ['swiss franc'], CAD: ['canadian dollar', 'c$', 'ca$'], AUD: ['australian dollar', 'a$', 'au$'], NZD: ['new zealand dollar', 'nz$'], SGD: ['singapore dollar', 'singaporean dollar', 's$'], HKD: ['hong kong dollar', 'hk$'],
   KRW: ['south korean won', 'korean won', '₩'], CNY: ['chinese yuan renminbi', 'chinese yuan', 'chinese renminbi', 'yuan', 'renminbi', 'rmb'], MXN: ['mexican peso'], BRL: ['brazilian real', 'brazilian reais', 'r$'], TRY: ['turkish lira'], ZAR: ['south african rand', 'rand'],
-  SEK: ['swedish krona', 'swedish kronor'], NOK: ['norwegian krone', 'norwegian kroner'], DKK: ['danish krone', 'danish kroner'], ISK: ['icelandic krona'], CZK: ['czech koruna', 'koruna'], PLN: ['polish zloty', 'zloty'], HUF: ['hungarian forint', 'forint'], RON: ['romanian leu', 'romanian lei'],
+  SEK: ['swedish krona', 'swedish kronor'], NOK: ['norwegian krone', 'norwegian kroner'], DKK: ['danish krone', 'danish kroner'], ISK: ['icelandic krona', 'icelandic kronur'], CZK: ['czech koruna', 'koruna'], PLN: ['polish zloty', 'zloty'], HUF: ['hungarian forint', 'forint'], RON: ['romanian leu', 'romanian lei'],
   IDR: ['indonesian rupiah', 'rupiah'], ILS: ['israeli new shekel', 'israeli shekel', 'shekel', '₪'], INR: ['indian rupee', '₹'], MYR: ['malaysian ringgit', 'ringgit'], PHP: ['philippine peso'], THB: ['thai baht', 'baht', '฿'],
 };
 const CODES = Object.keys(NAMES);

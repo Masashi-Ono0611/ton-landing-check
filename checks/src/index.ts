@@ -20,7 +20,7 @@ import { ledger, order, settle } from './books.ts';
 import { cert } from './cert.ts';
 import { contract } from './contract.ts';
 import { indicator } from './indicator.ts';
-import { ip } from './ip.ts';
+import { ip, wanted } from './ip.ts';
 import { quote } from './quote.ts';
 import { voice } from './voice.ts';
 import { lock } from './lock.ts';
@@ -341,7 +341,7 @@ export async function filled(pathname: string, q: URLSearchParams, ask: Ask): Pr
   if (!names.length || !question || names.some((n) => (q.get(n) ?? '').trim())) return q;
   // A CVE number, an address or a hash has a fixed form, so code finds it better than a model, and without cost.
   const sure = pathname === '/cve' || pathname === '/triage' ? /\bCVE-\d{4}-\d{4,}/i : pathname === '/ip' || pathname === '/geo' ? /\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:[0-9a-f]{1,4}:){3,7}[0-9a-f:]*/i : pathname === '/hash' ? /\b(?:[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})\b/i : pathname === '/wash' ? /\b0x[0-9a-f]{40}\b/i : pathname === '/satellite' ? /\blat(?:itude)?\.?\s*:?\s*-?\d{1,2}\.\d+\D{1,14}lon(?:g(?:itude)?)?\.?\s*:?\s*-?\d{1,3}\.\d+/i : null, hit = sure?.exec(question);
-  if (hit) { const next = new URLSearchParams(q); next.set(names[0]!, pathname === '/triage' || pathname === '/wash' ? question : pathname === '/satellite' ? hit[0].match(/-?\d+\.\d+/g)!.join(', ') : hit[0]); return next; }
+  if (hit) { const next = new URLSearchParams(q); next.set(names[0]!, pathname === '/triage' || pathname === '/wash' ? question : pathname === '/satellite' ? hit[0].match(/-?\d+\.\d+/g)!.join(', ') : pathname === '/ip' ? wanted(question) ?? hit[0] : hit[0]); return next; }
   const coin = pathname === '/price' ? coinIn(question) : null; if (coin) { const next = new URLSearchParams(q); next.set('symbol', coin); return next; }
   // "the coin ZZZQX": a name that is on no list goes on, so that the answer can say that we have no price for it.
   const odd = pathname === '/price' && !(q.get('symbol') ?? '').trim() && !coinsOf(question).length ? /\b(?:coin|token|cryptocurrency|crypto|price of|price for)\s+(?:(?:the|a|one|called|named|coin|token)\s+){0,3}([A-Z][A-Z0-9]{2,11})\b/.exec(question)?.[1] : null; if (odd && !/^(?:USD|EUR|GBP|JPY|CHF|CNY|NFT|ETF|UTC|GOLD|OIL)$/.test(odd)) { const next = new URLSearchParams(q); next.set('symbol', odd); return next; }

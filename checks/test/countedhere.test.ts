@@ -44,7 +44,7 @@ it('the day on which a preprint was submitted is kept', () => {
 });
 it('the list is asked too when the hash is of a tiny text', async () => {
   const sha = '6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b';
-  expect((await hash({ indicator: sha }, async () => ({ 'SHA-256': sha.toUpperCase(), KnownMalicious: 'malshare.com' }))).answer).toMatch(/1 byte\. .*lists it as malicious \(list: malshare\.com\)/);
+  expect((await hash({ indicator: sha }, async () => ({ 'SHA-256': sha.toUpperCase(), KnownMalicious: 'malshare.com' }))).answer).toMatch(/^Category: known test text, although a list names it as malware\. .*lists it as malicious \(list: malshare\.com\)/);
   expect((await hash({ indicator: sha }, async () => { throw new Error('down'); })).answer).toMatch(/gave no usable answer/); expect((await hash({ indicator: sha }, async () => ({ message: 'Non existing' }))).answer).toMatch(/has no record of it/);
 });
 it('the words of an order are shared out among its sentences', () => {

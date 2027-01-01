@@ -38,8 +38,9 @@ async function ofac(prim: string, alt: string, comments: string, list: Entry['l'
     const note = `${none(r[11])}${notes.get(r[0]!) ?? ''}`;
     const kind = none(r[2]);
     const birth = note.match(/\bDOB ([^;.]+)/)?.[1]?.trim();
+    const place = note.match(/\b(?:alt\. )?POB ([^;]+?)(?:;|\.?$)/)?.[1]?.trim(), land = note.match(/\b(?:nationality|citizen) ([^;.]+)/)?.[1]?.trim();
     const wallets = [...note.matchAll(/Digital Currency Address - \w+ ([A-Za-z0-9]{20,120})/g)].map((m) => m[1]!);
-    return { l: list, i: r[0]!, t: kind === 'individual' ? 'p' : kind === 'vessel' ? 'v' : kind === 'aircraft' ? 'a' : 'e', n: [...new Set([r[1]!, ...(alts.get(r[0]!) ?? [])])], g: none(r[3]).replace(/\] \[/g, ', '), ...(birth ? { b: birth } : {}), ...(wallets.length ? { w: [...new Set(wallets)] } : {}) };
+    return { l: list, i: r[0]!, t: kind === 'individual' ? 'p' : kind === 'vessel' ? 'v' : kind === 'aircraft' ? 'a' : 'e', n: [...new Set([r[1]!, ...(alts.get(r[0]!) ?? [])])], g: none(r[3]).replace(/\] \[/g, ', '), ...(birth ? { b: birth } : {}), ...(kind === 'individual' && place ? { p: place } : {}), ...(kind === 'individual' && land ? { c: land } : {}), ...(wallets.length ? { w: [...new Set(wallets)] } : {}) };
   });
   return { entries: out, date: day(p!.changed) };
 }
@@ -50,7 +51,8 @@ async function un() {
     const main = ['FIRST_NAME', 'SECOND_NAME', 'THIRD_NAME', 'FOURTH_NAME'].map((k) => xml(b!, k)).filter(Boolean).join(' ');
     const also = [...b!.matchAll(/<ALIAS_NAME>([\s\S]*?)<\/ALIAS_NAME>/g)].map((m) => xml(m[0], 'ALIAS_NAME')).filter(Boolean);
     const birth = xml(b!, 'DATE') || xml(b!, 'YEAR');
-    return { l: 'UN', i: xml(b!, 'REFERENCE_NUMBER'), t: kind === 'INDIVIDUAL' ? 'p' : 'e', n: [...new Set([main, ...also])].filter(Boolean), g: xml(b!, 'UN_LIST_TYPE'), ...(kind === 'INDIVIDUAL' && birth ? { b: birth } : {}) };
+    const at = xml(b!, 'INDIVIDUAL_PLACE_OF_BIRTH'), place = ['CITY', 'STATE_PROVINCE', 'COUNTRY'].map((k) => xml(at, k)).filter(Boolean).join(', '), land = xml(xml(b!, 'NATIONALITY'), 'VALUE');
+    return { l: 'UN', i: xml(b!, 'REFERENCE_NUMBER'), t: kind === 'INDIVIDUAL' ? 'p' : 'e', n: [...new Set([main, ...also])].filter(Boolean), g: xml(b!, 'UN_LIST_TYPE'), ...(kind === 'INDIVIDUAL' && birth ? { b: birth } : {}), ...(kind === 'INDIVIDUAL' && place ? { p: place } : {}), ...(kind === 'INDIVIDUAL' && land ? { c: land } : {}) };
   });
   return { entries, date: day(text.match(/dateGenerated="([^"]+)"/)?.[1] ?? null) };
 }
@@ -59,7 +61,7 @@ async function uk() {
   const rows = csv(text);
   const top = rows.findIndex((r) => r[0] === 'Last Updated');
   const col = (n: string) => { const i = rows[top]!.indexOf(n); if (i < 0) throw new Error(`The UK list has no column "${n}".`); return i; };
-  const at = { id: col('Unique ID'), regime: col('Regime Name'), kind: col('Designation Type'), dob: col('D.O.B'), names: ['Name 1', 'Name 2', 'Name 3', 'Name 4', 'Name 5', 'Name 6'].map(col) };
+  const at = { id: col('Unique ID'), regime: col('Regime Name'), kind: col('Designation Type'), dob: col('D.O.B'), town: col('Town of birth'), land: col('Country of birth'), nation: col('Nationality(/ies)'), names: ['Name 1', 'Name 2', 'Name 3', 'Name 4', 'Name 5', 'Name 6'].map(col) };
   const by = new Map<string, Entry>();
   for (const r of rows.slice(top + 1)) {
     const name = at.names.map((i) => r[i]).filter(Boolean).join(' ');
@@ -68,6 +70,7 @@ async function uk() {
     const e: Entry = by.get(r[at.id]!) ?? { l: 'UK', i: r[at.id]!, t: /individual/i.test(kind) ? 'p' : /ship/i.test(kind) ? 'v' : 'e', n: [], g: (r[at.regime] ?? '').replace(/^The /, '').replace(/ \(Sanctions\).*$/, '') };
     if (!e.n.includes(name)) e.n.push(name);
     if (r[at.dob] && !e.b) e.b = r[at.dob];
+    if (e.t === 'p') { const place = [r[at.town], r[at.land]].filter(Boolean).join(', '); if (place && !e.p) e.p = place; if (r[at.nation] && !e.c) e.c = r[at.nation]; }
     by.set(e.i, e);
   }
   return { entries: [...by.values()], date: day(text.match(/Report Date: ([^\r\n,]+)/)?.[1] ?? null) };
@@ -78,7 +81,7 @@ async function eu() {
   const { text } = await get('https://webgate.ec.europa.eu/fsd/fsf/public/files/csvFullSanctionsList_1_1/content?token=dG9rZW4tMjAxNw');
   const rows = csv(text.replace(/^\ufeff/, ''), ';'), head = rows[0]!;
   const col = (n: string) => { const i = head.indexOf(n); if (i < 0) throw new Error(`The EU list has no column "${n}".`); return i; };
-  const at = { date: col('fileGenerationDate'), id: col('Entity_EU_ReferenceNumber'), kind: col('Entity_SubjectType_ClassificationCode'), g: col('Entity_Regulation_Programme'), name: col('NameAlias_WholeName'), born: col('BirthDate_BirthDate'), year: col('BirthDate_Year') };
+  const at = { date: col('fileGenerationDate'), id: col('Entity_EU_ReferenceNumber'), kind: col('Entity_SubjectType_ClassificationCode'), g: col('Entity_Regulation_Programme'), name: col('NameAlias_WholeName'), born: col('BirthDate_BirthDate'), year: col('BirthDate_Year'), city: col('BirthDate_City'), land: col('BirthDate_CountryDescription'), nation: col('Citizenship_CountryDescription') };
   if (rows.some((r) => r.length !== head.length)) throw new Error('The EU list has a broken row, so the download is not complete.');
   const by = new Map<string, Entry>();
   for (const r of rows.slice(1)) {
@@ -86,6 +89,7 @@ async function eu() {
     const e: Entry = by.get(r[at.id]!) ?? { l: 'EU', i: r[at.id]!, t: r[at.kind] === 'person' ? 'p' : 'e', n: [], g: r[at.g] ?? '' };
     const name = (r[at.name] ?? '').replace(/\s+/g, ' ').trim();
     if (name && !e.n.includes(name)) e.n.push(name);
+    if (e.t === 'p') { const known = (v?: string) => (v && !/^unknown/i.test(v) ? v : ''), place = [known(r[at.city]), known(r[at.land])].filter(Boolean).join(', '); if (place && !e.p) e.p = place; if (known(r[at.nation]) && !e.c) e.c = r[at.nation]!; }
     if (!e.b && (r[at.born] || r[at.year])) e.b = r[at.born] || r[at.year]!;
     by.set(e.i, e);
   }
