@@ -94,6 +94,8 @@ export function find(text: string, lists: Lists): Hit[] {
   for (const h of [...first, ...more.map((x) => (x.level === 'same' ? { ...x, level: 'close' as const } : x))]) { const old = best.get(h.entry); if (!old || rank[h.level] > rank[old.level] || rank[h.level] === rank[old.level] && Number(!h.weak) > Number(!old.weak)) best.set(h.entry, h); }
   return [...best.values()].sort((a, b) => rank[b.level] - rank[a.level] || Number(!!a.weak) - Number(!!b.weak) || b.score - a.score);
 }
+/** Does the entry write this word, or one almost like it, more than once? */
+const repeats = (name: string, k: string): boolean => name.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').split(/[^\p{L}]+/u).filter((w) => w === k).length > 1;
 function findAs(text: string, lists: Lists): Hit[] {
   const x = index(lists), q = words(text);
   const total = x.names.length;
@@ -110,13 +112,14 @@ function findAs(text: string, lists: Lists): Hit[] {
     if (w.length === 4 && q.length >= 2 && b.length >= 2) for (const k of x.bones.get(b) ?? []) if (k.length === 4 && !m.has(k) && [...k].filter((c, i) => c !== w[i]).length <= 2 && [...k].every((c, i) => c === w[i] || SWAP.has([c, w[i]!].sort().join('')))) m.set(k, VOWEL);
     return m;
   });
-  const sums = new Map<number, { got: number; exact: number; used: Set<string>; off?: [string, string]; vowel?: boolean }>();
+  const sums = new Map<number, { got: number; exact: number; used: Set<string>; off?: [string, string]; vowel?: boolean; again?: number }>();
   q.forEach((w, i) => {
     const best = new Map<number, [number, string]>();
     for (const [k, s] of like[i]!) for (const at of x.by.get(k)!) if (s > (best.get(at)?.[0] ?? 0)) best.set(at, [s, k]);
     for (const [at, [s, k]] of best) {
       const o = sums.get(at) ?? { got: 0, exact: 0, used: new Set<string>() };
-      if (o.used.has(k)) continue;
+      // "Muhamad Muhammad": the entry has the word twice too, and one of them is misspelled here.
+      if (o.used.has(k)) { if (x.names[at]!.e.t === 'p' && words(x.names[at]!.text.replace(/,/g, ' ')).length >= 1 && repeats(x.names[at]!.text, k)) { o.got += weight(w) * s; o.again = (o.again ?? 0) + 1; } continue; }
       o.used.add(k); o.got += weight(w) * s; if (s === VOWEL) o.vowel = true; if (s === 1) o.exact++; else if (sound(k) !== sound(w)) o.off = [w, k];
       sums.set(at, o);
     }
@@ -148,7 +151,9 @@ function findAs(text: string, lists: Lists): Hit[] {
     else if (n.e.t === 'p' && n.w.length >= 3 && o.used.size === n.w.length && o.exact === n.w.length && q.length === n.w.length + 1) level = 'close';
     // "Thomas Lubanga Dyilo" and the entry "THOMAS LUBANGA": both words of the entry, the first name in front, and one of them is rare on the lists.
     else if (n.e.t === 'p' && n.w.length === 2 && o.exact === 2 && o.used.size === 2 && q.length === 3 && o.used.has(q[0]!) && Math.min(...[...o.used].map((w) => x.uses.get(w) ?? 99)) <= 12) level = 'close';
-    else if (cover >= 0.9 && back >= (o.exact ? 0.6 : 0.9) && o.used.size === q.length && (q.length >= 2 || back >= 0.9)) level = 'close';
+    else if (cover >= 0.9 && back >= (o.exact ? 0.6 : 0.9) && o.used.size + (o.again ?? 0) === q.length && (q.length >= 2 || back >= 0.9)) level = 'close';
+    // "Khin Dyilo Hlaing" and the entry "HLAING, Khin": both words are common, so it is only told.
+    else if (n.e.t === 'p' && n.w.length === 2 && o.exact === 2 && o.used.size === 2 && q.length === 3 && o.used.has(q[0]!)) level = 'partial';
     else if (allExact || (cover >= 0.75 && back >= 0.6 && o.used.size >= 2)) level = 'partial';
     if (o.vowel && !o.exact) continue;
     if (!level) continue;
@@ -291,7 +296,7 @@ export function sanctions(q: { name: string; list: string; question?: string }, 
   const beside = picks.length ? find(text, lists).filter((h) => !shown.includes(h.entry.l) && h.level !== 'partial' && !h.weak) : [];
   const also = beside.length ? ` You asked for ${shown.length > 1 ? 'these lists' : 'this list'} only. Another list that we hold does have ${beside[0]!.level === 'same' ? 'this name' : 'a name like it'}: ${clean(beside[0]!.entry.n[0]!, 80)} on ${[...new Set(beside.map((h) => TITLE[h.entry.l]))].join(', ')}.` : '';
   // "No" for a short company name must not hide a longer one that holds all of its words.
-  const own = words(asked), longer = [...new Set(hits.filter((h) => h.entry.t === 'e' && own.length > 0 && own.every((w) => words(h.name).includes(w))).map((h) => clean(h.name, 80)))].slice(0, 3), hint = longer.length ? ` Longer names there do hold ${own.length > 1 ? 'these words' : 'this word'}: ${longer.join('; ')}. Check if one of them is the company that you mean.` : '';
+  const own = words(asked), longer = [...new Set(hits.filter((h) => h.entry.t === 'e' && own.length > 0 && own.every((w) => words(h.name).includes(w))).map((h) => clean(h.name, 80)))].slice(0, 3), hint = longer.length ? ` Longer names there do hold ${own.length > 1 ? 'these words' : 'this word'}: ${longer.join('; ')}. Check if one of them is the company that you mean.` : (() => { const short = own.length === 3 ? hits.find((h) => { const w = words(h.name.replace(/,/g, ' ')); return h.entry.t === 'p' && w.length === 2 && w.every((y) => own.includes(y)) && w.includes(own[0]!); }) : undefined; return short ? ` A shorter name is there: ${clean(short.name, 80)} on ${TITLE[short.entry.l]}. Both words are common, so this is no match; compare the birth date if your person also uses the shorter name.` : ''; })();
   const partial = hits.slice(0, 3).map((h) => ({ list: NAME[h.entry.l], id: h.entry.i, name: clean(h.name, 100) })); // no birth date: this is another person
   return { ...base, status: unsure ? 'undetermined' : 'no_match', listed: unsure ? null : false, matched: unsure ? null : false, lists: [], matches, partly_alike: partial, match_score: unsure ? null : 0,
     ...(beside.length ? { on_other_lists: beside.slice(0, 5).map((h) => row(h.entry, h.name, h.level)) } : {}),

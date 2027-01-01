@@ -123,7 +123,8 @@ async function lending(chain: string, asset: string, which: 'aave' | 'compound' 
   if (!address) {
     const all = await client.readContract({ ...pool, functionName: 'getReservesList' });
     const names = await Promise.all(all.map((a) => client.readContract({ address: a, abi: ABI, functionName: 'symbol' }).catch(() => '')));
-    address = all[names.findIndex((n) => n.toUpperCase() === symbol.toUpperCase())] ?? null;
+    // On Avalanche and Polygon the bridged token has a suffix: "LINK.e".
+    address = all[names.findIndex((n) => n.toUpperCase() === symbol.toUpperCase())] ?? all[names.findIndex((n) => n.toUpperCase() === `${symbol.toUpperCase()}.E`)] ?? null;
   }
   if (!address) return null;
   let data;

@@ -17,7 +17,7 @@ import { offset, oldest, spfPair, spfRedirect, volume } from './yours.ts';
 import { clauseDue } from './clause.ts';
 import { disruptions, dmarcOf, everyFree, freeUnits, noticeDue, overdueDays, paydays, raised, twoLimits } from './limits.ts';
 import { coinsOf } from './pairs.ts';
-import { billed, strays, workHold, yearly, landing, lockEnd, multibuy, scoreMoved, transit, oneCard, cardUse, newLimit, circular, noSuchDay, partPaid, twoVersions, uptimeOf, allowed, arrived, changeFee, monthly, morePct, paidFor, tipped, twoBooks, coolingOff, hourLock, savings, outages, overhead, publicOrNot, statement, twoSellers, variance, voyage, workdays } from './sums.ts';
+import { billed, strays, workHold, yearly, landing, lockEnd, multibuy, scoreMoved, transit, oneCard, cardUse, newLimit, circular, noSuchDay, partPaid, twoVersions, uptimeOf, allowed, arrived, changeFee, monthly, morePct, paidFor, tipped, twoBooks, coolingOff, instalmentRefund, hourLock, savings, outages, overhead, publicOrNot, statement, twoSellers, variance, voyage, workdays } from './sums.ts';
 
 /*
  * Two parts. `settle` answers a request whose text holds every number that is needed.
@@ -177,7 +177,7 @@ export function settle(path: string, s: string, now = Date.now()): Answer | null
     case '/mail': return twoSignatures(s) ?? includeOrRedirect(s) ?? withoutRua(s) ?? spfAligned(s) ?? redirectEmpty(s) ?? dmarcAlign(s) ?? twoRecords(s) ?? spfBeside(s) ?? spfSix(s) ?? spfExists(s) ?? includeTimeout(s) ?? spfWalk(s) ?? spfMany(s) ?? spfPair(s) ?? spfRedirect(s) ?? missingInclude(s) ?? dmarcOf(s);
     case '/reserves': return oldest(s, now);
     case '/obligations': return clauseDue(s);
-    case '/returns': return coolingOff(s, now);
+    case '/returns': return instalmentRefund(s, now) ?? coolingOff(s, now);
     case '/air': { if (/\b(?:yesterday|last (?:night|week|month|year|summer|winter))\b/i.test(s) && !/\b(?:now|today|current\w*)\b/i.test(s)) return { status: 'not_covered', aqi: null, source: 'none', as_of: stamp(), answer: 'We give no value for a past day: we read only the air of now and keep no history. The value of now is not an answer for it. The agency of the country keeps the daily values.' }; const d = dates(s, now), t = Date.parse(iso(now)); return d.length === 1 && Math.abs(d[0]!.day - t) > DAY ? { status: 'not_covered', aqi: null, source: 'none', as_of: stamp(), answer: `We give no value for ${iso(d[0]!.day)}: ${d[0]!.day > t ? 'that day has not come, so nobody has measured it, and we make no forecast of the air' : 'we read only the air of now and keep no history'}. The value of today is not an answer for it.` } : null; }
     case '/temperature': case '/forecast': return mixed(s);
     case '/event': case '/rates': return meeting(s, now);
