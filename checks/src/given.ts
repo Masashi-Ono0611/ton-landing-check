@@ -89,8 +89,8 @@ export const SECOND: Record<string, Want> = {
   '/obligations': { about: 'the duties and the dates of an agreement, from the text and the facts in the question', more: `Work out the last day, and then how many days late or early the act was. Say what the text demands because of that, in its own words. Count days as numbers of one month, such as "19 + 8 = 27" and "29 - 27 = 2". No penalty that the text does not name. ${MIND}`, fields: {} },
   '/fare': { about: 'the rules of an airline ticket, from the terms in the question', more: MIND, fields: {} },
   '/invoice': { about: 'whether a purchase was paid as ordered, from the figures in the question', more: MIND, fields: {} },
-  '/order': { about: 'whether an invoice fits its purchase order, from the figures in the question', more: MIND, fields: {} },
-  '/ledger': { about: 'whether invoices and ledger entries agree, from the figures in the question', more: MIND, fields: {} },
+  '/order': { about: 'whether an invoice fits its purchase order, from the figures in the question', more: `${MIND} If the bill is wrong, say by how much it is too high or too low.`, fields: {} },
+  '/ledger': { about: 'whether invoices and ledger entries agree, from the figures in the question', more: `${MIND} If an entry is wrong, say by how much it is too high or too low, and give both totals.`, fields: {} },
 };
 /** The numbers of a question that our answer never uses. Code that reads "0.88 or higher ... scored 0.93" can take the limit for the score, and a number that is left out shows it. */
 export function unread(question: string, a: Answer): { missing: number[]; of: number } {
