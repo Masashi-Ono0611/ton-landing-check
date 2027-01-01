@@ -62,7 +62,7 @@ function index(lists: Lists): Index {
     }
     for (const k of e.w ?? []) { const key = walletKey(k); x.wallets.set(key, [...(x.wallets.get(key) ?? []), e]); }
   }
-  for (const w of x.by.keys()) if (w.length >= 5) { const b = bones(w), l = x.bones.get(b); if (l) l.push(w); else x.bones.set(b, [w]); }
+  for (const w of x.by.keys()) if (w.length >= 4) { const b = bones(w), l = x.bones.get(b); if (l) l.push(w); else x.bones.set(b, [w]); }
   for (const [w, at] of x.by) x.uses.set(w, new Set(at.map((i) => x.names[i]!.e)).size);
   built.set(lists, x);
   return x;
@@ -72,7 +72,9 @@ const walletKey = (s: string) => (/^0x/i.test(s) || BECH.test(s) ? s.toLowerCase
 /** 'yes' for formats that nothing else uses. 'maybe' for long mixed text, which can also be a name written in one word. */
 export const isWallet = (s: string): 'yes' | 'maybe' | 'no' => (/^0x[0-9a-fA-F]{40}$/.test(s) || BECH.test(s) || /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(s) || /^[13][1-9A-HJ-NP-Za-km-z]{25,34}$/.test(s) ? 'yes' : /^(?=.*\d)(?=.*[a-z])(?=.*[A-Z])[A-Za-z0-9_-]{26,110}$/.test(s) ? 'maybe' : 'no');
 
-const SPELLING = 0.93;
+/** Letters that change places when a name is written in Latin letters. "Tina" and "Tony" differ by others. */
+const SWAP = new Set(['ae', 'ei', 'ou', 'iy', 'vw', 'kq']);
+const SPELLING = 0.93, VOWEL = 0.9201; // no other score has this value
 /** Letters that stand for one sound in two ways of writing a foreign name: Gaddafi and Qadhafi, Prigozhin and Prigojin. A letter more or less is not that: Morgan is not Moran. */
 const sound = (w: string) => bones(w.replace(/zh/g, 'j')).replace(/g/g, 'k').replace(/j/g, 'z');
 export type Hit = { entry: Entry; name: string; level: 'same' | 'close' | 'partial'; score: number; /** The words asked are how people usually write this longer name. */ usual: boolean; /** A word differs by a consonant and the listed name has more words: [asked, listed]. This is another name until shown otherwise. */ weak?: [string, string] };
@@ -88,17 +90,19 @@ export function find(text: string, lists: Lists): Hit[] {
     if (w.length >= 4) for (const k of x.by.keys()) if (Math.abs(k.length - w.length) <= 2 && k !== w && k.length >= 4) { const s = near(w, k); if (s >= 0.91) m.set(k, s); }
     // Short names need four consonants. With three, unrelated names look alike: "Garcia" and "Grace".
     const b = bones(w);
-    if (w.length >= 5 && b.length >= (q.length <= 2 ? 4 : 3)) for (const k of x.bones.get(b) ?? []) if (Math.abs(k.length - w.length) <= 2 && !((m.get(k) ?? 0) > SPELLING)) m.set(k, SPELLING);
+    if (w.length >= 5 && b.length >= (q.length <= 2 ? 4 : 3)) for (const k of x.bones.get(b) ?? []) if (k.length >= 5 && Math.abs(k.length - w.length) <= 2 && !((m.get(k) ?? 0) > SPELLING)) m.set(k, SPELLING);
+    // "Adel" and "Adil": a short name in another spelling. It counts only beside a word that is the same letter by letter.
+    if (w.length === 4 && q.length >= 2 && b.length >= 2) for (const k of x.bones.get(b) ?? []) if (k.length === 4 && !m.has(k) && [...k].filter((c, i) => c !== w[i]).length <= 2 && [...k].every((c, i) => c === w[i] || SWAP.has([c, w[i]!].sort().join('')))) m.set(k, VOWEL);
     return m;
   });
-  const sums = new Map<number, { got: number; exact: number; used: Set<string>; off?: [string, string] }>();
+  const sums = new Map<number, { got: number; exact: number; used: Set<string>; off?: [string, string]; vowel?: boolean }>();
   q.forEach((w, i) => {
     const best = new Map<number, [number, string]>();
     for (const [k, s] of like[i]!) for (const at of x.by.get(k)!) if (s > (best.get(at)?.[0] ?? 0)) best.set(at, [s, k]);
     for (const [at, [s, k]] of best) {
       const o = sums.get(at) ?? { got: 0, exact: 0, used: new Set<string>() };
       if (o.used.has(k)) continue;
-      o.used.add(k); o.got += weight(w) * s; if (s === 1) o.exact++; else if (sound(k) !== sound(w)) o.off = [w, k];
+      o.used.add(k); o.got += weight(w) * s; if (s === VOWEL) o.vowel = true; if (s === 1) o.exact++; else if (sound(k) !== sound(w)) o.off = [w, k];
       sums.set(at, o);
     }
   });
@@ -129,6 +133,7 @@ export function find(text: string, lists: Lists): Hit[] {
     else if (n.e.t === 'p' && n.w.length >= 3 && o.used.size === n.w.length && o.exact === n.w.length && q.length === n.w.length + 1) level = 'close';
     else if (cover >= 0.9 && back >= (o.exact ? 0.6 : 0.9) && o.used.size === q.length && (q.length >= 2 || back >= 0.9)) level = 'close';
     else if (allExact || (cover >= 0.75 && back >= 0.6 && o.used.size >= 2)) level = 'partial';
+    if (o.vowel && !o.exact) continue;
     if (!level) continue;
     const score = (cover + Math.min(1, back)) / 2, old = top.get(n.e), rank = { same: 3, close: 2, partial: 1 };
     const weak = level === 'close' && o.off && o.used.size < n.w.length ? o.off : undefined;
@@ -158,8 +163,16 @@ export function nameIn(text: string, lists: Lists): string | null {
   if (text.split(/\s+/).length < 5 && !/[?]\s*$/.test(text) && !/^(?:screen|check|search|is|are|does|can|please|find|look|run)\s/i.test(text)) return null;
   const wallet = text.split(/[\s,;()"']+/).find((w) => isWallet(w.replace(/[.?!]+$/, '')) === 'yes'); if (wallet && !/\b(?:excluding|exclude|except|ignor\w+|not|without|skip)\b[^.;]{0,30}$/i.test(text.slice(0, text.indexOf(wallet)))) return wallet.replace(/[.?!]+$/, '');
   const cands = [...[...text.matchAll(/["“]([^"”]{2,80})["”]|(?<![\p{L}\p{N}])['‘]([^'’]{3,80}?)['’](?![\p{L}\p{N}])/gu)].map((m) => m[1] ?? m[2]!),
-    ...[...text.matchAll(/\p{Lu}[\p{L}\p{N}'’&.-]*(?:\s+(?:(?:bin|bint|ibn|al|el|de|del|della|da|dos|van|von|der|den|la|le|of|for|and|&)\s+){0,2}\p{Lu}[\p{L}\p{N}'’&.-]*)*/gu)].map((m) => { const w = m[0].replace(/[.,'’]+$/, '').split(/\s+/); while (w.length && OPEN.test(w[0]!)) w.shift(); return w.join(' '); })]
+    ...[...text.matchAll(/\p{Lu}[\p{L}\p{N}'’&.-]*(?:\s+(?:(?:bin|bint|ibn|al|el|de|del|della|da|dos|van|von|der|den|la|le|of|for|and|&)\s+){0,2}(?:(?:al|el|ad|ar|as|ash|at|an|ul|ud|abu|d|l)[-'’])?\p{Lu}[\p{L}\p{N}'’&.-]*)*/gu)].map((m) => { const w = m[0].replace(/[.,'’]+$/, '').split(/\s+/); while (w.length && OPEN.test(w[0]!)) w.shift(); return w.join(' '); })]
+    // "Everest Investment LLC. Is": the next sentence is no part of the name. Without this cut a listed company looked like an unknown one.
+    .map((c) => { for (const m of c.matchAll(/\.\s+(\p{Lu}\p{L}+|[AI]$)(?![\p{L}.])/gu)) if (OPEN.test(m[1]!)) return c.slice(0, m.index! + 1); return c; })
     .map((c) => c.split(/(?<=\p{Ll}{3})\.\s+(?=\p{Lu})/u)[0]!.trim()).filter((c) => c.length > 1 && words(c).length > 0 && !words(c).every((w) => LISTY.test(w)));
+  // A name with small words in it, such as "Obschestvo s ogranichennoj otvetstvennostju Servislajn", counts only when a list has all of it.
+  for (const m of text.matchAll(/\b(?:screen|contains?|names?|includes?|lists?|is|are|check|for|against|called|from|to|with|by)\s+(\p{Lu}[^?;"“”]{5,110}?)(?=\s+(?:against|on|in|appears?|listed|sanctioned|and)\b|[?.](?:\s|$))/gu)) { const c = m[1]!.trim(); if (!cands.includes(c) && /\s\p{Ll}|, |['’]/u.test(c) && find(c, lists)[0]?.level === 'same') cands.push(c); }
+  // "Mayegas, S.A. de C.V.": the form of the company is no name by itself.
+  const form = /^S\.?\s?(?:A|de\s+R\.?\s?L)\.?(?:\s+de\s+C\.?\s?V\.?)*$/i;
+  for (const m of text.matchAll(/(\p{Lu}[\p{L}\p{N}&'’ -]{1,70}),\s+(?:S\.?\s?(?:A|[Dd][Ee]\s+R\.?\s?L)(?!\p{L})|s\.\s?(?:a|de\s+r\.\s?l)\.)\.?(?:\s+[Dd][Ee]\s+[Cc]\.?\s?[Vv])?/gu)) { const w = m[1]!.split(/\s+/); while (w.length && (OPEN.test(w[0]!) || !/^\p{Lu}/u.test(w[0]!) || w.slice(1).some((x) => /^\p{Ll}{3,}/u.test(x)))) w.shift(); if (w.length) cands.push(`${w.join(' ')}${m[0].slice(m[1]!.length)}`); }
+  if (cands.some((c) => !form.test(c))) for (let i = cands.length - 1; i >= 0; i--) if (form.test(cands[i]!)) cands.splice(i, 1);
   if (!cands.length) return null;
   const rank = { same: 3, close: 2, partial: 0 }, score = (c: string) => { const h = find(c, lists)[0]; return h ? (h.weak ? 1 : rank[h.level]) : 0; };
   // No hit for any: the longest one is the name, since a country or a month is one word.
