@@ -20,6 +20,8 @@ it('counts several incidents of one length', () => {
 it('adds a fee and a part of the price', () => {
   const q = 'Orchid Sporting Goods refunds unused rackets within 14 calendar days after delivery, excluding delivery day. Returns require a $9 processing fee plus 5% of the purchase price. My unused $160 racket arrived 18 December 2026. What is refundable on 1 January 2027?';
   expect(returnTerms(q, Date.parse('2027-01-01T10:00:00Z'))).toMatchObject({ refund_amount: 143, return_fee: 17 });
+  expect(returnTerms('Crescent Music Supplies accepts unused guitars within 21 calendar days after delivery, excluding delivery day. Refunds are reduced by 8% of the purchase price plus $12 for return shipping. My unused $450 guitar arrived on 11 December 2026. How much can I recover on 1 January 2027?', Date.parse('2027-01-01T10:00:00Z'))).toMatchObject({ refund_amount: 402, return_fee: 48 });
+  expect(returnTerms('We accept returns within 30 days. The store refunds 80% of the price plus $5 for return shipping. I bought my unused $100 pen 5 days ago. How much do I get back?')?.refund_amount ?? null).not.toBe(15);
 });
 it('takes off each day that was used and then a share', () => {
   const q = "I paid USD 280 for a four-day sightseeing trolley pass and used one day. The refund clause says, 'Deduct USD 85 for each day used, then refund 80% of the remaining balance.' How much money should I receive?";
