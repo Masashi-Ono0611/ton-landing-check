@@ -146,6 +146,8 @@ function findAs(text: string, lists: Lists): Hit[] {
     else if (allExact && o.used.size === n.w.length) level = within(whole, listed) && listed.every((w) => whole.includes(w) || FORMS.has(w)) ? 'same' : 'close';
     else if (allExact && (q.length >= 2 ? n.e.t === 'p' || back >= 0.5 : back >= 0.8)) level = 'close';
     else if (n.e.t === 'p' && n.w.length >= 3 && o.used.size === n.w.length && o.exact === n.w.length && q.length === n.w.length + 1) level = 'close';
+    // "Thomas Lubanga Dyilo" and the entry "THOMAS LUBANGA": both words of the entry, the first name in front, and one of them is rare on the lists.
+    else if (n.e.t === 'p' && n.w.length === 2 && o.exact === 2 && o.used.size === 2 && q.length === 3 && o.used.has(q[0]!) && Math.min(...[...o.used].map((w) => x.uses.get(w) ?? 99)) <= 12) level = 'close';
     else if (cover >= 0.9 && back >= (o.exact ? 0.6 : 0.9) && o.used.size === q.length && (q.length >= 2 || back >= 0.9)) level = 'close';
     else if (allExact || (cover >= 0.75 && back >= 0.6 && o.used.size >= 2)) level = 'partial';
     if (o.vowel && !o.exact) continue;
