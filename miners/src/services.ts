@@ -247,7 +247,12 @@ export function gasUnits(s: string): bigint | null {
   const n = BigInt(m[1]!.replace(/,/g, '')) * (m[2] ? 1000n : 1n); return n >= 21_000n && n <= 100_000_000n ? n : null;
 }
 
-export async function gas(q: { chain: string; block?: string }): Promise<Answer> {
+/** "three revisions consuming 52000 gas apiece": how many. */
+export function eachGas(s: string): number | null {
+  const N = ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'], m = new RegExp(String.raw`(?<![\d.,-])\b(${N.join('|')}|\d{1,4})\s+(?:[a-z]+\s+){0,2}?[a-z]+s\s+(?:consuming|using|costing|burning|needing|that\s+(?:each\s+)?(?:use|consume|need|cost)|of|at|with)\s+(?:about\s+)?\d[\d,]*\s?k?\s*(?:units? of )?gas\s+(?:apiece|each)\b`, 'i').exec(s); if (!m) return null;
+  const n = N.indexOf(m[1]!.toLowerCase()) >= 0 ? N.indexOf(m[1]!.toLowerCase()) + 2 : Number(m[1]); return n >= 2 ? n : null;
+}
+export async function gas(q: { chain: string; block?: string; question?: string }): Promise<Answer> {
   if (!q.chain.trim()) throw new InputError('Missing "chain".');
   const chain = resolveChain(q.chain, '');
   const several = blocksIn(q.block ?? '');
@@ -281,9 +286,9 @@ export async function gas(q: { chain: string; block?: string }): Promise<Answer>
     if (b.baseFeePerGas == null) throw new InputError(`Block ${wanted} on ${chain} has no base fee.`);
     const full = Number((b.gasUsed * 10000n) / b.gasLimit) / 100;
     const at = new Date(Number(b.timestamp) * 1000).toISOString();
-    const then = units === null ? null : formatUnits(b.baseFeePerGas * units, 18);
-    return { gas_price_gwei: gwei(b.baseFeePerGas), ...(units === null ? {} : { gas_units: Number(units), transaction_cost_native: then }), base_fee_gwei: gwei(b.baseFeePerGas), unit: 'gwei', gas_used: Number(b.gasUsed), gas_limit: Number(b.gasLimit), chain, block: Number(b.number), source: evmSource(chain), as_of: at,
-      answer: `In block ${b.number} on ${chain} (${at}) the base fee was ${formatGwei(b.baseFeePerGas)} gwei (${b.baseFeePerGas} wei).${units === null ? '' : ` At that price ${Number(units).toLocaleString('en-US')} gas${usual ? `, which we assume for ${usual.what},` : ''} cost ${then} ${symbol}, without a tip.`} The block used ${b.gasUsed} of its ${b.gasLimit} gas limit (${full}%). This is the price in that block, not the current one.` };
+    const then = units === null ? null : formatUnits(b.baseFeePerGas * units, 18), times = units === null ? null : eachGas(q.question || (q.block ?? '')), sum = times === null ? null : formatUnits(b.baseFeePerGas * units! * BigInt(times), 18);
+    return { gas_price_gwei: gwei(b.baseFeePerGas), ...(units === null ? {} : { gas_units: Number(units), transaction_cost_native: then, ...(sum === null ? {} : { transactions: times, total_cost_native: sum }) }), base_fee_gwei: gwei(b.baseFeePerGas), unit: 'gwei', gas_used: Number(b.gasUsed), gas_limit: Number(b.gasLimit), chain, block: Number(b.number), source: evmSource(chain), as_of: at,
+      answer: `In block ${b.number} on ${chain} (${at}) the base fee was ${formatGwei(b.baseFeePerGas)} gwei (${b.baseFeePerGas} wei).${units === null ? '' : ` At that price ${Number(units).toLocaleString('en-US')} gas${usual ? `, which we assume for ${usual.what},` : ''} cost ${then} ${symbol}, without a tip.${sum === null ? '' : ` All ${times} together: ${(Number(units) * times!).toLocaleString('en-US')} gas, ${sum} ${symbol}.`}${chain === 'ethereum' ? ' The base fee is burned.' : ''}`} The block used ${b.gasUsed} of its ${b.gasLimit} gas limit (${full}%). This is the price in that block, not the current one.` };
   }
   const [b, price, history, usd] = await Promise.all([
     client.getBlock(),
