@@ -79,6 +79,8 @@ export function creditOnly(t: string): { applies: boolean | null; what: string; 
   return null;
 }
 export function returnTerms(asked: string, now = Date.now()): Answer | null {
+  // "If the deadline falls on a holiday, it moves to the next working day": the plain count of days would name a wrong last day.
+  if (/\b(?:deadline|last day|window|period|day 14|final day|it)\b[^.?!]{0,40}\b(?:falls?|ends?|lands?|expires?)\s+on\s+(?:an?\s+)?(?:\w+\s+)?(?:holiday|weekend|saturday|sunday|non-?working day)\b|\b(?:moves?|moved|extend\w*|rolls?|shift\w*|postponed)\s+(?:over\s+)?to\s+the\s+next\s+(?:working|business|open)\s+day\b/i.test(asked)) return null;
   // "Returns must reach the shop by the deadline": then the day of the arrival counts, and not the day of the posting.
   if (/\breturns?\b[^.?!]{0,40}\bmust\s+(?:reach|arrive|be received|get to)\b/i.test(asked) && /\b(?:reached|arrived at|got to|(?:was )?received (?:by|at))\s+(?:the\s+|your\s+|their\s+)?(?:shop|store|seller|warehouse|retailer|merchant|company|bookshop)\b[^.?!]{0,20}\bon\s/i.test(asked)) asked = asked.replace(/\b(?:mailed|sent|posted|shipped|dispatched)\b(?:\s+(?:it|them|the \w+))?(?:\s+back)?\s+on\s+(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?)(?:,?\s+20\d\d)?/i, 'sent it back');
   const t = tier(dated(asked).replace(/(\d)\s?(?:percent|per cent)\b/gi, '$1%'));

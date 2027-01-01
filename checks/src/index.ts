@@ -194,7 +194,7 @@ export const worth = (s: string, symbol: string, share = false): { amount: numbe
 const COUNT = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 /** "over the next six hours" in a question gives the window. */
 const TEENS = ['thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'], MORE: Record<string, number> = { eleven: 11, twelve: 12, 'twenty-four': 24, 'thirty-six': 36, 'forty-eight': 48, ...Object.fromEntries(TEENS.map((w, i) => [w, i + 13])) };
-export const hoursIn = (s: string): string => { const m = /\b(?:next|coming|following|within)\s+(?:the\s+)?(\d{1,3}|[a-z]+(?:-(?:four|six|eight)(?=[\s-]))?)[\s-]+(hours?|days?)\b/i.exec(s) ?? /(?<![\w-])(\d{1,2}|(?:twenty-four|thirty-six|forty-eight)|[a-z]+)-(hour)\b[^.?!]{0,40}\b(?:shift|window|period|event|job|trip|hike|rehearsal|session)\b/i.exec(s), w = m?.[1]!.toLowerCase(), n = m ? Number(w) || MORE[w!] || COUNT.indexOf(w!) + 1 : 0; return n ? String(/^d/i.test(m![2]!) ? n * 24 : n) : ''; };
+export const hoursIn = (s: string): string => { s = s.replace(/\bhours?\s+(?:in|over|during|within|of)\s+the\s+(?:next|coming)\s+(\d{1,2}|[a-z]+(?:-(?:four|six|eight))?)\b(?![\s-]+(?:hours?|days?|weeks?|minutes?|months?|[a-z]+[\s-]+hours?)\b)/i, 'the next $1 hours'); const m = /\b(?:next|coming|following|within)\s+(?:the\s+)?(\d{1,3}|[a-z]+(?:-(?:four|six|eight)(?=[\s-]))?)[\s-]+(hours?|days?)\b/i.exec(s) ?? /(?<![\w-])(\d{1,2}|(?:twenty-four|thirty-six|forty-eight)|[a-z]+)-(hour)\b[^.?!]{0,40}\b(?:shift|window|period|event|job|trip|hike|rehearsal|session)\b/i.exec(s), w = m?.[1]!.toLowerCase(), n = m ? Number(w) || MORE[w!] || COUNT.indexOf(w!) + 1 : 0; return n ? String(/^d/i.test(m![2]!) ? n * 24 : n) : ''; };
 /** What a client needs from an address, by the question: JSON, or one field in it. */
 /** "I bought it yesterday. What is it worth now?" asks for the price of this moment. */
 const NOW_WORTH = /\b(?:since|than|compared|versus|vs|now|today|currently|current)\b/i;
@@ -490,6 +490,8 @@ export class Checker {
   }
 
   private async place(text: string, ask: (location: string) => Promise<Answer>): Promise<Answer> {
+    // "Jacksonville, Florida, USA. Which hours ...": the next sentence is no part of the place.
+    text = text.replace(/(?<=[\p{L})]{2})[.?!]\s+(?:Which|What|When|Will|Would|How|Is|Are|Does|Do|Did|Can|Could|Should|Has|Have|From|Between|During|On|At|We|I|My|Our|Please|Give|Tell)\b[\s\S]*$/u, '');
     try { return await ask(text); } catch (e) { const short = withoutTopic(text); if (!(e instanceof UnknownPlace)) throw e;
       if (short !== text) try { return await ask(short); } catch (e2) { if (!(e2 instanceof UnknownPlace)) throw e2; }
       // A theatre or a stadium is on no list of places. Its city is, and the answer says that it is for the city.

@@ -84,13 +84,13 @@ const FIRST = 16_000, ALL = 21_000;
 /** Papers that people name by the thing they introduced. The words of such a name are not in the title, so a search cannot find them. */
 const KNOWN: [RegExp, string][] = [
   [/alpha ?fold ?-?2/i, '10.1038/s41586-021-03819-2'], [/alpha ?fold ?-?3/i, '10.1038/s41586-024-07487-w'], [/\bBERT\b/, '10.48550/arXiv.1810.04805'], [/\bGPT-?3\b/i, '10.48550/arXiv.2005.14165'], [/\btransformers?\b/i, '10.48550/arXiv.1706.03762'],
-  [/\bResNets?\b/i, '10.48550/arXiv.1512.03385'], [/\bAdam optimi[sz]er\b/i, '10.48550/arXiv.1412.6980'], [/\bGANs?\b|generative adversarial networks?/, '10.48550/arXiv.1406.2661'], [/\bword2vec\b/i, '10.48550/arXiv.1301.3781'], [/\bLoRA\b/, '10.48550/arXiv.2106.09685'],
+  [/\bResNets?\b/i, '10.48550/arXiv.1512.03385'], [/\bAdam optimi[sz]er\b/i, '10.48550/arXiv.1412.6980'], [/\bGANs?\b|[Gg]enerative [Aa]dversarial [Nn]et(?:work)?s?\b/, '10.48550/arXiv.1406.2661'], [/\bword2vec\b/i, '10.48550/arXiv.1301.3781'], [/\bLoRA\b/, '10.48550/arXiv.2106.09685'],
   [/chain[- ]of[- ]thought/i, '10.48550/arXiv.2201.11903'], [/\b(?:ViT|vision transformers?)\b/i, '10.48550/arXiv.2010.11929'], [/\bAlexNet\b/i, '10.1145/3065386'], [/\bMapReduce\b/i, '10.1145/1327452.1327492'], [/\bdouble helix\b/i, '10.1038/171737a0'],
 ];
 /** The number of arXiv, or the one well-known paper that "the X paper" or "the paper that introduced X" means. */
 export function byNickname(text: string): string | null {
   const n = [...text.matchAll(/\barxiv(?:\.org\/(?:abs|pdf)\/|\s*(?:id|number|no\.?)?\s*[: ]\s*)(\d{4}\.\d{4,5})(?:v\d+)?\b/gi)]; if (n.length === 1 && !/\b10\.\d{4,9}\//.test(text)) return `10.48550/arXiv.${n[0]![1]}`;
-  if (!/\b(?:the|original|first)\s+(?:[\w-]+\s+){0,3}paper\b|\bpaper\s+(?:(?:that|which)\s+)?(?:first\s+)?(?:introduced|proposed|presented|described)\b/i.test(text) || /\bpapers\b|\b(?:about|since|after|review|survey|criti\w*|against|other|newer|latest|recent)\b/i.test(text)) return null;
+  if (!/\b(?:the|original|first)\s+(?:[\w-]+\s+){0,3}(?:paper|preprint)\b|\bpaper\s+(?:(?:that|which)\s+)?(?:first\s+)?(?:introduced|proposed|presented|described)\b/i.test(text) || /\bpapers\b|\b(?:about|since|after|review|survey|criti\w*|against|other|newer|latest|recent)\b|\b(?:paper|preprint)\s+(?:on|for|in|using|with|applied)\b/i.test(text)) return null;
   const hit = KNOWN.filter(([r]) => r.test(text)); return hit.length === 1 ? hit[0]![1] : /vision transformers?/i.test(text) && hit.length === 2 ? '10.48550/arXiv.2010.11929' : null;
 }
 export async function papers(q: { query: string }, first_ms = FIRST, all_ms = ALL): Promise<Answer> {

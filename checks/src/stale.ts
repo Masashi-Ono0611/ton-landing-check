@@ -1,7 +1,7 @@
 import { type Answer } from './errors.ts';
 
 /** "Our cached value is from 12:40 and it is 14:00 now": the age decides, and no new price changes that. */
-const OWN = /\b(?:cached|stored|saved|no newer|(?:most recent|latest|last)\b[^.;?]{0,40}\b(?:observation|value|reading|quote|update|price)\b[^.;?]{0,40}\b(?:is|was) from)\b/i;
+const OWN = /\b(?:cached|stored|saved|no newer|(?:most recent|latest|last)\b[^.;?]{0,40}\b(?:observation|value|reading|quote|update|price)\b[^.;?]{0,40}\b(?:is|was) from|(?:newest|most recent|latest|last)\s+(?:\w+\s+)?(?:observation|value|reading|quote|update|price)\s+(?:is|was|carries|has|bears)\s+(?:a\s+)?(?:timestamp(?:ed)?(?: of)?|time-?stamped|dated|stamped))\b/i;
 const MONTH = 'jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec', ORDER = MONTH.split('|');
 export function stale(question: string): Answer | null {
   if (!OWN.test(question)) return null;
