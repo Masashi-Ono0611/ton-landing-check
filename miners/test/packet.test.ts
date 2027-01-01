@@ -8,3 +8,4 @@ test('events that are not told prove nothing', () => {
   const a = first('/crossing', 'LayerZero emitted PacketSent and PacketVerified, but no PacketDelivered. Execution has never been attempted. Could it revert?'); expect(a?.status).toBe('verified_not_delivered'); expect(a!.answer).not.toContain('reverted');
 });
 test('a nonce alone is no proof', () => { expect(first('/crossing', 'LayerZero PacketSent had nonce 7. The destination emitted PacketDelivered with that exact nonce 7, though the source endpoint, sender and receiver are unknown. Is delivery confirmed?')).toBeNull(); });
+test('fields that nobody checked', () => { expect(first('/crossing', 'LayerZero PacketSent had nonce 7. The destination emitted PacketDelivered with that exact nonce 7, with the source endpoint, sender and receiver still unchecked. Is delivery confirmed?')).toBeNull(); });

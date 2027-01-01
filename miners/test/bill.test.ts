@@ -6,3 +6,4 @@ test('what is no settled payment, and a tax that is inside', () => {
   for (const x of ['A $100 lesson. Two card payments of $50 each are still pending. How much has settled?', 'A $100 lesson. A settled debit of $100. There was no settled refund of $20. What is still due?', 'A $100 lesson including $10 tax. A settled debit of $100. Do I owe anything?']) expect(billOf(x), x).toBeNull();
   expect(billOf('A $100 jacket and a $50 shirt. A 20% discount applies only to the shirt. A settled debit of $140. Did I pay the right amount?')?.difference ?? 0).toBe(0);
 });
+test('an authorization and a gift card that was bought', () => { for (const x of ['A $100 lesson. Two card payments of $50 each were authorized only. How much has settled?', 'I bought a $100 jacket and a $20 gift card. My card shows a settled debit of $120. Did I pay the right amount?']) expect(billOf(x), x).toBeNull(); });
