@@ -38,13 +38,18 @@ export function choose(versions: string[][], total: number, good: (text: string)
   };
   return sets.length && sets.length <= 6 && sets.every((x) => x.length) ? go(0, 0, []) : null;
 }
+/** "The pool opens late on Thursday. ... enjoy the evening hours today.": a model that is short of words fills up with "today", and the notice is for another day. "Then" has the same number of words and is right. */
+export const thatDay = (t: string, order: string): string => {
+  const DAYS = /\b(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b/; if (/\b(?:today|tonight|now)\b/i.test(order) || !DAYS.test(order)) return t;
+  let named = false; return t.split(/(?<=[.!?])(\s+)/).map((p) => { const was = named; named ||= DAYS.test(p); return was && !DAYS.test(p) ? p.replace(/ (?:today|tonight)(?=[.!?]$)/, ' then') : p; }).join('');
+};
 export const forWriter = (order: string) => order.replace(/,?\s*(?:\band\s+)?\b(?:report|list|show|state)\s+(?:every|each|all|the)\s+(?:of the\s+)?(?:checks?|constraints?|counts?|requirements?)(?:\s+(?:separately|individually|one by one))?(?=\s*[.?!]|\s*$)/i, '');
 const SHOWN = /\b(?:show|give|list|add|provide|include|state|report|verify)\b[^.?!]{0,60}\b(?:checks?|counts?|counted|verification)\b|\b(?:checks?|counts?) (?:separately|below|after)\b/i;
 const split = (t: string, by: RegExp) => t.split(by).map((x) => x.trim()).filter(Boolean);
 const COUNT: Record<string, (t: string) => number> = {
   words: (t) => (t.replace(/^\s*\d+[.)]\s+/gm, '').match(/[\p{L}\p{N}]+(?:['’.,\-/][\p{L}\p{N}]+)*/gu) ?? []).length,
   characters: (t) => [...t].length,
-  sentences: (t) => split(t.replace(/^\s*(?:[-*•–]|\d+[.)])\s+/gm, '').replace(/\b(?:Mr|Mrs|Ms|Dr|St|vs|etc|e\.g|i\.e)\.|\b[ap]\.m\.(?=\s+(?:[^\p{Lu}\d\s]|\d+\s(?:days?|nights?|hours?)\b))|\b(?:U\.S|U\.K|approx|No|Inc|Ltd|Co|min|max)\.(?=\s+[^\p{Lu}\s])/gu, '$&\u2060').replace(/\.\u2060/g, ' '), /(?<=[.!?…]["”’)]?)\s+|(?<=[。！？][」』）]?)(?![。！？」』）])|\n+/).filter((x) => /[\p{L}\p{N}]/u.test(x)).length,
+  sentences: (t) => split(t.replace(/^\s*(?:[-*•–]|\d+[.)])\s+/gm, '').replace(/\b(?:Mr|Mrs|Ms|Dr|St|vs|etc|e\.g|i\.e)\.|\b[ap]\.m\.(?=\s+(?:[^\p{Lu}\d\s]|\d+\s(?:days?|nights?|hours?)\b|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)days?\b(?!\s+(?:is|was|will|has|had|may|can|we|it|brings|marks|hours|evening|morning|remains|starts|begins))|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s\d))|\b(?:U\.S|U\.K|approx|No|Inc|Ltd|Co|min|max)\.(?=\s+[^\p{Lu}\s])/gu, '$&\u2060').replace(/\.\u2060/g, ' '), /(?<=[.!?…]["”’)]?)\s+|(?<=[。！？][」』）]?)(?![。！？」』）])|\n+/).filter((x) => /[\p{L}\p{N}]/u.test(x)).length,
   paragraphs: (t) => split(t, /\n\s*\n/).length,
   lines: (t) => split(t, /\n/).length,
   bullets: (t) => split(t, /\n/).filter((l) => /^(?:[-*•–]|\d+[.)])\s/.test(l)).length,
@@ -106,6 +111,7 @@ export const write = (q: { prompt: string }, ask: Ask): Promise<Answer> => quota
     const two = await until(began + LIMIT, 'second version', ask(rules, `${job}\n\nYour last version:\n${body}\n\nA program counted it: ${kept.map((k) => `${k.demand}: ${k.met ? 'met' : `not met, found ${k.found}${gap(k)}`}`).join('; ')}. Change only as much of the last version as is needed, so that every demand is met. ${hard ? 'Replace each named word by one without that letter.' : `Count the words one by one.${parts ? ` Now its sentences have ${(body.match(/[^.!?]+[.!?]+/g) ?? [body]).map((x) => COUNT.words!(x)).join(', ')} words.` : ''}`}`, 'demands', hard || turn ? 'strong' : 'medium')).catch(() => null), b = two ? unreport(bare(two.text, order), order) : '', k = two ? count(two, b) : [];
     if (b && miles(k) < miles(kept)) { body = b; kept = k; r = two!; again = true; }
   }
+  const right = thatDay(body, order); if (right !== body && count(r, right).every((k, i) => k.met || !kept[i]!.met)) { body = right; kept = count(r, body); }
   const base = { as_of: now(), source: `${MODEL}; the counts are from code` };
   if (!body) return { ...base, status: 'not_written', text: null, title: null, brief: 'Nothing was written.', checks: [], answer: 'Not written: the order does not say what to write. Name the kind of text, the subject and the reader.' };
   const miss = kept.filter((k) => !k.met), title = clean(str(r.title), 160) || null, open = (Array.isArray(r.open) ? r.open : []).map(str).filter((x) => x && body.includes(x)).slice(0, 4);

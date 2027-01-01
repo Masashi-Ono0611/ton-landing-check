@@ -17,7 +17,7 @@ describe('words that must stand in the text', () => {
   });
   it('takes the text out of the question', () => {
     expect(inside('Check the grammar of this sentence: "He go home."')).toBe('He go home.');
-    expect(inside('"He go home."')).toBe('"He go home."');
+    expect(inside('"He go home."')).toBe('He go home.'); // the marks belong to the question, and the positions count from the text
     expect(inside('She said "no" and left.')).toBe('She said "no" and left.');
   });
 });

@@ -99,7 +99,7 @@ export function places(text: string, words: string): number[] {
 
 /** Takes away the sentence of the question that stands before a text in quotation marks. */
 const ASKED = /^[^\n"“']{0,160}(?:grammar|spelling|proofread|typos?|punctuation|mistakes?|errors?|correct)[^\n"“']{0,120}[:?]?\s*(["“'])([\s\S]+)(["”'])\s*[.?!]?$/i;
-export const inside = (s: string) => { const own = passage(s); if (own) return own; const m = ASKED.exec(s); return m && ({ '"': '"', '“': '”', "'": "'" } as Record<string, string>)[m[1]] === m[3] ? m[2].trim() : s; };
+export const inside = (s: string) => { const own = passage(s); if (own) return own; const q = /^\s*(?:"([^"]+)"|“([^“”]+)”|'([^']+)')\s*$/.exec(s); if (q) return (q[1] ?? q[2] ?? q[3])!.trim(); const m = ASKED.exec(s); return m && ({ '"': '"', '“': '”', "'": "'" } as Record<string, string>)[m[1]] === m[3] ? m[2].trim() : s; };
 
 type Edit = { at: number; end: number; wrong: string; right: string; kind: string; why: string };
 export const grammar = (q: { text: string }, ask: Ask): Promise<Answer> => quota(async () => {

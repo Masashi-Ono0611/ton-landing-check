@@ -11,6 +11,8 @@ export function several(path: string, s: string): Each[] | null {
   return null;
 }
 export function all(list: Each[], got: Answer[], path: string): Answer {
+  // "stETH ... Lido's contract at 0xae7a...": two names of one contract are one question.
+  if (path === '/supply' && got.length === 2 && list.some((x) => /^0x/i.test(x.name)) && list.some((x) => !/^0x/i.test(x.name)) && got.every((a) => list.some((x) => /^0x/i.test(x.name) && String(a.answer).toLowerCase().includes(x.name.toLowerCase())))) return got[0]!;
   const names = list.map((x) => x.name), n = got.map((a) => (path === '/supply' && typeof a.total_supply === 'number' ? a.total_supply : NaN)), show = (x: number) => x.toLocaleString('en-US', { maximumFractionDigits: 2 }), rows = names.map((name, i) => ({ name, n: n[i]! })).filter((x) => Number.isFinite(x.n)).sort((a, b) => b.n - a.n), have = path === '/dns' && got.every((a) => typeof a.has_record === 'boolean');
   const lead = rows.length > 1 ? `Largest first: ${rows.map((r) => `${r.name} ${show(r.n)}`).join(', ')}.${rows.length === 2 ? ` ${rows[0]!.name} is larger by ${show(rows[0]!.n - rows[1]!.n)} tokens.` : ''}${rows.length < names.length ? ` No figure for ${names.filter((x) => !rows.some((r) => r.name === x)).join(', ')}.` : ''} ` : have ? `With this record: ${names.filter((_, i) => got[i]!.has_record).join(', ') || 'none'}. Without it: ${names.filter((_, i) => !got[i]!.has_record).join(', ') || 'none'}. ` : '';
   if (names.length === 2) return joined([names[0]!, names[1]!], got[0]!, got[1]!, lead);

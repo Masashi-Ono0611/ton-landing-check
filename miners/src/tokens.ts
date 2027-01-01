@@ -18,10 +18,13 @@ export const TOKENS: Record<string, Record<string, string>> = {
 };
 
 const STABLE = new Set(['USDC', 'USDT', 'DAI']);
+/** The older, bridged USDC. Its symbol is USDC or USDC.e on chain, and it is not the contract that Circle issues. */
+const BRIDGED: Record<string, string> = { polygon: '0x2791bca1f2de4661ed88a30c99a7a9449aa84174', arbitrum: '0xff970a61a04b1ca14834a43f5de4533ebddb5cc8', optimism: '0x7f5c764cbc14f9669b88837ca1490cca17c31607', base: '0xd9aaec86b65d86f6a7b5b1b0c42ffa531710b6ca', avalanche: '0xa7d7079b0fead91f3e65f86e8915cb59c1a4c664' };
+export const isBridged = (chain: string, address: string): boolean => BRIDGED[chain] === address.toLowerCase();
 
 /** Address-based, so a fake token that calls itself USDC is never priced at one dollar. */
 export function isStable(chain: string, address: string): boolean {
-  return Object.entries(TOKENS[chain] ?? {}).some(([s, a]) => STABLE.has(s) && a.toLowerCase() === address.toLowerCase());
+  return isBridged(chain, address) || Object.entries(TOKENS[chain] ?? {}).some(([s, a]) => STABLE.has(s) && a.toLowerCase() === address.toLowerCase());
 }
 
 export function tokenBySymbol(chain: string, symbol: string): string | null {
