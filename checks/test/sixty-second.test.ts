@@ -1,0 +1,17 @@
+import { expect, test } from 'vitest';
+import { includeOrRedirect, paidThenCharged } from '../src/changes.ts';
+import { inTurn } from '../src/liveness.ts';
+import { companyIn } from '../src/asked.ts';
+
+test('a payment and then a charge', () => { const q = "My US credit card issuer reports a balance of $1,875 against a $7,500 limit. A scheduled automatic payment covers 40% of that balance, after which a $225 subscription renewal posts. What utilization will the next report show if nothing else changes?"; expect(paidThenCharged(q)).toMatchObject({ utilization_pct: 18, balance: 1350 }); expect(paidThenCharged(q.replace('$225 subscription', '$225 pending subscription'))).toBeNull(); });
+test('an include becomes a redirect', () => {
+  const q = "Our sole SPF policy is 'v=spf1 include:example.net -all'. The complete policy at example.net is 'v=spf1 ip4:198.51.100.36 -all'. We plan to replace include:example.net with redirect=example.net and remove -all from the parent. How would this affect evaluation of 198.51.100.37?"; expect(includeOrRedirect(q)).toMatchObject({ status: 'unchanged', result_before: 'fail', result_after: 'fail' }); expect(includeOrRedirect(q.replace('of 198.51.100.37', 'of 198.51.100.36'))).toMatchObject({ result_after: 'pass' });
+  expect(includeOrRedirect(q.replace("198.51.100.36 -all'", "198.51.100.36 ~all'"))).toMatchObject({ status: 'changed', result_before: 'fail', result_after: 'softfail' });
+});
+test('two scores in the order of their limits', () => { const t = inTurn("A self-service jewellery repair counter requires liveness above 0.88 and facial similarity above 0.91 before returning a watch. The customer scored 0.88 and 0.91 respectively. Capture quality passed and spoof screening was clear. Does either score qualify?"); expect(t).toContain('liveness score 0.88 (threshold 0.880001)'); expect(t).toContain('face match score 0.91 (threshold 0.91000'); });
+test('the company that an entry matches', () => { expect(companyIn("Our corporate records team needs to distinguish the French food company Danone from its regional subsidiaries. Which GLEIF entry matches Danone incorporated in France, and what legal identifier, registered address, entity status, registration status and next renewal date does it contain?")).toMatchObject({ name: 'Danone', where: 'France' }); });
+test('what these two do not read', () => {
+  for (const x of ['A balance of $500 on a $1000 limit. A payment covers 40% of that balance, then a $100 statement credit posts. What is my utilization?', 'A balance of $500 on a $1000 limit. A payment covers 40% of that balance, then a $100 purchase posts. What is my utilization right after payment but before the purchase?']) expect(paidThenCharged(x), x).toBeNull();
+  for (const x of ["Our SPF is 'v=spf1 include:a.example -all'. b.example has 'v=spf1 ip4:192.0.2.1 ~all'. If we replace include:a.example with redirect=a.example and remove -all, what happens to 192.0.2.1?", "Our SPF is 'v=spf1 include:a.example -all'. a.example has 'v=spf1 ip4:192.0.2.1 ~all'. If we replace include:a.example with redirect=a.example and remove ~all from a.example but keep our -all, what happens to 192.0.2.1?"]) expect(includeOrRedirect(x), x).toBeNull();
+  const t = 'We require liveness at least 0.90 and similarity at least 0.80. For similarity and liveness, I scored 0.95 and 0.85, respectively. Did I pass?'; expect(inTurn(t)).toBe(t);
+});

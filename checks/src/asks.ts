@@ -2,7 +2,7 @@ import { postings } from './postings.ts';
 import { boundedRefund, cancelledUnits, limitMoved, mixedPeriods, outageLeftOut, partOutage, ratedBills, spfMany, splitOverhead } from './figures.ts';
 import { savedQuote, spfWalk } from './stated-facts.ts';
 import { combinedPue, splitRefund } from './portions.ts';
-import { optionalPort, allowanceLeft, exactlyOnePort, withoutRua, mustListen, fullVat, closedOvernight, eitherShare, paymentReturned, actionNeeded, bothMove, breakage, cappedEach, evenOut, freightFree, severalWeights, afterRetention, feeOfRefund, oneWeight, openAllowance, perBatch, portSpan, redirectEmpty, areaBill, challengeOpen, coolingByKw, jobsWaiting, oneOfTwoPorts, secondJob, spfAligned, waivedFee, bureaus, noDebts, owedOnCards, afterPayments, afterShare, afterTransfer, averagedDebt, cappedPart, coolingRoom, debtChange, dmarcAlign, extraHours, feeThenShare, groupRebate, includeTimeout, jobCounts, payToReach, perInvoice, pueAfter, pueCooling, revolvingOnly, shareThenUnits, someExtra, spfBeside, spfExists, spfSix, statedTests, stepsKept, thenFreight, twoCards, twoRecords, twoRates, twoWeights, usedThenShare, wholeHousing, withAllowance, withBonus, withDeposit } from './changes.ts';
+import { paidThenCharged, includeOrRedirect, optionalPort, allowanceLeft, exactlyOnePort, withoutRua, mustListen, fullVat, closedOvernight, eitherShare, paymentReturned, actionNeeded, bothMove, breakage, cappedEach, evenOut, freightFree, severalWeights, afterRetention, feeOfRefund, oneWeight, openAllowance, perBatch, portSpan, redirectEmpty, areaBill, challengeOpen, coolingByKw, jobsWaiting, oneOfTwoPorts, secondJob, spfAligned, waivedFee, bureaus, noDebts, owedOnCards, afterPayments, afterShare, afterTransfer, averagedDebt, cappedPart, coolingRoom, debtChange, dmarcAlign, extraHours, feeThenShare, groupRebate, includeTimeout, jobCounts, payToReach, perInvoice, pueAfter, pueCooling, revolvingOnly, shareThenUnits, someExtra, spfBeside, spfExists, spfSix, statedTests, stepsKept, thenFreight, twoCards, twoRecords, twoRates, twoWeights, usedThenShare, wholeHousing, withAllowance, withBonus, withDeposit } from './changes.ts';
 import { credited, refundClause } from './clauses.ts';
 import { FIAT } from './fx.ts';
 import { unreadMoney } from './money-names.ts';
@@ -152,7 +152,7 @@ export function settle(path: string, s: string, now = Date.now()): Answer | null
   if (!s || s.length > 2500) return null;
   if (['/delivery', '/shipment', '/returns', '/lock', '/fare', '/recorded', '/forecast', '/storm', '/rates', '/fx', '/price', '/stock', '/event', '/sla'].includes(path)) { const no = noSuchDay(s); if (no) return { status: 'no_such_date', source: 'the calendar', as_of: stamp(), answer: `${no} So nothing can be counted from that day. Ask again with the right date.` }; }
   switch (path) {
-    case '/credit': return paymentReturned(s) ?? evenOut(s) ?? secondJob(s) ?? bureaus(s) ?? owedOnCards(s) ?? noDebts(s) ?? wholeHousing(s) ?? twoCards(s) ?? debtChange(s) ?? afterPayments(s) ?? afterTransfer(s) ?? afterShare(s) ?? payToReach(s) ?? revolvingOnly(s) ?? averagedDebt(s) ?? withAllowance(s) ?? withBonus(s) ?? limitMoved(s) ?? leastIncome(s) ?? paydays(s) ?? moved(s) ?? noIncome(s) ?? newLimit(s) ?? cardUse(s) ?? oneCard(s) ?? scoreMoved(s);
+    case '/credit': return paidThenCharged(s) ?? paymentReturned(s) ?? evenOut(s) ?? secondJob(s) ?? bureaus(s) ?? owedOnCards(s) ?? noDebts(s) ?? wholeHousing(s) ?? twoCards(s) ?? debtChange(s) ?? afterPayments(s) ?? afterTransfer(s) ?? afterShare(s) ?? payToReach(s) ?? revolvingOnly(s) ?? averagedDebt(s) ?? withAllowance(s) ?? withBonus(s) ?? limitMoved(s) ?? leastIncome(s) ?? paydays(s) ?? moved(s) ?? noIncome(s) ?? newLimit(s) ?? cardUse(s) ?? oneCard(s) ?? scoreMoved(s);
     case '/wash': return circular(s);
     // A quotation beside its source runs from the source to the copy. Two drafts run from the first to the second.
     case '/original': return (/\b(?:quot(?:e|es|ed|ing|ation\w*)|attribut\w*|cit(?:e|es|ed|ing)|excerpt\w*|reproduc\w*|reprint\w*)\b/i.test(s) ? compared(s) : null) ?? twoVersions(s);
@@ -174,7 +174,7 @@ export function settle(path: string, s: string, now = Date.now()): Answer | null
     case '/shipment': return landing(s, now) ?? voyage(s, now) ?? workdays(s, now) ?? transit(s, now);
     case '/parcel': case '/delivery': return transit(s, now);
     case '/liveness': return challengeOpen(s) ?? twoLimits(s);
-    case '/mail': return withoutRua(s) ?? spfAligned(s) ?? redirectEmpty(s) ?? dmarcAlign(s) ?? twoRecords(s) ?? spfBeside(s) ?? spfSix(s) ?? spfExists(s) ?? includeTimeout(s) ?? spfWalk(s) ?? spfMany(s) ?? spfPair(s) ?? spfRedirect(s) ?? missingInclude(s) ?? dmarcOf(s);
+    case '/mail': return includeOrRedirect(s) ?? withoutRua(s) ?? spfAligned(s) ?? redirectEmpty(s) ?? dmarcAlign(s) ?? twoRecords(s) ?? spfBeside(s) ?? spfSix(s) ?? spfExists(s) ?? includeTimeout(s) ?? spfWalk(s) ?? spfMany(s) ?? spfPair(s) ?? spfRedirect(s) ?? missingInclude(s) ?? dmarcOf(s);
     case '/reserves': return oldest(s, now);
     case '/obligations': return clauseDue(s);
     case '/returns': return coolingOff(s, now);
