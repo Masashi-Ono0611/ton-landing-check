@@ -10,7 +10,7 @@ import { invoice } from './invoice';
 import { dns } from './names';
 import { lookupTx } from './lookup';
 import { route } from './route';
-import { gasMore } from './gasmore';
+import { NO_TEST_NET, gasMore, testNet } from './gasmore';
 import { signed } from './signed';
 import { validator } from './validator';
 import { front } from '../../checks/src/front';
@@ -238,6 +238,7 @@ export class Reader {
     try {
       // "The supply of USDT on Tron" must not get the supply on Ethereum.
       const asked = url.searchParams.get('question') ?? '', far = ONE_CHAIN.has(url.pathname) && (!url.searchParams.get('chain')?.trim() || !/\b(?:ethereum|eth)\b/i.test(asked)) ? farOnly(asked) : null;
+      const test = url.pathname === '/gas' ? testNet(asked) : null; if (test === '') return json({ ...NO_TEST_NET, as_of: new Date().toISOString() }); if (test) { const more = await gasMore(test, asked); if (more) return json(more); }
       if (far && url.pathname === '/gas') { const more = await gasMore(far, asked); if (more) return json(more); }
       if (far) return json({ status: 'chain_not_covered', checked: false, chain: far, source: 'none', as_of: new Date().toISOString(), answer: `Not checked: we do not read ${far}, and a figure of another chain would be a wrong answer. We read Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain, Avalanche and TON.` });
       const p = pair(url.pathname, asked.trim()), set = [...url.searchParams].filter(([k, v]) => !['question', 'format', 'chain', 'network', 'record_type', 'metric', 'unit'].includes(k) && v.trim());

@@ -5,12 +5,23 @@ import type { Answer } from './services';
 /** More chains for the gas price only. Each one has a free public node; the number of the chain is checked, so a wrong node never answers. */
 const MORE: Record<string, { name: string; host: string; id: number; coin: string; /** Another node than the usual public one. */ rpc?: string }> = {
   fantom: { name: 'Fantom Opera', host: 'rpcapi.fantom.network', id: 250, coin: 'FTM', rpc: 'https://rpcapi.fantom.network' },
+  sepolia: { name: 'Ethereum Sepolia (a test network)', host: 'ethereum-sepolia', id: 11155111, coin: 'test ETH' }, hoodi: { name: 'Ethereum Hoodi (a test network)', host: 'ethereum-hoodi', id: 560048, coin: 'test ETH' }, 'arbitrum sepolia': { name: 'Arbitrum Sepolia (a test network)', host: 'arbitrum-sepolia', id: 421614, coin: 'test ETH' }, 'optimism sepolia': { name: 'OP Sepolia (a test network)', host: 'optimism-sepolia', id: 11155420, coin: 'test ETH' }, 'base sepolia': { name: 'Base Sepolia (a test network)', host: 'base-sepolia', id: 84532, coin: 'test ETH' },
   gnosis: { name: 'Gnosis Chain', host: 'gnosis', id: 100, coin: 'xDAI' }, linea: { name: 'Linea', host: 'linea', id: 59144, coin: 'ETH' }, scroll: { name: 'Scroll', host: 'scroll', id: 534352, coin: 'ETH' },
   mantle: { name: 'Mantle', host: 'mantle', id: 5000, coin: 'MNT' }, celo: { name: 'Celo', host: 'celo', id: 42220, coin: 'CELO' }, sonic: { name: 'Sonic', host: 'sonic', id: 146, coin: 'S' },
   berachain: { name: 'Berachain', host: 'berachain', id: 80094, coin: 'BERA' }, cronos: { name: 'Cronos', host: 'cronos-evm', id: 25, coin: 'CRO' }, unichain: { name: 'Unichain', host: 'unichain', id: 130, coin: 'ETH' },
 };
 /** An exact amount of wei in coins: 1234n with 9 places is "0.000001234". */
 export const coinsOf = (wei: bigint, places: number): string => { const s = wei.toString().padStart(places + 1, '0'), cut = s.slice(-places).replace(/0+$/, ''); return `${s.slice(0, -places)}${cut ? `.${cut}` : ''}`; };
+/** "Ethereum's Sepolia test network", "Base Sepolia": a test network has its own price, and the one of the main network would be wrong. '' is a test network that we do not read, null is none. */
+export const testNet = (s: string): string | null => {
+  if (!/\b(?:sepolia|hoodi|holesky|amoy|fuji|testnet)\b/i.test(s) || /\b(?:compare|compared|versus|vs\.?|mainnet|cheaper|(?:lower|higher|more|less|rather)(?: expensive)? than (?:on )?\p{L})/iu.test(s)) return null;
+  s = s.replace(/\b(?:not|instead of)\s+(?:on\s+)?(?:\p{L}+\s+)?(?:sepolia|hoodi|holesky|amoy|fuji)\b/giu, ' ').replace(/(\p{L})['’]s\b/gu, '$1');
+  const on = /\b(base|arbitrum|optimism|op)[\s-]+sepolia\b/i.exec(s)?.[1]?.toLowerCase(); if (on) return `${on === 'op' ? 'optimism' : on} sepolia`;
+  const net = /\b(sepolia|hoodi)\b/i.exec(s)?.[1]?.toLowerCase(); if (!net) return '';
+  const before = /(\p{L}[\p{L}\d]*)(?:['’]s)?[\s-]+(?:sepolia|hoodi)\b/iu.exec(s)?.[1];
+  return before && !/^(?:ethereum|eth|ether|the|on|in|of|for|at|to|from|using|and|is|a|current|public|does|are|testnet|network|what|whats|how|show|get|give|me|current|check)$/i.test(before) ? '' : net;
+};
+export const NO_TEST_NET = { status: 'chain_not_covered', checked: false, source: 'none', answer: 'Not checked: we do not read this test network, and the price of its main network would be a wrong answer. Of the test networks we read Ethereum Sepolia, Ethereum Hoodi, Base Sepolia, Arbitrum Sepolia and OP Sepolia.' };
 export const gasMore = async (chain: string, asked: string): Promise<Answer | null> => {
   const c = Object.hasOwn(MORE, chain.toLowerCase()) ? MORE[chain.toLowerCase()]! : null; if (!c || /\bblock\s+#?\d|\byesterday\b|\blast (?:week|month|year)\b|\b20\d\d-\d\d-\d\d\b/i.test(asked)) return null;
   const call = (method: string, params: unknown[]) => ({ jsonrpc: '2.0', id: method, method, params }), got = await readJson<Record<string, any> | null>(c.rpc ?? `https://${c.host}-rpc.publicnode.com`, 10_000, (b) => (Array.isArray(b) ? Object.fromEntries(b.map((x) => [x.id, x.result])) : null), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify([call('eth_chainId', []), call('eth_gasPrice', []), call('eth_getBlockByNumber', ['latest', false])]) }).catch(() => null);

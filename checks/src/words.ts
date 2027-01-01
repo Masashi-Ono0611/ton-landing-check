@@ -25,6 +25,8 @@ export function material(text: string, r: Record<string, unknown>): { body: stri
   if (a === undefined || z === undefined || z + str(r.last).length <= a || (a === 0 && z + str(r.last).length >= text.length - 2)) {
     // "Tag the names, 0-based. Passage: ..." The model did not see the border, but the request names it.
     const m = /^[^\n]{0,400}?\b(?:extract|tag|mark|list|find|identify|give|pull|name|which|what)\b[^\n]{0,400}?\b(?:passage|text|sentence|paragraph|excerpt|document|article|material)\s*:\s*["“'«]?/i.exec(text);
+    // "Can you index this diary? Diary: Jo Lin mapped Fiji." The label repeats a word of the request.
+    const label = m ? null : [...text.matchAll(/[.?!]\s+(\p{Lu}[\p{L}]{2,20}):\s+["“'«]?/gu)], own = label?.length === 1 && label[0]!.index! < 500 && new RegExp(`\\b${label[0]![1]!}\\b`, 'i').test(text.slice(0, label[0]!.index!)) ? label[0]!.index! + label[0]![0].length : 0; if (own && own < text.length - 3) return { body: text.slice(own), from: own };
     return m && m[0].length < text.length - 3 ? { body: text.slice(m[0].length), from: m[0].length } : { body: text, from: 0 };
   }
   return { body: text.slice(a, z + str(r.last).length), from: a };

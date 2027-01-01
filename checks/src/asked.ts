@@ -35,6 +35,8 @@ export function nickname(text: string, a: Answer): Answer {
 /** "Is Siemens AG an active company in Germany?" asks about Siemens AG. */
 export function companyIn(text: string): { name: string; where: string } {
   const t = clean(text, 400).replace(/[?.!\s]+$/, ''), none = { name: text, where: '' };
+  // "a vendor entry for A.P. Møller - Mærsk A/S, the Danish shipping group": a name with its legal form, and a dash inside.
+  const dash = /(?<![\p{L}\d])((?:\p{Lu}[\p{L}.&]*\s+){1,4}[-–]\s+(?:\p{Lu}[\p{L}.&]*\s+){1,3}(?:A\/S|AG|SE|SA|AB|ASA|Ltd|PLC|plc|NV|Inc\.?))(?![\p{L}\d])/u.exec(t); if (dash) return { name: dash[1]!, where: '' };
   const is = /^(?:is|are)\s+(.+?)\s+(?:(?:(?:an?|the|still|currently|really|actually)\s+)+(?:real|legal|active|legitimate)|active|registered|legitimate|legit|incorporated|dissolved|in good standing)\b(?:.*?\b(?:in|of)\s+(?:the state of\s+)?(\p{Lu}[\p{L} .]*))?/iu.exec(t);
   if (is) return { name: is[1]!, where: is[2] && /^\p{Lu}/u.test(is[2]) ? is[2] : '' };
   const formal = /^what (?:is|was) the legal name of\s+(.+?)(?:['’]s\s+(?:parent|holding)(?:\s+company)?)?(?:,|\s+and\s+(?:where|who|when|what|how|does|is)\b|$)/i.exec(t); if (formal) return { name: formal[1]!, where: '' };
