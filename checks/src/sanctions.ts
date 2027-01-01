@@ -104,7 +104,7 @@ function findAs(text: string, lists: Lists): Hit[] {
   const like = q.map((w) => {
     const m = new Map<string, number>();
     if (x.by.has(w)) m.set(w, 1);
-    if (w.length >= 4) for (const k of x.by.keys()) if (Math.abs(k.length - w.length) <= 2 && k !== w && k.length >= 4) { const s = near(w, k); if (s >= 0.91) m.set(k, s); }
+    if (w.length >= 4) for (const k of x.by.keys()) if (Math.abs(k.length - w.length) <= 2 && k !== w && k.length >= 4) { const s = near(w, k); if (s >= 0.91 && !(Math.abs(k.length - w.length) === 2 && bones(k).length !== bones(w).length)) m.set(k, s); } // "Salameh" is not "Saleh": a consonant is missing
     // Short names need four consonants. With three, unrelated names look alike: "Garcia" and "Grace".
     const b = bones(w);
     if (w.length >= 5 && b.length >= (q.length <= 2 ? 4 : 3)) for (const k of x.bones.get(b) ?? []) if (k.length >= 5 && Math.abs(k.length - w.length) <= 2 && !((m.get(k) ?? 0) > SPELLING)) m.set(k, SPELLING);
