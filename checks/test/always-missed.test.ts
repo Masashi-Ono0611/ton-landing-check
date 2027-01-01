@@ -1,6 +1,8 @@
 import { fitsLink } from '../src/news.ts';
 import { described } from '../src/txrisk.ts';
 import { inTurn, liveness } from '../src/liveness.ts';
+import { readFileSync } from 'node:fs';
+import { carrier } from '../src/policies.ts';
 import { spot } from '../src/packages.ts';
 import { inUtc } from '../src/lock.ts';
 import { bothWords, headOf } from '../src/news.ts';
@@ -129,4 +131,42 @@ it('a denial is no sign of structuring', () => {
   const sign = /get past monitoring/; expect(described('The customer did not try to avoid reporting this payment.').some((x) => sign.test(x.why))).toBe(false);
   expect(described('A processor divides one salary into twelve transfers to avoid transaction monitoring.').some((x) => sign.test(x.why))).toBe(true);
   expect(described('No rush, the sender wants to avoid reporting.').some((x) => sign.test(x.why))).toBe(true);
+});
+
+it('a service names its carrier, and two towns of one country are domestic', () => {
+  const cities = JSON.parse(readFileSync(new URL('../yaml/cities.json', import.meta.url), 'utf8')), ask = (question: string, name: string, area: string) => carrier({ carrier: name, area, question }, cities);
+  expect(ask('Can I send a box of 60 x 40 x 30 cm and 9 kg by Yu-Pack from Kobe to Nara?', 'Yu-Pack', 'Kobe to Nara').status).toBe('served');
+  expect(ask('Will Japan Post take a box of 160 x 20 x 15 cm and 6 kg by Yu-Pack from Osaka to Sendai?', 'Yu-Pack', 'Osaka to Sendai').answer).toContain('add up to 195 cm');
+  expect(ask('Does USPS Priority Mail go from Boston to London?', 'USPS Priority Mail', 'Boston to London').status).not.toBe('served'); expect(ask('Does Blue Dart go to Pune?', 'Blue Dart', 'Pune').status).toBe('carrier_not_known');
+});
+
+it('reads the length of a period, not the start of another word', async () => {
+  const { lengthOf } = await import('../src/uptime.ts');
+  expect(lengthOf('12 continuous days with two separate outages').minutes).toBe(12 * 1440);
+  expect(lengthOf('two separate outages, marked partial').label).toBe('a month of 30 days'); expect(lengthOf('September 2026').minutes).toBe(30 * 1440); expect(lengthOf('1 calendar month, February 2024').minutes).toBe(29 * 1440); expect(lengthOf('10 calendar days').minutes).toBe(10 * 1440); expect(lengthOf('sept 2026').minutes).toBe(30 * 1440); expect(lengthOf('March 2026').minutes).toBe(31 * 1440); expect(lengthOf('July 2026').minutes).toBe(31 * 1440);
+});
+it('a listed person is found when one more given name is written, and a stranger is not', async () => {
+  const { sanctions } = await import('../src/sanctions.ts'), lists = JSON.parse(readFileSync(new URL('../yaml/lists.json', import.meta.url), 'utf8'));
+  const ask = (name: string) => sanctions({ name, list: 'OFAC SDN', question: '' }, lists, Date.parse('2027-01-01'));
+  expect(ask('Joaquín Archivaldo Guzmán Loera').status).toBe('similar_name_listed'); expect(ask('Joaquín Archivaldo Guzmán Loera').answer).toContain('leaves out one of the names');
+  expect(ask('Joaquin Pedro Martinez Loera').status).not.toBe('similar_name_listed');
+});
+it('the hash of a tiny text is no malware', async () => {
+  const { hash } = await import('../src/hash.ts');
+  expect((await hash({ indicator: '7110eda4d09e062aa5e4a390b0a572ac0d2c0220' }, async () => ({ KnownMalicious: 'x' }))).status).toBe('known_text');
+});
+it('an unclaimed letter is not delivered', async () => {
+  const { after } = await import('../src/asks.ts'), a = { status: 'x', answer: 'The number is valid.' };
+  expect(after('/parcel', 'Will my parcel be returned to sender if I miss delivery?', a).answer).toBe(a.answer); expect(after('/parcel', 'The letter was marked unclaimed on 31 December. Was it delivered?', a).answer).toMatch(/^No, .*that is no delivery/);
+  const { toldEvents } = await import('../src/parcel.ts');
+  expect(toldEvents('It was accepted on 21 December and marked unclaimed on 31 December.')).toMatchObject({ last: 'not collected by the receiver', done: false });
+});
+
+it('two words that turn a condition around make no equivalent texts', async () => {
+  const { counted } = await import('../src/compare.ts'), ask = (x: string, y: string) => counted('What is the Jaccard similarity of the distinct words?', x, y)?.answer ?? '';
+  expect(ask('Permission is required unless the work is public', 'Permission is required if the work is public')).toContain('not equivalent'); expect(ask('The red work is public', 'The blue work is public')).not.toContain('not equivalent'); expect(ask('Alice arrived before Bob', 'Bob arrived after Alice')).not.toContain('not equivalent');
+});
+it('a parcel that came back and was then signed for is not called undelivered', async () => {
+  const { toldEvents } = await import('../src/parcel.ts');
+  expect(toldEvents('It was returned to sender, then signed for by the recipient.')?.done).toBe(true); expect(toldEvents('It was not picked up by the courier.')?.last ?? '').not.toContain('receiver');
 });

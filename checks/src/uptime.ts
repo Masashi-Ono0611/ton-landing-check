@@ -31,10 +31,10 @@ export function lengthOf(text: string): { minutes: number; label: string; assume
   if (dates.length === 2 && dates.every(Number.isFinite) && dates[1]! >= dates[0]!) { const n = (dates[1]! - dates[0]!) / 86_400_000 + 1; return of(n, `${n} days`); }
   if (dates.length === 1 && !/\b(since|from|after|until)\b/.test(t)) return of(1, 'one day');
   if (/\b(an?|one|the|last|past|previous)[\s-]+hour\b/.test(t)) return of(1 / 24, 'one hour');
-  const n = /\b(\d+(?:\.\d+)?)[\s-]*(minutes?|mins?|hours?|hrs?|h|days?|weeks?|months?|quarters?|years?)\b/.exec(t);
+  const n = /\b(\d+(?:\.\d+)?)[\s-]*(?:(?:consecutive|continuous|calendar(?=\s+days?\b)|straight|full(?=\s+days?\b)|whole(?=\s+days?\b)|successive|running)\s+)?(minutes?|mins?|hours?|hrs?|h|days?|weeks?|months?|quarters?|years?)\b/.exec(t);
   if (n && Number(n[1]) > 0) { const u = n[2]!, days = /^mi/.test(u) ? 1 / 1440 : u[0] === 'h' ? 1 / 24 : u[0] === 'd' ? 1 : u[0] === 'w' ? 7 : u[0] === 'm' ? 30 : u[0] === 'q' ? 90 : 365; return of(Number(n[1]) * days, `${n[1]} ${u.replace(/s$/, '')}${Number(n[1]) === 1 ? '' : 's'}`); }
   if (/\bweek\b/.test(t)) return of(7, 'one week');
-  const year = Number(/\b(20\d{2})\b/.exec(t)?.[1]) || null, q = /\bq([1-4])\b/.exec(t), m = MONTHS.findIndex((x) => new RegExp(`\\b${x}[a-z]*\\b`).test(t));
+  const year = Number(/\b(20\d{2})\b/.exec(t)?.[1]) || null, q = /\bq([1-4])\b/.exec(t), m = MONTHS.findIndex((x) => new RegExp(`\\b${x}(?:uary|ruary|ch|il|e|y|ust|t|tember|ober|ember)?\\b`).test(t));
   const span = (from: number, to: number) => (Date.UTC(year ?? 2026, to, 1) - Date.UTC(year ?? 2026, from, 1)) / 86_400_000;
   if (q) return of(span(Number(q[1]) * 3 - 3, Number(q[1]) * 3), `Q${q[1]}${year ? ` ${year}` : ''}`);
   if (m >= 0) return of(span(m, m + 1), `${MONTHS[m]![0]!.toUpperCase()}${MONTHS[m]!.slice(1)}${year ? ` ${year}` : ''}`, m === 1 && !year);

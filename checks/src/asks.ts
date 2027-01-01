@@ -1,6 +1,7 @@
 import { noIncome, severalTickets, smallParcel } from './told.ts';
 import { clean, type Answer } from './errors.ts';
 import { dates } from './ontime.ts';
+import { toldEvents } from './parcel.ts';
 import { clauseDue } from './clause.ts';
 import { disruptions, dmarcOf, freeUnits, lineByLine, noticeDue, overdueDays, paydays, raised, twoLimits } from './limits.ts';
 import { coinsOf } from './pairs.ts';
@@ -221,8 +222,8 @@ export function after(path: string, s: string, a: Answer): Answer {
   if (path === '/satellite' && typeof a.snow_percent === 'number' && /\b(?:is|was) there (?:any )?snow\b/i.test(s) && !/\bno answer\b/i.test(a.answer)) { const hid = typeof a.cloud_percent === 'number' ? a.cloud_percent : 0; if (a.snow_percent >= 5 || hid < 30) return lead(`${a.snow_percent >= 1 ? `Yes, snow or ice covered ${a.snow_percent}% of the square` : 'No snow was seen'} on ${a.capture_date}, the newest usable pass${hid ? `; cloud or shadow hid ${hid}%` : ''}.`); }
   if (path === '/tx-risk' && /\bsetApprovalForAll\b/.test(s) && /\b(?:what can|what could|undo|revoke|cancel|take (?:it )?back)\b/i.test(s)) return lead('With setApprovalForAll(operator, true) the operator can move every token that you hold in that one collection, now and later, without asking again. You can stop it: send setApprovalForAll(operator, false) to the same contract. That does not bring back a token that was already moved. A market needs this approval to sell for you; a page that only shows or gives away something does not.');
   if (path === '/parcel' && /\b(?:deliver(?:y|ed)|arrived|received)\b[^.?!]*\?/i.test(s) && !/\bdelivered\b/i.test(s.replace(/[^.?!]*\?/g, ' ')) && !/\b(?:marked|shows?|status|scan\w*|says?|to)\s+(?:as\s+|is\s+)?["'‘“]?delivered\b/i.test(s)) {
-    const last = [...s.matchAll(/\b(out for delivery|dispatch\w*(?: for| to)?(?: (?:local|final|home))? delivery|customs clearance|cleared customs|held (?:at|in|by) customs|acceptance|accepted|posted|in transit|arriv\w* at (?:the )?[\w ]{0,20}(?:office|depot|hub|facility|centre|center))\b/gi)].at(-1)?.[1];
-    if (last) return lead(`No, your notes do not show a delivery: the last step that they name is "${clean(last, 60)}", and that comes before it. A delivery has an entry of its own, "delivered", with a day and often a signature.`);
+    const last = [...s.matchAll(/\b(unclaimed|returned to (?:the )?sender|out for delivery|dispatch\w*(?: for| to)?(?: (?:local|final|home))? delivery|customs clearance|cleared customs|held (?:at|in|by) customs|acceptance|accepted|posted|in transit|arriv\w* at (?:the )?[\w ]{0,20}(?:office|depot|hub|facility|centre|center))\b/gi)].at(-1)?.[1];
+    const told = toldEvents(s); if (last && !told?.done && (!/unclaimed|sender/i.test(last) || told)) return lead(`No, your notes do not show a delivery: the last step that they name is "${clean(last, 60)}", and ${/unclaimed|sender/i.test(last) ? 'that is no delivery' : 'that comes before it'}. A delivery has an entry of its own, "delivered", with a day and often a signature.`);
   }
   if (path === '/carrier' && /\bUPS\b/.test(a.answer) && !/\b(?:USPS|FedEx|DHL)\b/.test(a.answer)) a = { ...a, answer: a.answer.replace(', and the page gives no size limit that we can compare it with', '. UPS takes packages in the USA of up to 165 in (419 cm) of length plus girth and 108 in (274 cm) of length') };
   if (path === '/parcel' && /\b(?:status|supported|conclude|stage|where)\b[^.?!]*\?/i.test(s)) {
