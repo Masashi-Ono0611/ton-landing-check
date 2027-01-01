@@ -1,7 +1,7 @@
 import { noIncome, severalTickets, smallParcel } from './told.ts';
 import { clean, type Answer } from './errors.ts';
 import { dates } from './ontime.ts';
-import { dmarcOf, freeUnits, noticeDue, raised, twoLimits } from './limits.ts';
+import { disruptions, dmarcOf, freeUnits, noticeDue, overdueDays, paydays, raised, twoLimits } from './limits.ts';
 import { coinsOf } from './pairs.ts';
 import { billed, strays, workHold, yearly, landing, lockEnd, multibuy, scoreMoved, transit, oneCard, cardUse, newLimit, circular, noSuchDay, partPaid, twoVersions, uptimeOf, allowed, arrived, changeFee, monthly, morePct, paidFor, tipped, twoBooks, coolingOff, hourLock, savings, outages, overhead, publicOrNot, statement, twoSellers, variance, voyage, workdays } from './sums.ts';
 
@@ -120,11 +120,11 @@ export function settle(path: string, s: string, now = Date.now()): Answer | null
   if (!s || s.length > 2500) return null;
   if (['/delivery', '/shipment', '/returns', '/lock', '/fare', '/recorded', '/forecast', '/storm', '/rates', '/fx', '/price', '/stock', '/event', '/sla'].includes(path)) { const no = noSuchDay(s); if (no) return { status: 'no_such_date', source: 'the calendar', as_of: stamp(), answer: `${no} So nothing can be counted from that day. Ask again with the right date.` }; }
   switch (path) {
-    case '/credit': return moved(s) ?? noIncome(s) ?? newLimit(s) ?? cardUse(s) ?? oneCard(s) ?? scoreMoved(s);
+    case '/credit': return paydays(s) ?? moved(s) ?? noIncome(s) ?? newLimit(s) ?? cardUse(s) ?? oneCard(s) ?? scoreMoved(s);
     case '/wash': return circular(s);
     case '/original': return twoVersions(s);
     case '/storm': { const l = dates(s, now), t = Date.parse(iso(now)); return l.length === 1 && (l[0]!.day > t + DAY || l[0]!.day < t - DAY) && !/\b(?:now|today|tonight|tomorrow|next \d+|hurricane [A-Z]\w+)\b/.test(s) ? { status: 'out_of_range', risk_level: null, risk_score: null, source: 'none', as_of: stamp(), answer: `No storm risk for ${iso(l[0]!.day)}: ${l[0]!.day > t ? l[0]!.day > t + 7 * DAY ? 'no forecast reaches so far. A storm can be seen some days before it, so ask again in the week of that day' : 'this check reads the next 24 hours, and that day is later. Ask again the day before, or ask our weather forecast for the rain and the wind of that day' : 'we read only the risk from now on, and no past days. The check for the weather of a past day has the measured rain and temperature'}. We do not give the risk of today in its place.` } : null; }
-    case '/sla': return weighted(s) ?? tickets(s) ?? crossed(s) ?? outages(s) ?? allowed(s);
+    case '/sla': return disruptions(s) ?? weighted(s) ?? tickets(s) ?? crossed(s) ?? outages(s) ?? allowed(s);
     case '/lock': return workHold(s, now) ?? lockDays(s, now) ?? lockEnd(s, now) ?? hourLock(s, now);
     case '/fare': return severalTickets(s) ?? changeFee(s, now);
     case '/fx': return /\b(?:kilograms?|kilos?|kg|grams?|pounds? weight|tonn?es?|tons?|lit(?:re|er)s?|met(?:re|er)s?)\s+of\s+(?:US |U\.S\. |Canadian |Australian )?(?:dollars?|euros?|pounds?|yen|francs?|bank ?notes?|cash|money|USD|EUR|GBP)\b/i.test(s) ? { status: 'no_amount', converted_amount: null, source: 'none', as_of: stamp(), answer: 'Not converted: a weight is no amount of money. How much a kilogram of notes is worth depends on which notes they are. Give the amount, for example "5,000 USD in EUR". If the money lies on a scale, count the notes of each kind: one US note weighs about 1 gram, so a kilogram is about 1,000 notes.' } : null;
@@ -177,7 +177,7 @@ export function after(path: string, s: string, a: Answer): Answer {
   if (!s || s.length > 1500 || typeof a.answer !== 'string') return a; const lead = (x: string, more: Answer | object = {}): Answer => ({ ...a, ...more, answer: `${x} ${a.answer}` } as Answer);
   // "Should it cap the result at 100%?"
   if (path === '/credit' && /\bcap(?:ped|s|ping)?\b[^.?!]{0,40}\b100\s?(?:%|percent)/i.test(s)) { const use = /\bused to (\d+(?:\.\d+)?)%/.exec(a.answer)?.[1], m = [...s.matchAll(/\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d\d)?/g)].map((x) => x[0]); if (use && Number(use) > 100 && m.length === 2) return lead(`Show ${use}% and do not cap it at 100%: ${m[0]} on a limit of ${m[1]} is over the limit, and a capped value would hide that.`); }
-  if (path === '/obligations') { const n = noticeDue(s); if (n) return lead(n.say, { notice_in_time: n.ok }); }
+  if (path === '/obligations') { const n = noticeDue(s); if (n) return lead(n.say, { notice_in_time: n.ok }); const o = overdueDays(s); if (o) return lead(o.say, { overdue_days: o.days, amount_due: o.sum }); }
   // "Please show the calculation": the three sides of the box stand in the question.
   if (path === '/carrier' && /length plus girth is \d/.test(a.answer) && !/ x \(/.test(a.answer)) { const m = [...s.matchAll(/(\d+(?:\.\d+)?)\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)[\s-]*(?:inch(?:es)?|in)\b/gi)], d = m.length === 1 ? m[0]!.slice(1, 4).map(Number).sort((x, y) => y - x) : []; if (d.length) { const g = 2 * (d[1]! + d[2]!); a = { ...a, answer: a.answer.replace(/(length plus girth is )(\d+(?:\.\d+)?)( in\b)/, (all: string, x: string, n: string, z: string) => (Math.abs(Number(n) - d[0]! - g) < 1 ? `${x}${d[0]} + 2 x (${d[1]} + ${d[2]}) = ${n}${z}` : all)) }; } }
   if (path === '/quote' && typeof a.difference_percent === 'number') { const m = /\b(?:accept|allow|tolerate|limit(?: is| of)?|maximum(?: is| of)?|max|up to|at most|no more than|within)\b[^.?!\d]{0,20}(\d{1,2}(?:\.\d+)?)\s*(?:%|per ?cent)/i.exec(s); if (m && typeof a.within_limit !== 'boolean') { const ok = Math.abs(a.difference_percent) <= Number(m[1]); return lead(`${ok ? 'Within' : 'Outside'} your limit of ${m[1]}%: the quote is ${Math.abs(a.difference_percent)}% ${a.difference_percent < 0 ? 'under' : 'over'} the middle rate.`, { within_limit: ok }); } }

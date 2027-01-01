@@ -207,7 +207,8 @@ export function hostOf(text: string): string {
   try {
     host = new URL(`http://${t}`).hostname; // puts names in other scripts into their DNS form
   } catch { /* reported below */ }
-  if (!/^(?=.{1,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z0-9-]{2,63}$/.test(host)) throw new InputError(`"${text.trim()}" is not a domain name.`);
+  // "uk." with its dot is a top level domain, and a word without a dot is none.
+  if (!/^[a-z]{2,18}\.$/i.test(text.trim()) && !/^(?=.{1,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z0-9-]{2,63}$/.test(host)) throw new InputError(`"${text.trim()}" is not a domain name.`);
   return host;
 }
 

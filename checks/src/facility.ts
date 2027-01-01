@@ -154,7 +154,10 @@ export function fleet(text: string): { ok: boolean; line: string } | null {
 }
 const LIMITS = 'ASHRAE recommends 18 to 27°C at the inlet of air-cooled servers; class A1 allows 15 to 32°C';
 export async function facility(q: { facility: string; question: string }, load: () => Promise<Lulea>, now: number): Promise<Answer> {
-  const text = clean(!q.question || q.facility.includes(q.question) ? q.facility : q.question.toLowerCase().includes(q.facility.toLowerCase()) ? q.question : `${q.facility}. ${q.question}`, 1500), t = plain(text);
+  const raw = clean(!q.question || q.facility.includes(q.question) ? q.facility : q.question.toLowerCase().includes(q.facility.toLowerCase()) ? q.question : `${q.facility}. ${q.question}`, 1500);
+  // "4,800 kWh over 24 hours" next to loads in kW: the energy over the hours is the mean power.
+  const meter = [...raw.matchAll(/(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*kWh\b/gi)], over = [...raw.matchAll(/(?<![\d.,])(\d{1,4}(?:\.\d+)?)[- ]hours?\b|\bone day\b/gi)], mean = meter.length === 1 && over.length === 1 && /\d\s*kW\b/i.test(raw) && /\b(?:facility|site|data cent(?:er|re)|building|hall|campus|total)\b[^.?!]{0,60}$/i.test(raw.slice(0, meter[0]!.index)) ? Number(`${meter[0]![1]!.replace(/,/g, '')}${meter[0]![2] ?? ''}`) / Number(over[0]![1] ?? 24) : null;
+  const text = mean === null || !Number.isFinite(mean) ? raw : raw.replace(meter[0]![0], `total power ${round(mean, 3)} kW`), t = plain(text);
   if (!text) throw new InputError('Name the data centre, or give its readings.');
   const base = { facility: clean(q.facility || text, 120), power_kw: null as number | null, temperature_c: null as number | null, pue: null as number | null, observed_at: null as string | null, as_of: new Date(now).toISOString() };
   if (/lulea|wedistrict|14163174|\bc\d{1,2}[\s_-]*s(?:rv|vr)[\s_-]*\d{1,2}\b/.test(t)) return lulea(text, await load(), base);
