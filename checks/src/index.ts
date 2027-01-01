@@ -462,6 +462,13 @@ export const nameFirst = (said: string, terms: string[]): string[] => {
   return [one[0]!, ...terms].slice(0, 4);
 };
 
+/** Paths whose questions name a place, or a CVE, that another one only helps to find. */
+const BESIDE = new Set(['/recorded', '/forecast', '/temperature', '/air', '/storm', '/travel', '/satellite', '/triage', '/cve']);
+/** "Central Vienna's neighbouring capital, Bratislava, Slovakia" and "Edinburgh's neighbouring city of Glasgow": the second name is the one that is asked about. */
+export const besides = (s: string): string => {
+  const A = String.raw`(?:(?:central|downtown|greater|inner|old)\s+)?(?:\p{Lu}[\p{L}.-]*\s+){0,2}\p{Lu}[\p{L}.-]*['’]s\s+(?:neighbou?ring|adjacent|nearby|sister|twin)\s+`, KIND = String.raw`(?:(?:capital|coastal|border|smaller|larger|twin)\s+)?(?:city|town|capital|village|suburb|municipality|port|resort|island|county)`;
+  return s.replace(new RegExp(String.raw`${A}${KIND}(?:\s+of\s+|,\s+)(?=\p{Lu}\p{Ll})(?!\p{Lu}\p{L}+['’]s\b)`, 'gu'), '').replace(/\bCVE-\d{4}-\d{4,7}['’]s\s+(?:[a-z-]+\s+){0,3}counterpart\b[^,.?!]{0,40},\s+(?=CVE-)/gi, '');
+};
 /** A rule on top of the score, such as a spread, needs more than the score. */
 export const RULE = /\b(?:spreads?|cover(?:s|ed)?|over|under|handicap|bets?|wagers?|odds|market|settles?|settled|aggregate|advance[sd]?|qualif\w+|if)\b|(?:^|\s)[-+−]\d+\.5\b/i;
 export class Checker {
@@ -576,6 +583,7 @@ export class Checker {
   }
 
   private async check(pathname: string, q: URLSearchParams): Promise<Answer> {
+    if (BESIDE.has(pathname)) for (const [k, v] of [...q]) { const w = besides(v); if (w !== v) q.set(k, w); }
     if (['/recorded', '/forecast', '/delivery', '/parcel', '/lock'].includes(pathname)) for (const [k, v] of [...q]) { const w = feastDays(v); if (w !== v) q.set(k, w); }
     if (['/news', '/headlines'].includes(pathname)) for (const [k, v] of [...q]) if (/\b(?:the|US) Fed\b(?! Cup)/.test(v)) q.set(k, v.replace(/\b(?:the |US )Fed\b/g, 'the Federal Reserve'));
     if (pathname === '/profile') { const s = (q.get('question') ?? q.get('company') ?? '').trim(), m = /^(?:[Ii]s|[Dd]oes|[Dd]o|[Aa]re|[Hh]as)\s+(\p{Lu}[\p{L}\d&.' -]*?)\s+(?:bigger|larger|smaller|(?:have|got|has) more (?:staff|employees|people|workers)|employ more (?:staff|people|workers)|have fewer (?:staff|employees|people|workers))\s+than\s+(\p{Lu}[\p{L}\d&.' -]*?)(?:\s+(?:by|in terms of|in|does)\b[^.?!]*)?[?.!\s]*$/u.exec(s); if (m && !/\b(?:revenue|sales|market cap\w*|value|profit|turnover|fleet)\b/i.test(s)) { const [x, y] = await Promise.all([m[1]!, m[2]!].map((company) => quiet(this.check('/profile', new URLSearchParams({ company }))))); const both = versus(x ?? null, y ?? null, [m[1]!, m[2]!], 'employee_count', (r) => `${Number(r.employee_count).toLocaleString('en-US')} people${r.employee_count_year ? ` (${r.employee_count_year})` : ''}`, ['larger by staff', '']); if (both) return both; const gap = [x, y].findIndex((r) => r && r.status === 'found' && typeof r.employee_count !== 'number'), other = [x, y][1 - gap]; if (gap >= 0 && other && typeof other.employee_count === 'number') return { ...other, status: 'one_side_only', answer: `Not compared: the open record gives no staff number for ${m[gap + 1]}, so we do not guess which is larger. ${m[2 - gap]} has ${other.employee_count.toLocaleString('en-US')} people${other.employee_count_year ? ` by the figure of ${other.employee_count_year}` : ''}. The annual report of ${m[gap + 1]} has its number.` }; } }
