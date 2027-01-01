@@ -76,7 +76,7 @@ const APART: [RegExp, string, string][] = [
   [/sofr.*index|index.*sofr|percentile|volume/i, 'not_covered', 'We read the rate in percent, not an index value, a percentile or a volume.'],
   [/term sofr|sofr.*\b\d+[- ]?month|\d+[- ]?month.*sofr/i, 'not_covered', 'Term SOFR for 1, 3, 6 or 12 months belongs to CME and is not open data, so we do not repeat it. It is not the same as overnight SOFR or its averages: check which one your contract names.'],
   [/\b(mortgage\w*|heloc)\b/i, 'not_covered', MORTGAGE],
-  [/discount (rate|window)|primary credit|iorb|interest on reserve|treasur(?!y\s+(?:briefing|team|desk|department|memo|report|note to|spreadsheet|dashboard|review|committee|model|policy))|t-?bill|bund|gilt|yield/i, 'not_covered', 'We read the US Treasury yields for one term at a time (1, 3 or 6 months, 1 to 30 years), the real yields of TIPS, and the US discount window rate. We do not read this one. Name one term, for example "10-year Treasury yield".'],
+  [/discount (rate|window)|primary credit|iorb|interest on reserve|treasur(?!y\s+(?:analyst|analysts|manager|managers|officer|staff|unit|office|group|operations|function|colleague|colleagues|workbook|sheet|forecast|plan|planning|briefing|team|desk|department|memo|report|note to|spreadsheet|dashboard|review|committee|model|policy))|t-?bill|bund|gilt|yield/i, 'not_covered', 'We read the US Treasury yields for one term at a time (1, 3 or 6 months, 1 to 30 years), the real yields of TIPS, and the US discount window rate. We do not read this one. Name one term, for example "10-year Treasury yield".'],
   [/\blibor\b/i, 'ended', 'LIBOR is not published any more: the last US dollar settings ended in 2024. A number that looks like a current LIBOR is not one. US contracts mostly moved to SOFR, and sterling contracts to SONIA.'],
   [/euribor/i, 'not_covered', 'Euribor belongs to its administrator (EMMI) and is not open data, so we do not repeat it. The euro short-term rate (€STR) of the ECB is open, but it is not the same rate.'],
   [/\bprime\b/i, 'not_covered', 'We read the prime rate of US banks and the usual one of Canadian banks. This question seems to be about another rate.'],
@@ -183,7 +183,7 @@ const PAGES: [RegExp, string, string][] = [
 ];
 export async function rates(q: { rate: string; question?: string }, read: ReadRates = reader(), now = Date.now()): Promise<Answer> {
   // "Our UK treasury dashboard" is a team and no kind of debt.
-  const t = clean(q.rate, 300).replace(/\btreasury (?=(?:dashboard|team|desk|department|report|system|policy|model|function|page)s?\b)/gi, '');
+  const t = clean(q.rate, 300).replace(/\btreasury (?=(?:analyst|analysts|manager|managers|officer|staff|unit|office|group|operations|function|colleague|colleagues|workbook|sheet|forecast|plan|planning|dashboard|team|desk|department|report|system|policy|model|function|page)s?\b)/gi, '');
   if (!t) throw new InputError('Give "rate", for example SOFR, federal funds, ECB deposit rate or SONIA.');
   // "Our loan is SOFR plus 2.25%": the all-in rate, and the interest for some days.
   const full = q.question || t, plus = /\b((?:term |overnight )?SOFR|€STR|ESTR|SONIA|prime(?: rate)?|(?:the )?Bank Rate|federal funds(?: rate)?|EFFR)\s*(?:plus|\+)\s*(\d{1,2}(?:\.\d+)?)\s*(%|percent(?:age points)?|bps|basis points)/i.exec(full);
