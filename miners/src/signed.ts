@@ -10,7 +10,7 @@ import type { Answer } from './services';
 import { forms, readPasted, sha256, tester } from './pasted';
 import { linked, linkIn, load, type Load } from './linked';
 
-export type SignedQuery = { document: string; signature: string; signer: string; domain: string; timestamp: string; checksum: string };
+export type SignedQuery = { document: string; signature: string; signer: string; domain: string; timestamp: string; checksum: string; /** The whole request, when there is one. */ question?: string };
 /** Reads the public key that controls a wallet. `off` means that the owner has switched the key off (wallet v5 can do that). */
 export type KeyOf = (wallet: Address) => Promise<{ key: Buffer; off: boolean } | 'unknown' | null>;
 
@@ -196,6 +196,9 @@ export async function signed(q: SignedQuery, keyOf: KeyOf = readKey, byContract:
     const name = ({ 64: 'sha256', 128: 'sha512', 40: 'sha1', 32: 'md5', 96: 'sha384' } as Record<number, string>)[sum.length];
     if (!name || !/^[0-9a-f]+$/.test(sum)) throw new InputError('"checksum" is not a SHA-256, SHA-512, SHA-384, SHA-1 or MD5 value in hex.');
     if (label && label !== name) throw new InputError(`"checksum" says ${label.toUpperCase().slice(0, 20)}, but its length is that of ${name.toUpperCase()}. SHA-256, SHA-512, SHA-384, SHA-1 and MD5 can be checked.`);
+    // "a file containing exactly one zero-valued byte, hexadecimal 00": the words describe the bytes, and are not the bytes.
+    const one = /\b(?:exactly|only|just)\s+(?:one|a single|1)\s+(?:(zero|null|NUL)(?:-valued)?\s+byte|byte\b[^.?!]{0,40}?\b(?:0x|hex(?:adecimal)?\s+)([0-9a-f]{2})\b)/i.exec(`${q.question ?? ''} ${q.document} ${q.checksum}`);
+    if (one) { const b = one[1] ? 0 : parseInt(one[2]!, 16), h = createHash(name).update(new Uint8Array([b])).digest('hex'), hx = b.toString(16).padStart(2, '0'); return h === sum ? out('unchanged', null, 'checksum', `Yes, it matches: the ${name.toUpperCase()} of one byte with the value ${hx} (hex) is ${h}. That is the byte itself: an empty file and the character \"${b === 0 ? '0' : hx}\" have other checksums. This shows only that the bytes are the same, and not who made the file.`, { computed: h, checksum_matches: true }) : out('altered', false, 'checksum', `No: the ${name.toUpperCase()} of one byte with the value ${hx} (hex) is ${h}, not the value given.`, { computed: h, checksum_matches: false }); }
     const real = createHash(name).update(utf8(q.document)).digest('hex'), weak = name === 'sha1' || name === 'md5';
     if (real !== sum) return out('altered', false, 'checksum', `Changed: the ${name.toUpperCase()} of this text is ${real}, not the value given. One different space or line end is enough for that.`, { computed: real, checksum_matches: false });
     return out('unchanged', null, 'checksum', `The text is the one that the ${name.toUpperCase()} value was made from.${weak ? ` But ${name.toUpperCase()} is broken: two different texts can share a value.` : ''} A checksum does not show who wrote it. Whoever can change the text can also change a checksum that is kept next to it. So this shows "unchanged", not "genuine".`, { computed: real, checksum_matches: true });
