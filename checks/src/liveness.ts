@@ -37,7 +37,7 @@ const n2 = (n: number) => String(Math.round(n * 1000) / 1000);
 
 /** "Requires liveness above 0.90 and similarity of at least 0.88. The respective scores are 0.90 and 0.92.": each score goes next to its own limit. "Above" is more than the limit itself. */
 export function inTurn(t: string): string {
-  const A = String.raw`(above|over|more than|greater than|exceeding|at least|of at least|no less than|minimum of|>=?|≥)\s*(0?\.\d+(?!\d*\s?%)|\d{1,3}(?:\.\d+)?\s?%)`, L = String.raw`((?:passive |active )?liveness|(?:face|facial)[- ](?:match|similarity)|similarity)(?:\s+(?:score|of|is|must be|to be|scores?))*`;
+  const A = String.raw`(?:strictly\s+)?(above|over|more than|greater than|exceeding|at least|of at least|no less than|minimum of|>=?|≥)\s*(0?\.\d+(?!\d*\s?%)|\d{1,3}(?:\.\d+)?\s?%)`, L = String.raw`((?:passive |active )?liveness|(?:face|facial)[- ](?:match|similarity)|similarity)(?:\s+(?:score|of|is|must be|to be|scores?))*`;
   const r = new RegExp(String.raw`\b${L}\s+${A}\s+and\s+(?:an?\s+|the\s+)?${L}\s+${A}`, 'i').exec(t), g = /\b(?:(?:scored|got|received|achieved|recorded)\s+(?=[\d.%\s]+and\s+[\d.]+\s?%?,?\s+respectively\b)|respective(?:ly)?\b(?:\s+(?:scores?|results|values|readings|are|were))*\s*:?\s*|(?<=[.;]\s)(?:the |our |his |her |their |its )?(?:two )?(?:scores|results|values|readings)\s+(?:are|were|came back as)\s+)(0?\.\d+(?!\d*\s?%)|\d{1,3}(?:\.\d+)?\s?%)\s+and\s+(0?\.\d+(?!\d*\s?%)|\d{1,3}(?:\.\d+)?\s?%)/i.exec(t); if (!r || !g || /live/i.test(r[1]!) === /live/i.test(r[4]!)) return t;
   // "For similarity and liveness, I scored 0.95 and 0.85": another order than the limits have.
   if (/\b(?:liveness|similarity|match)\s+(?:score\s+)?and\s+(?:\w+\s+)?(?:liveness|similarity|match)\b/i.test(t.replace(r[0], ' '))) return t;
