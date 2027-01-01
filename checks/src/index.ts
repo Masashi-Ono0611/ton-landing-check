@@ -1,3 +1,5 @@
+import { complete, within } from './complete.ts';
+import { REPORTS } from './reports.ts';
 import { baseUnits, nonces, operatorSet } from './yours.ts';
 import { daysLate, eachOf, labelsIn, lastDay, mostFrequent, noText, numbered, sampled } from './many.ts';
 import { otherService } from './limits.ts';
@@ -114,7 +116,7 @@ export async function inWords(req: Request, res: Response): Promise<Response> {
 }
 /** Names of parameters that the log may hold. */
 const KNOWN = new Set(['prompt', 'target', 'image_url', 'company', 'media_url', 'claim', 'question', 'metrics', 'change', 'source', 'subject', 'ticket', 'categories', 'output', 'result', 'target_language', 'task', 'text1', 'text2', 'chain', 'code', 'content', 'fields', 'text', 'contract', 'host', 'invoice', 'ip', 'ledger', 'limit', 'order', 'po_number', 'received', 'tolerance', 'transaction', 'amount', 'asset', 'company', 'country', 'cve', 'cves', 'date', 'domain', 'downtime', 'failed_requests', 'maintenance', 'measured_uptime', 'total_requests', 'expect', 'from_currency', 'indicator', 'institution', 'interval_start', 'jurisdiction', 'list', 'location', 'message', 'name', 'node_or_zone', 'number', 'patch', 'period', 'query', 'quoted_rate', 'currency', 'rate', 'record_type', 'route_or_flight', 'service', 'symbol', 'target', 'to_currency', 'url', 'vat_number', 'vendor', 'version', 'window_hours', 'year']);
-const PATHS = ['/down', '/picture', '/write', '/rewrite', '/synthesis', '/code', '/task', '/evidence', '/search', '/lock', '/liveness', '/voice', '/landing', '/attribution', '/facility', '/reply', '/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/indicator', '/quote', '/contract', '/tx-risk', '/order', '/ledger', '/temperature', '/grammar', '/extract', '/review', '/moderate', '/sentiment', '/classify', '/entities', '/keywords', '/translate', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/ports', '/original', '/hash', '/parcel', '/regression', '/factcheck', '/answer', '/summary', '/usage', '/telegraph', '/profile', '/wash', '/signup', '/stock', '/geo', '/vessel', '/sensor', '/game', '/event', '/headlines', '/news', '/bot', '/credit', '/fare', '/returns', '/carrier', '/delivery', '/shipment', '/satellite', '/speech', '/caption', '/embed', '/media'];
+const PATHS = ['/complete', '/down', '/picture', '/write', '/rewrite', '/synthesis', '/code', '/task', '/evidence', '/search', '/lock', '/liveness', '/voice', '/landing', '/attribution', '/facility', '/reply', '/health', '/mail', '/sanctions', '/payment', '/reserves', '/cve', '/triage', '/price', '/fx', '/macro', '/forecast', '/storm', '/recorded', '/air', '/travel', '/registry', '/vendor', '/papers', '/packages', '/power', '/rates', '/patch', '/sla', '/cert', '/scan', '/ip', '/indicator', '/quote', '/contract', '/tx-risk', '/order', '/ledger', '/temperature', '/grammar', '/extract', '/review', '/moderate', '/sentiment', '/classify', '/entities', '/keywords', '/translate', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/ports', '/original', '/hash', '/parcel', '/regression', '/factcheck', '/answer', '/summary', '/usage', '/telegraph', '/profile', '/wash', '/signup', '/stock', '/geo', '/vessel', '/sensor', '/game', '/event', '/headlines', '/news', '/bot', '/credit', '/fare', '/returns', '/carrier', '/delivery', '/shipment', '/satellite', '/speech', '/caption', '/embed', '/media'];
 /** Checks that can ask the model about the facts of a question. */
 const TOLD = new Set(['/fare', '/returns', '/vessel', '/shipment', '/sensor', '/carrier', '/delivery', '/reply']);
 const CHECKERS = 4, HUNGRY = new Set(['/wash', '/profile', '/regression', '/satellite']);
@@ -138,19 +140,25 @@ export default {
     if (req.method !== 'GET') return json({ error: 'Use GET.' }, 405);
     // A person gets a page to try every miner, a program gets the list.
     if (pathname === '/' && /\btext\/html\b/.test(req.headers.get('accept') ?? '')) return env.ASSETS.fetch('https://assets.local/try');
-    if (pathname === '/') return json({ service: 'false-green', about: 'Checks what is behind a green light.', routes: PATHS.filter((p) => p !== '/reply') });
+    if (pathname === '/') return json({ service: 'false-green', about: 'Checks what is behind a green light.', routes: PATHS.filter((p) => p !== '/reply' && p !== '/complete') });
     // Only our other worker may ask for /reply, over its binding: a stranger could send an invented finding. From outside, the host is always our own.
-    if (!PATHS.includes(pathname) || (pathname === '/reply' && new URL(req.url).hostname !== 'checks.local')) return json({ error: 'Not found.' }, 404);
+    if (!PATHS.includes(pathname) || ((pathname === '/reply' || pathname === '/complete') && new URL(req.url).hostname !== 'checks.local')) return json({ error: 'Not found.' }, 404);
     try {
       const ask = (name: unknown) => env.CHECKER.get(env.CHECKER.idFromName(`checker-${name}`)).fetch(req), at = await seat(req);
       // Two large checks in one place can use up its memory. The second try sits elsewhere.
-      return await inWords(req, await (HUNGRY.has(pathname) ? ask(at).catch(() => ask(`second-${at}`)) : ask(at)));
+      return await inWords(req, await (HUNGRY.has(pathname) ? nextPlace(() => ask(at), () => ask(`second-${at}`), () => ask(`third-${at}`)) : ask(at)));
     } catch (e) {
       console.error(pathname, String(e));
       return json({ error: 'The check stopped before it had an answer. Try again.' }, 502);
     }
   },
 };
+
+/** A large check can stop in two ways: it throws, or it comes back as a 502. The next place gets the question then, after a short pause for the memory. */
+export async function nextPlace(first: () => Promise<Response>, ...rest: (() => Promise<Response>)[]): Promise<Response> {
+  const r = await first().catch((e) => { if (!rest.length) throw e; return null; }); if (r && (r.status !== 502 || !rest.length)) return r;
+  await new Promise((go) => setTimeout(go, 400)); return nextPlace(rest[0]!, ...rest.slice(1));
+}
 
 /** The same question about a text goes to the same checker, which can have its answer already. */
 async function seat(req: Request): Promise<number> {
@@ -442,8 +450,10 @@ export class Checker {
     const { pathname, searchParams: q } = new URL(req.url), hours = hoursFor(pathname, q);
     // Only another checker can ask this: the entry above lets no such path in.
     if (pathname === '/budget') { const sum = await add(this.store as Sums, Number(q.get('add')) || 0); /* Only the number, no text of a question. */ console.log(`neurons today: ${Math.round(sum)}`); return Response.json({ sum }); }
+    // Our other worker read the chain, and the same last step looks at its answer.
+    if (pathname === '/complete') { const own = { status: q.get('status') ?? '', answer: q.get('answer') ?? '', held: q.get('data') ?? '' } as Answer; return Response.json(await within(complete(q.get('for') ?? '', q.get('question') ?? '', own, this.ask), 9_000).catch((e) => { console.error('complete', String(e)); return {}; })); }
     try {
-      return json(hours ? await memo(this.store, await keyOf(pathname, q, this.env.VERSION?.id), hours, () => this.sure(pathname, q)) : await this.sure(pathname, q), 200, pathname);
+      return json(hours ? await memo(this.store, await keyOf(pathname, q, this.env.VERSION?.id), hours, () => this.whole(pathname, q)) : await this.whole(pathname, q), 200, pathname);
     } catch (e) {
       if (e instanceof InputError) {
         // Only the shape of each value: a for letters, 0 for digits, and the length. The message can repeat a value, so it stays out.
@@ -510,6 +520,12 @@ export class Checker {
 
   /** The full question can hold facts that no field holds. Then the answer starts with what follows from them, and our own finding comes after it. */
   /** Our code worked out an answer, but a third of the numbers of the question is not in it. Then a model reads the question again, and its numbers are repeated by code. */
+  private async whole(pathname: string, q: URLSearchParams): Promise<Answer> {
+    const said = [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].sort((x, y) => y.length - x.length)[0] ?? '', began = Date.now(), a = await this.sure(pathname, new URLSearchParams(q));
+    const more = pathname === '/reserves' ? `All signed reports that we hold: ${REPORTS.map((r) => `${r.asset}: reserves ${r.reserves} ${r.unit}, tokens ${r.circulation}, day ${r.as_of}, signed ${r.signed} by ${r.firm}`).join('; ')}.` : '';
+    // The caller waits for the first answer already. This step gets the time that is left, and no more.
+    return within(complete(pathname, Date.now() - began > 12_000 ? '' : said, a, this.ask, more), 9_000).catch((e) => { console.error('complete', pathname, String(e)); const { held: _, ...own } = a as Answer & { held?: unknown }; return own as Answer; });
+  }
   private async sure(pathname: string, q: URLSearchParams): Promise<Answer> {
     const a = await this.check(pathname, q), want = Object.hasOwn(SECOND, pathname) ? SECOND[pathname]! : null, told = want ? [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].sort((x, y) => y.length - x.length)[0] ?? '' : '';
     if (!want || !story(told) || told.length > 3000 || a.status === 'from_your_facts') return a;

@@ -19,9 +19,9 @@ describe('the facts of the question', () => {
 describe('the memory of the model', () => {
   it('answers the same question once', async () => {
     const kept = new Map<string, unknown>(), store = { get: async (k: string) => kept.get(k), put: async (k: string, v: unknown) => void kept.set(k, v), deleteAll: async () => kept.clear(), getAlarm: async () => null, setAlarm: async () => {} }, asked: string[] = [];
-    const c = new Checker({ storage: store }, model({ facts: ['30 minutes from midnight'], steps: [], answer: 'Yes, it looks automated.', decided: true }, asked)), q = 'An account posts every 30 minutes from midnight to midnight, for 40 days, and every post has the same link. Is it a bot?';
+    const c = new Checker({ storage: store }, model({ facts: ['30 minutes from midnight'], steps: [], answer: 'Yes, it looks automated.', decided: true, missing: [] }, asked)), q = 'An account posts every 30 minutes from midnight to midnight, for 40 days, and every post has the same link. Is it a bot?';
     const go = async () => (await (await c.fetch(new Request(`https://x.test/bot?${new URLSearchParams({ account: '?', question: q })}`))).json()) as Record<string, unknown>;
-    const [a, b] = [await go(), await go()]; expect(a.status).toBe('from_your_facts'); expect(b.answer).toBe(a.answer); expect(asked).toHaveLength(1);
+    const [a, b] = [await go(), await go()]; expect(a.status).toBe('from_your_facts'); expect(b.answer).toBe(a.answer); expect(asked).toHaveLength(2); // the answer, and the last step that looks for an open part
   });
 });
 describe('a question about a game', () => {

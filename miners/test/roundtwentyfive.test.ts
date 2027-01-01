@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import { manyCalls, portion } from '../src/farm.js';
 import { reverse6 } from '../src/names.js';
+import { signed } from '../src/signed.js';
+import { sha256 } from '../src/pasted.js';
 
 it('the reverse name of an IPv6 address', () => {
   expect(reverse6('2001:4860:4860::8888')).toBe('8.8.8.8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.6.8.4.0.6.8.4.1.0.0.2.ip6.arpa');
@@ -20,4 +22,11 @@ it('lost work and a fixed charge are parts of the income', () => {
   expect(portion('3% of the shares were rejected. How much is lost?', day)).toMatchObject({ lost_btc_per_day: 0.00018 });
   expect(portion('A fixed charge of 30,000 satoshis daily: what percentage of the income?', day)).toMatchObject({ charge_percent_of_income: 5 });
   for (const q of ['What is my net profit if 3% is lost?', 'The pool takes 3%. What is left?', '98% of shares are accepted and the rest rejected. How much income is lost?', 'My pool accepted 98% and rejected the rest. How much income did I lose?', 'At 99% uptime how much income is lost to downtime?']) expect(portion(q, day)).toBe(day);
+});
+const sum = (document: string, of: string) => signed({ document, checksum: sha256(of), signature: '', signer: '', domain: '', timestamp: '' });
+it('a description around the text is not the text', async () => {
+  const abc = 'abcdefghijklmnopqrstuvwxyz';
+  for (const d of [`exactly the lowercase ASCII alphabet ${abc} without a newline`, `the text "${abc}" and nothing else`, `${abc} without a trailing newline`, `the text is ${abc}`]) expect((await sum(d, abc)).answer).toMatch(/^Yes, it matches/);
+  // A word that describes nothing belongs to the text, so the text was changed.
+  for (const d of ['abc 2', 'the abc', 'release-1 beta', 'pay 100 euros to Anna', 'pay 100 euros today']) expect((await sum(d, d === 'the abc' ? 'abc' : d.split(' ').slice(0, -1).join(' '))).answer).toMatch(/^Changed/);
 });

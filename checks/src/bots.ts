@@ -41,6 +41,7 @@ async function hackerNews(name: string): Promise<Facts | null> {
   return { place: 'Hacker News', name, url: `https://news.ycombinator.com/user?id=${name}`, total: u.submitted?.length ?? null, made: u.created * 1000, followers: null, follows: null, says: bio ? `its description says "${bio}"` : null, posts: (r?.hits ?? []).map((h) => ({ at: h.created_at_i * 1000, text: clean((h.title ?? h.comment_text ?? '').replace(/<[^>]+>/g, ' '), 600), link: !!h.url, reply: !!h.parent_id })) };
 }
 
+const span = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)} seconds` : ms < 90 * 60_000 ? `${Math.round(ms / 60_000)} minutes` : ms < 2 * DAY ? `${round(ms / 3_600_000, 1)} hours` : `${round(ms / DAY, 1)} days`);
 /** The signals of the posts. A person sleeps, waits for different times and does not write the same text again. */
 export function measure(f: Pick<Facts, 'posts' | 'made' | 'total' | 'followers' | 'follows'>, now: number): Signal[] {
   const p = [...f.posts].filter((x) => Number.isFinite(x.at)).sort((a, b) => b.at - a.at), out: Signal[] = []; if (p.length < 2) return out;
@@ -48,6 +49,9 @@ export function measure(f: Pick<Facts, 'posts' | 'made' | 'total' | 'followers' 
   out.push({ name: 'posts per day', value: `${round(rate, 1)} over the last ${p.length} posts`, points: rate > 150 ? 0.3 : rate > 60 ? 0.2 : rate > 25 ? 0.08 : 0 });
   // A person sleeps: the hours of the day in which nothing was written, over at least three days.
   if (p.length >= 30 && days >= 2.5) { const by = Array.from({ length: 24 }, (_, h) => p.filter((x) => new Date(x.at).getUTCHours() === h).length); let best = 0, from = 0; for (let h = 0; h < 24; h++) { let n = 0; while (n < 24 && by[(h + n) % 24] === 0) n++; if (n > best) { best = n; from = h; } } out.push({ name: 'quiet hours', value: best ? `${best} hour${best === 1 ? '' : 's'} in a row of each day without a post (from ${String(from).padStart(2, '0')}:00 UTC)` : 'none: each hour of the day has a post', points: 0 }); }
+  else if (p.length >= 15) out.push({ name: 'quiet hours', value: `not measured: the posts cover only ${span(days * DAY)}, and a habit needs 30 posts over two and a half days`, points: 0 });
+  // The spread of the pauses, so that a reader sees more than one share.
+  if (gaps.length >= 8) { const g = [...gaps].sort((a, b) => a - b), at = (s: number) => { const k = (g.length - 1) * s, lo = Math.floor(k); return span((g[lo]! + (g[Math.ceil(k)]! - g[lo]!) * (k - lo)) * 1000); }; out.push({ name: 'pauses between posts', value: `median ${at(0.5)}, the middle half from ${at(0.25)} to ${at(0.75)}, the longest ${at(1)}`, points: 0 }); }
   // Regular pauses: how many gaps are nearly the same as the usual gap, or lie on a full number of five minutes.
   const mid = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)]!, same = mid > 50 ? gaps.filter((g) => Math.abs(g - mid) <= Math.max(5, mid * 0.03)).length / gaps.length : 0;
   if (p.length >= 15) { out.push({ name: 'equal pauses', value: `${Math.round(same * 100)}% of the pauses are nearly the same`, points: same > 0.6 ? 0.35 : same > 0.35 ? 0.2 : same > 0.2 ? 0.08 : 0 });

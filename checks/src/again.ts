@@ -42,6 +42,17 @@ export function repeated(text: string, known: Set<number>): Set<number> | null {
   }
   return have;
 }
+/** Fixed units that need no source, each only when the text speaks of them: number words, the hours of a day, satoshis of a bitcoin, gwei of a coin, and a percentage as a fraction. */
+export function units(text: string): Set<number> {
+  const t = even(text), k = new Set<number>(), num = (w: string) => (/\d/.test(w) ? Number(w) : WORDS.indexOf(w.toLowerCase())), say = WORDS.slice(1).join('|');
+  const WHOLE = '(?<![\\w.-])(?<!\\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|and)[ -])'; // "twenty-one million" holds no "one million"
+  for (const m of t.matchAll(new RegExp(`${WHOLE}(${say})\\b`, 'gi'))) k.add(num(m[1]!));
+  for (const [w, n] of [['thousand', 1e3], ['million', 1e6], ['billion', 1e9]] as const) for (const m of t.matchAll(new RegExp(`${WHOLE}(\\d+(?:\\.\\d+)?|${say}|an?)[ -]${w}\\b`, 'gi'))) k.add(Number(((/^an?$/i.test(m[1]!) ? 1 : num(m[1]!)) * n).toPrecision(12)));
+  if (/\b(?:hours?|hourly|daily|per day|a day|each day)\b/i.test(t)) k.add(24); if (/\bminutes?\b/i.test(t)) k.add(60); if (/\b(?:seconds?|TH\/s|PH\/s|EH\/s)(?!\w)/i.test(t)) { k.add(3600); k.add(86400); } if (/\bweek(?:s|ly)?\b/i.test(t)) k.add(7); if (/\b(?:annual\w*|yearly|per year|a year|months)\b/i.test(t)) k.add(12);
+  if (/\b(?:BTC|bitcoin|satoshis?|sats?)\b/i.test(t)) for (const n of [1e8, 1e-8]) k.add(n); if (/\bg?wei\b|\bgas\b/i.test(t)) for (const n of [1e9, 1e-9]) k.add(n); if (/\b[TPE]H\b/.test(t)) k.add(1000);
+  for (const m of t.matchAll(/(\d+(?:\.\d+)?)\s*(?:%|percent|per cent)/g)) for (const n of [+m[1]! / 100, 100 - +m[1]!, 1 - +m[1]! / 100]) k.add(Number(n.toPrecision(12)));
+  return k;
+}
 /** The numbers that the question holds or that follow from it without a sum: words, percents, spans of days and days after a date. */
 export function given_(text: string): Set<number> {
   const t = even(text), k = new Set([...numbers(t), 0, 1, 24, 60, 100]); for (const n of between(text)) k.add(n);
