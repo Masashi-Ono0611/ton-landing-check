@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { afterTransfer, averagedDebt, groupRebate, jobCounts, shareThenUnits, withDeposit } from '../src/changes.ts';
+import { afterShare, afterTransfer, averagedDebt, groupRebate, jobCounts, shareThenUnits, withDeposit } from '../src/changes.ts';
 
 it('adds a transfer and its fee', () => {
   const q = 'My US credit card carries a $1,260 balance on a $4,200 line. A balance transfer adds $700 plus a fee equal to 3% of the transferred amount. Assuming no other activity, what utilization will the issuer report?';
@@ -25,4 +25,8 @@ it('averages a quarterly payment', () => {
 it('keeps the deposit of what was not returned', () => {
   const q = 'A private order for bottled water authorizes 75 crates at USD 12 each, with a refundable USD 3 charge per crate. We immediately returned 50 empty crates for full deposit credit. The supplier billed USD 1,125 without tax. What balance is supported?';
   expect(withDeposit(q)).toMatchObject({ expected_total: 975, difference: 150, deposit_still_held: 75 }); for (const x of [q.replace('returned 50 empty crates', 'returned 50 empty bottles'), q.replace('returned 50', 'returned 90'), q.replace('50 empty crates', '50 damaged crates'), '10 bottles at USD 12 each, with a refundable USD 3 deposit per bottle. We returned 5 bottles for full refund. Billed USD 75. Is that correct?']) expect(withDeposit(x), x).toBeNull();
+});
+it('pays a share of the balance', () => {
+  const q = 'My US credit card has a $7,200 limit and a reported balance of $2,880. I plan to pay off one quarter of that balance. What utilization percentage will remain after the payment, assuming no additional charges?';
+  expect(afterShare(q)).toMatchObject({ utilization_pct: 30, utilization_before_pct: 40, balance: 2160 }); for (const x of [q.replace('one quarter of that balance', 'one quarter of my limit'), q.replace('I plan', 'I already paid $100. I plan')]) expect(afterShare(x), x).toBeNull();
 });

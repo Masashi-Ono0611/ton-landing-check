@@ -31,3 +31,11 @@ it('takes a forged feed as an attack, and a town with its own standard time as l
   const { twoEnds } = await import('../src/reckon.ts'), { readFileSync } = await import('node:fs'), cities = JSON.parse(readFileSync(new URL('../yaml/cities.json', import.meta.url), 'utf8'));
   expect(Object.values(twoEnds('A guided electric scooter tour in Seoul reserves my scooter until 19:35 Korea Standard Time on 1 January 2027 and guarantees the rental price until 19:05 that evening. It is 09:40 UTC and no ticket exists. When must I act to keep both?', cities, Date.parse('2027-01-01T11:00:00Z'))!.minutes_left as Record<string, number>).sort((a, b) => a - b)).toEqual([25, 55]);
 });
+it('reads wrong spoken digits and a parcel that is held back', () => {
+  expect(twoLimits('A self-service tool hire counter requires liveness of at least 0.91, facial similarity of at least 0.89 and a successful randomized spoken-number challenge. Scores were 0.96 and 0.94, image quality passed, but the spoken digits were incorrect. Should equipment be released automatically?')?.verdict ?? 'review').not.toBe('pass');
+  expect(toldEvents("It was accepted on 22 December 2026, reached the delivery office on 28 December and was marked temporarily withheld because the recipient's name did not match the mailbox on 31 December.")!.last).toMatch(/^held back/);
+});
+it('keeps a call on hold and another code apart from the parcel and the challenge', () => {
+  expect(toldEvents('My parcel was delivered. Customer service put me on hold. Has it arrived?')!.last).toBe('delivered'); expect(toldEvents('My parcel was put on hold because of bad weather, then delivered. Did it arrive?')!.last).toBe('delivered');
+  expect(twoLimits('Liveness and similarity: liveness of at least 0.85, similarity of at least 0.90 and a successful blink challenge. Scores were 0.92 and 0.95. The blink challenge passed. The typed code was wrong during an earlier login. Approve?')?.verdict ?? 'none').not.toBe('fail');
+});
