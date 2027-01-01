@@ -66,7 +66,7 @@ export function payment(q: { number: string; institution: string }, known: Liste
     if (!ibanOk(s)) return bad('an IBAN', 'the check digits do not match, so at least one character is wrong.', { country });
     if (!shape(format).test(s.slice(4))) return bad('an IBAN', `the check digits match, but ${country} does not use letters and digits in this order.`, { country });
     const bank = s.slice(4).match(/^[A-Z]{4}/)?.[0] ?? (country === 'IT' || country === 'SM' ? s.slice(5, 10) : BANK_DIGITS[country] ? s.slice(4, 4 + BANK_DIGITS[country]!) : null);
-    return out('IBAN', true, 'well_formed', `The IBAN is well formed: ${need} characters for ${country}, and the check digits match (the whole number leaves 1 when it is divided by 97).${country === 'IT' || country === 'SM' ? ` The letter ${s[4]} behind the two check digits belongs there: it is the national check character.` : ''}${bank ? ` It names the bank with the code ${bank}.` : ''}${claim} ${NOT_PROOF}`, { country, bank_code: bank });
+    return out('IBAN', true, 'well_formed', `The IBAN is well formed: ${need} characters for ${country}, and the check digits match (the whole number leaves 1 when it is divided by 97). You can store it without the spaces; we do not repeat the number here.${country === 'IT' || country === 'SM' ? ` The letter ${s[4]} behind the two check digits belongs there: it is the national check character.` : ''}${bank ? ` It names the bank with the code ${bank}.` : ''}${claim} ${NOT_PROOF}`, { country, bank_code: bank });
   }
   if (kind === 'BIC' || /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(s)) {
     if (!isCountry(s.slice(4, 6))) return bad('a BIC', `${s.slice(4, 6)} is not a country code.`);

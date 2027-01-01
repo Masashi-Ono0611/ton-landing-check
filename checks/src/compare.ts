@@ -69,7 +69,9 @@ export function counted(question: string, first: string, second: string): Exact 
 const WEAK: string[] = ['all', 'every', 'each', 'some', 'most', 'many', 'few', 'none', 'always', 'sometimes', 'often', 'must', 'shall', 'may', 'might', 'should', 'only'];
 /** Two sentences that are equal but for "all" and "some" share nearly every word and do not claim the same. */
 export function scope(a: string, b: string): string {
+  const ORDER = /\b(?:before|after|then)\b/i; if (ORDER.test(a) && ORDER.test(b)) return ' Both texts set an order of steps, and a count of shared words does not see the order: the same words can give the opposite sequence. Compare which step comes first in each.';
   const w = (s: string): string[] => s.toLowerCase().match(/\p{L}+/gu) ?? [], x = w(a), y = w(b), p = x.filter((t) => WEAK.includes(t) && !y.includes(t)), q = y.filter((t) => WEAK.includes(t) && !x.includes(t)); if (p.length !== 1 || q.length !== 1) return '';
+  if ([['all', 'every', 'each'], ['must', 'shall']].some((same) => same.includes(p[0]!) && same.includes(q[0]!))) return '';
   const wide: string[] = ['all', 'every', 'each'], less = ['some', 'most', 'many', 'few'], one = wide.includes(p[0]!) && less.includes(q[0]!), two = wide.includes(q[0]!) && less.includes(p[0]!);
   return ` The words do not show the meaning: one text says "${p[0]}" and the other "${q[0]}", so they do not claim the same.${one || two ? ` "${one ? q[0] : p[0]}" does not guarantee "${one ? p[0] : q[0]}".` : ''}`;
 }
