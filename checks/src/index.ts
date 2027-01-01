@@ -240,8 +240,9 @@ export const placeIn = (s: string): string | null => {
   const asks = s.match(/[^.?!]*\?/g)?.join(' ') ?? '', find = (t: string) => [...new Set(names_(t))], a = find(asks), b = a.length ? a : find(s); return b.length === 1 ? b[0]! : null;
 };
 const names_ = (s: string): string[] => {
+  s = s.replace(/(?<=\p{L}{3})\.\s+(?=\p{Lu})/gu, '; '); // "in Anchorage, Alaska, USA. Across the next hours"
   const all = [...s.matchAll(/\b(?:in|at|for|near|around|over|visiting|to)\s+(?:the\s+|downtown\s+|central\s+)?(\p{Lu}[\p{L}'’.-]*(?:(?:,\s*|\s+)(?:(?:of|de|la|del|am|upon)\s+)?\p{Lu}[\p{L}'’.-]*)*)/gu)].map((m) => m[1]!.replace(/[.,'’]+$/, ''));
-  return all.filter((x) => !/^(?:January|February|March|April|May|June|July|August|September|October|November|December|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Celsius|Fahrenheit|UTC|GMT|AQI|US|EPA|WHO|PM|NWS|NOAA)\b/.test(x));
+  return all.filter((x) => !/^(?:January|February|March|April|May|June|July|August|September|October|November|December|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Celsius|Fahrenheit|UTC|GMT|AQI|US|EPA|WHO|PM|NWS|NOAA|MET Norway|Met Office|National Weather Service)\b/.test(x));
 };
 /** Countries by their names with a capital: "of Spain", "Zimbabwe". */
 export const countriesIn = (t: string): string[] => { t = t.replace(/\b(Hong Kong|Macao|Macau)\s*(?:SAR)?\s*(?:,\s*(?:PR\s+)?China\b|\(\s*China\s*\)|,?\s+SAR\b)/g, '$1'); /* the World Bank writes "Hong Kong SAR, China", and that is one place */ const s = /\p{Lu}/u.test(t) ? t.replace(/(?<=\p{Ll}{3})\.\s+(?=\p{Lu})/gu, '; ') : ' '; // a new sentence starts a new name

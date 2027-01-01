@@ -205,7 +205,10 @@ export function nameIn(text: string, lists: Lists): string | null {
   return [...new Set(cands)].map((c) => ({ c, s: score(c) })).sort((a, b) => b.s - a.s || words(b.c).length - words(a.c).length || b.c.length - a.c.length)[0]!.c;
 }
 
+/** "Viktor Yanukovych’s former prime minister, Mykola Azarov" is a question about Azarov. Both names must be whole. */
+export const withoutKin = (t: string): string => t.replace(/(?:\p{Lu}[\p{L}-]+\s+){1,3}\p{Lu}[\p{L}-]+['’]s\s+(?:(?:former|late|close|longtime|one-time)\s+)?(?:prime minister|foreign minister|defen[cs]e minister|minister|associate|aide|deputy|partner|assistant|adviser|advisor|successor|predecessor|spokesman|spokeswoman|lawyer|brother|sister|son|daughter|wife|husband),?\s+(?=\p{Lu}[\p{L}-]+\s+\p{Lu}[\p{L}-]+)/gu, '');
 export function sanctions(q: { name: string; list: string; question?: string }, lists: Lists, now: number): Answer {
+  q = { ...q, name: withoutKin(q.name), ...(q.question && { question: withoutKin(q.question) }) };
   const sent = q.name.trim(), picked = nameIn(sent, lists), text = picked ?? sent;
   if (!text) throw new InputError('Give "name": a person, a company, a ship or a wallet address.');
   if (text.length > 200) throw new InputError('"name" is too long.');
@@ -323,6 +326,7 @@ function alone(q: { name: string; list: string; question?: string }, lists: List
   return { ...a, status: 'one_letter_from_a_listed_name', listed: null, matched: null, nearest: near_.name, answer: `Not cleared: "${a.query}" is on no list as it is written, but it is ${words(String(a.query ?? q.name)).join('') === words(near_.name).join('') ? 'only a space' : 'one letter'} away from "${near_.name}", which is on ${TITLE[near_.entry.l]}${near_.entry.g ? ` under ${near_.entry.g}` : ''}. That can be a typing error, or a name made to look alike. Do not pay before you have the exact legal name and the register number. This compares names only.` };
 }
 export function screen(q: { name: string; list: string; question?: string }, lists: Lists, now: number): Answer {
+  q = { ...q, name: withoutKin(q.name), ...(q.question && { question: withoutKin(q.question) }) };
   // "the UN Security Council's ISIL and Al-Qaida sanctions list" is the name of a list, and not a name to look for.
   const bare = (t: string) => t.replace(/\b(?:(?:UN|United Nations)\s+)?(?:Security Council(?:['’]s)?\s+)?(?:ISIL|ISIS|Da['’]?esh)(?:\s*\([^)]{1,20}\))?\s*(?:,|and|&)\s*Al[- ]Qa(?:['’]?i|e)da\s+(?:sanctions?\s+)?(?:list|regime|committee)\b/gi, 'UN sanctions list'); q = { ...q, name: bare(q.name), ...(q.question !== undefined && { question: bare(q.question) }) };
   const whole = alone(q, lists, now), field = q.name.trim(), full = q.question?.trim() || '', from = namesOf(field) ? field : !field || field.length > 60 || full === field ? full : ''; const n = from ? namesOf(from) : null; if (!n) return whole;
