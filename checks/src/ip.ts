@@ -75,8 +75,24 @@ export function asked(question: string, x: { ip: string; special: string | null;
   return { lead, note, bad };
 }
 
+/** Address ranges that the two large search engines publish so that others can check their crawlers. */
+const CRAWLERS = [{ name: 'Googlebot', by: 'Google', asn: 15169, url: 'https://developers.google.com/static/search/apis/ipranges/googlebot.json' }, { name: 'Bingbot', by: 'Microsoft Bing', asn: 8075, url: 'https://www.bing.com/toolbox/bingbot.json' }];
+type Ranges = { creationTime?: string; prefixes?: { ipv4Prefix?: string; ipv6Prefix?: string }[] };
+/** True when the address lies in the range "157.55.39.0/24". */
+export function inRange(ip: string, range: string): boolean {
+  const [net, len] = range.split('/'); try { const a = address(ip).at, b = address(net!).at, n = Number(len); return a.bits === b.bits && n >= 0 && n <= a.bits && a.n >> BigInt(a.bits - n) === b.n >> BigInt(a.bits - n); } catch { return false; }
+}
+/** "Does any public list name this address as a web crawler?" Null when the question does not ask it. */
+async function crawler(d: Answer, question: string, open: Open): Promise<Answer | null> {
+  if (!/\b(?:crawlers?|spiders?|search (?:engine )?bots?|googlebot|bingbot|indexing bots?)\b/i.test(question) || d.status === 'not_public' || typeof d.ip !== 'string') return null;
+  const all = await Promise.all(CRAWLERS.map(async (c) => ({ c, list: await cached(open, `crawler ${c.name}`, 86_400, async () => { const r = await grabJson<Ranges>(c.url, {}, 20, 2); if (!r?.prefixes?.length) throw new UpstreamError('no list'); return r; }).catch(() => null) })));
+  const read = all.filter((x) => x.list), hit = read.find((x) => x.list!.prefixes!.some((p) => inRange(d.ip as string, p.ipv4Prefix ?? p.ipv6Prefix ?? ''))), names = (l: typeof all) => l.map((x) => `${x.c.name} (${x.c.by})`).join(' and '), lost = all.filter((x) => !x.list);
+  if (!read.length) return null; const asked_ = /\bgooglebot\b/i.test(question) ? 'Googlebot' : /\bbingbot\b/i.test(question) ? 'Bingbot' : null, other = !!hit && !!asked_ && hit.c.name !== asked_;
+  const range = hit?.list!.prefixes!.map((p) => p.ipv4Prefix ?? p.ipv6Prefix ?? '').find((p) => inRange(d.ip as string, p));
+  return { ...d, crawler: hit ? hit.c.name : null, crawler_lists_read: read.map((x) => x.c.url), answer: `${hit ? `${other ? `No, not ${asked_}, but another crawler` : 'Yes'}: ${d.ip} is on the list of ${hit.c.name} addresses that ${hit.c.by} itself publishes (range ${range}, list of ${String(hit.list!.creationTime ?? 'an unknown day').slice(0, 10)}, ${hit.c.url}). So the traffic belongs to a search engine, and not to a human reader. That is a category and no judgement: a crawler is not an attacker` : `No: ${d.ip} is not in the address ranges that ${names(read)} publish for their crawlers. That does not prove a human visitor: most other crawlers publish no list, and a browser name in a log can be faked`}.${lost.length ? ` The list of ${names(lost)} could not be read now.` : ''} ${d.answer}` };
+}
 export async function ip(q: { ip: string; question?: string }, open: Open = new Map(), now = Date.now()): Promise<Answer> {
-  const d = await look(q, open, now), more = q.question ? asked(q.question, { ip: d.ip as string, special: d.status === 'not_public' ? d.answer : null, verdict: d.verdict as string }) : null;
+  const first = await look(q, open, now), d = q.question ? await crawler(first, q.question, open) ?? first : first, more = q.question ? asked(q.question, { ip: d.ip as string, special: d.status === 'not_public' ? d.answer : null, verdict: d.verdict as string }) : null;
   if (!more) return d;
   if (!more.bad || d.malicious) return { ...d, answer: `${more.lead}${d.answer}${more.note}` };
   return { ...d, status: 'your_data', verdict: 'malicious by your data', malicious: true, risk_score: 85, answer: `${more.lead}The lists alone would give less. ${d.answer.replace(/^[^:]*: /, '')}${more.note}` };

@@ -28,7 +28,7 @@ import { quote } from './quote.ts';
 import { voice } from './voice.ts';
 import { lock } from './lock.ts';
 import { namesIn, search } from './search.ts';
-import { evidence } from './evidence.ts';
+import { asked, evidence } from './evidence.ts';
 import { fareTerms, returnTerms } from './terms.ts';
 import { stale } from './stale.ts';
 import { direction } from './direction.ts';
@@ -850,7 +850,7 @@ export class Checker {
     else if (pathname === '/picture') { a = await picture({ image_url: get('image_url'), question: get('question') }, this.env.AI); const w = get('question') || get('image_url'); if (a.status === 'no_image' && !linkIn(`${get('image_url')} ${w}`)) a = await plain(pathname, w, a, this.ask); }
     else if (pathname === '/code') a = await code({ question: q.get('question') ?? '' }, asker(this.env.AI));
     else if (pathname === '/task') a = await task({ task: q.get('task') ?? '' }, asker(this.env.AI));
-    else if (pathname === '/evidence') a = await evidence({ question: q.get('question') ?? '', terms: await subject(q.get('question') ?? '', this.ask) });
+    else if (pathname === '/evidence') a = await evidence({ question: q.get('question') ?? '', terms: asked(q.get('question') ?? '') ? [] /* the clause behind "whether" names the subject better than a list of words from a model */ : await subject(q.get('question') ?? '', this.ask) });
     else if (pathname === '/search') { const said = (q.get('query') ?? q.get('question') ?? '').replace(/(?<=[.?!]\s+)(?:(?:many |kind |best )?(?:thanks|thank you|cheers|regards)(?: (?:all|in advance|so much))?[\s.!,]*)+$/i, '').trim(), t = said.trim().split(/\s+/).length > 14 && (!q.get('query')?.trim() || /\?|\b(?:please|could you|can you|I am|I'm|I need|for a|for my)\b/i.test(said)) ? nameFirst(said, titled(said, await subject(said, this.ask).then((x) => (x.length ? x : topicOf(said))))) : []; a = await search({ query: said, terms: t }, undefined, undefined, undefined, this.ask); }
     else if (pathname === '/lock') a = lock({ question: q.get('question') ?? '', booking: get('booking') });
     else if (pathname === '/liveness') a = liveness({ question: q.get('question') ?? '', session: get('session') });
