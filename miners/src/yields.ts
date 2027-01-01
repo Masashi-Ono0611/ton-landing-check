@@ -195,10 +195,11 @@ async function ton(protocol: string, asset: string): Promise<Answer> {
     const rounds = await readRounds(node);
     const now = Date.now() / 1000;
     const over = finished(rounds, now);
-    if (!over || over.stake === 0n) throw new UpstreamError('no finished round');
-    const seconds = over.end - over.start;
-    const reward = Number(over.rewards) / Number(over.stake);
-    const solo = compounded(reward, 2 * seconds); // a stake works in every second round
+    const direct = /validat|elector|native/i.test(protocol) && !/stakers/i.test(protocol), done = over && over.stake > 0n ? over : null;
+    if (!done && direct) throw new InputError('The contract keeps a finished round only for some hours, and right now it holds none, so the reward of validators cannot be worked out. Ask again in some hours, or ask for Tonstakers.');
+    const any = done ?? rounds[0]!, seconds = any.end - any.start;
+    const reward = done ? Number(done.rewards) / Number(done.stake) : 0;
+    const solo = done ? compounded(reward, 2 * seconds) : null; // a stake works in every second round
     const s = await node.call(TONSTAKERS, 'get_pool_full_data', []);
     const items = Array.from({ length: 12 }, () => s.pop());
     const int = (i: number) => {
@@ -218,10 +219,9 @@ async function ton(protocol: string, asset: string): Promise<Answer> {
     const price = await gramUsd(node);
     const staked = pool / 1e9;
     const pooled = `Staking GRAM with Tonstakers (tsTON) yields about ${apy.toFixed(2)}% APY now, worked out from the interest its validators owe the pool for the two open rounds, after the pool's ${(fee * 100).toFixed(0)}% fee. The pool holds ${Math.round(staked).toLocaleString('en-US')} GRAM (about ${usd(staked * price)}).`;
-    const solid = `Running a validator directly yields about ${solo.toFixed(2)}% APY before costs: the last finished round paid ${(reward * 100).toFixed(4)}% on the stake, and a stake works in only every second round.`;
-    const direct = /validat|elector|native/i.test(protocol) && !/stakers/i.test(protocol);
-    return { apy_percent: Math.round((direct ? solo : apy) * 100) / 100, protocol: direct ? 'Validator staking' : 'Tonstakers', pool: direct ? 'GRAM' : 'tsTON', chain: 'ton', method: direct ? 'the reward of the last finished round, before costs' : 'interest due on the two open rounds, after the pool fee', validator_apy_percent: Math.round(solo * 100) / 100, ...(direct ? {} : { pool_fee_percent: Math.round(fee * 10000) / 100, pool_size: `${Math.round(staked).toLocaleString('en-US')} GRAM` }), others: [direct ? { protocol: 'Tonstakers', pool: 'tsTON', chain: 'ton', apy_percent: Math.round(apy * 100) / 100 } : { protocol: 'Validator staking', pool: 'GRAM', chain: 'ton', apy_percent: Math.round(solo * 100) / 100 }], block: node.block.seqno, source: 'Tonstakers pool and TON elector contracts, read from a liteserver', as_of: new Date().toISOString(),
-      answer: (direct ? [solid, pooled] : [pooled, solid]).join(' ') + ' Both figures assume the current rate goes on for a year and is reinvested.' };
+    const solid = solo === null ? '' : `Running a validator directly yields about ${solo.toFixed(2)}% APY before costs: the last finished round paid ${(reward * 100).toFixed(4)}% on the stake, and a stake works in only every second round.`;
+    return { apy_percent: Math.round((direct && solo !== null ? solo : apy) * 100) / 100, protocol: direct ? 'Validator staking' : 'Tonstakers', pool: direct ? 'GRAM' : 'tsTON', chain: 'ton', method: direct ? 'the reward of the last finished round, before costs' : 'interest due on the two open rounds, after the pool fee', validator_apy_percent: solo === null ? null : Math.round(solo * 100) / 100, ...(direct ? {} : { pool_fee_percent: Math.round(fee * 10000) / 100, pool_size: `${Math.round(staked).toLocaleString('en-US')} GRAM` }), others: [direct ? { protocol: 'Tonstakers', pool: 'tsTON', chain: 'ton', apy_percent: Math.round(apy * 100) / 100 } : { protocol: 'Validator staking', pool: 'GRAM', chain: 'ton', apy_percent: solo === null ? null : Math.round(solo * 100) / 100 }], block: node.block.seqno, source: 'Tonstakers pool and TON elector contracts, read from a liteserver', as_of: new Date().toISOString(),
+      answer: (direct ? [solid, pooled] : [pooled, solid]).filter(Boolean).join(' ') + ` ${solo === null ? 'This figure assumes' : 'Both figures assume'} the current rate goes on for a year and is reinvested.` };
   });
 }
 

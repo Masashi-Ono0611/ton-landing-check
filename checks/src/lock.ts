@@ -1,3 +1,4 @@
+import { midnight } from './told.ts';
 import { clash, inTime } from './briefs.ts';
 import { InputError, clean, type Answer } from './errors.ts';
 import { list } from './get.ts';
@@ -112,6 +113,7 @@ function twoEnds(text: string, now: number): Answer | null {
 }
 
 export function lock(q: { question: string; booking?: string }, now = Date.now()): Answer {
+  q = { ...q, question: midnight(q.question) };
   // "Would it still run if it had been for 24 hours?" is a second case, with another length.
   const sup = new RegExp(String.raw`[,;]?\s*(?:and\s+|or\s+)?(?:would|could)\s+(?:it|the hold|this)\b[^.?!\d]{0,60}\bif\s+(?:it|the hold|that|this)\s+(?:had|were|was|lasted|ran)\b[^.?!\d]{0,30}?${SPAN}[^.?!\d]*\??`, 'i').exec(q.question);
   if (sup) { const rest = `${q.question.slice(0, sup.index)}? ${q.question.slice(sup.index + sup[0].length)}`, own = [...rest.matchAll(new RegExp(String.raw`(?<![\d:.,])${SPAN}`, 'gi'))]; if (own.length === 1) { const a = lock({ ...q, question: rest }, now), b = lock({ ...q, question: rest.replace(own[0]![0], `${sup[1]} ${sup[2]}`) }, now); if (a.expires_at && b.expires_at) return { ...a, supposed_expires_at: b.expires_at, answer: `${a.answer} With ${sup[1]} ${sup[2]} in its place the end is ${say(Date.parse(String(b.expires_at)))}, ${b.status === 'expired' ? 'and that is over too' : b.status === 'held' ? 'so it would still run' : 'so near that we cannot say'}.` }; } }

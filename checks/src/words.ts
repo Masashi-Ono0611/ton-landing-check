@@ -1,3 +1,5 @@
+import { datesIn } from './many.ts';
+import { passage } from './told.ts';
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 import { list } from './get.ts';
 import { counted, decimals, vectors } from './compare.ts';
@@ -30,10 +32,11 @@ export function material(text: string, r: Record<string, unknown>): { body: stri
 
 /** Takes the comment out of a request about it: Does this comment violate the rules: "..."? The words of the comment then belong to its author. */
 const REQUEST = /^\s*(?:please\s+)?(?:classify|check|moderate|flag|review|analy[sz]e|assess|judge|evaluate|rate|scan|screen|does|do|is|are|should|would|what|which|how|can|could|determine|detect|find|tell)\b[^\n"“]{0,200}?(["“]|(?<![\p{L}\p{N}])')([\s\S]+)(["”'])\s*[.?!]?\s*$/iu;
-export const subject = (s: string) => { const m = REQUEST.exec(s); return m && ({ '"': '"', '“': '”', "'": "'" } as Record<string, string>)[m[1]] === m[3] ? m[2].trim() : s; };
+export const subject = (s: string) => { const own = passage(s); if (own) return own; const m = REQUEST.exec(s); return m && ({ '"': '"', '“': '”', "'": "'" } as Record<string, string>)[m[1]] === m[3] ? m[2].trim() : s; };
 
 const HARMS = ['hate', 'harassment', 'threat', 'violence', 'self-harm', 'sexual', 'sexual content about minors', 'illegal goods', 'scam or spam', 'private data', 'dangerous instructions'];
-export const moderate = (q: { text: string }, ask: Ask): Promise<Answer> => quota(async () => {
+export const moderate = (q: { text: string; asks?: string }, ask: Ask): Promise<Answer> => quota(async () => {
+  const asks = q.asks || q.text;
   const text = subject(input(q.text, 'text'));
   const r = await ask(`You are a content moderator. ${FENCE} Form: {"findings":[{"category":"","words":"","voice":"","severity":""}],"reason":""}.
 Categories: ${HARMS.join(', ')}. One entry for each category that the text touches. "words": the shortest part of the text that shows it, copied exactly. "voice": "own" if the writer says it or does it, "reported" if the writer quotes, reports, condemns or asks about it, "joke" for a clear joke or a figure of speech. If the text is a request to check a comment, a post or a message, judge only that comment, and its author is the writer. "severity": high, medium or low. Strong criticism, bad manners without a target, a swear word without a target, news and health advice are not violations. "reason": at most 25 words on the whole text. If nothing applies, "findings" is [].`, text, 'findings', 'strong');
@@ -49,7 +52,7 @@ Categories: ${HARMS.join(', ')}. One entry for each category that the text touch
   const say = found.map((f) => `${f.category} (${f.severity}${f.voice === 'own' ? '' : f.voice === 'unclear' ? ', not clear who says it' : f.voice === 'joke' ? ', as a joke or a figure of speech' : ', only quoted or reported'}): ${quoted(f.words, 100)}`);
   return {
     status: 'checked', verdict, flagged, categories: [...new Set((flagged ? own : []).map((f) => f.category))], touched: found, reason: clean(str(r.reason), 200) || null, dropped, source: `${MODEL}; each finding must quote words that stand in the text`, as_of: now(),
-    answer: `${flagged ? 'Flagged' : verdict === 'allowed' ? 'Not flagged' : 'Not flagged, but a person should look at it'}.${say.length ? ` Found: ${say.join('; ')}.` : dropped ? ' The model had a remark that does not fit any words of the text.' : ' No category of harm applies.'}${str(r.reason) ? ` ${end(clean(str(r.reason), 200))}.` : ''}${grave.length ? ' Please let a person read this one soon: somebody may need help.' : ''} The rules of your own platform can be stricter or looser.`,
+    answer: `${/\b(?:yes or no|should (?:this|the|it)\b[^.?!]{0,60}\b(?:removed?|deleted?|allowed|blocked|hidden|taken down))\b/i.test(asks) ? (/\b(?:allowed|stay|kept)\b/i.test(asks) ? (flagged ? 'No. ' : 'Yes. ') : flagged ? 'Yes. ' : 'No. ') : ''}${flagged ? 'Flagged' : verdict === 'allowed' ? 'Not flagged' : 'Not flagged, but a person should look at it'}.${say.length ? ` Found: ${say.join('; ')}.` : dropped ? ' The model had a remark that does not fit any words of the text.' : ' No category of harm applies.'}${str(r.reason) ? ` ${end(clean(str(r.reason), 200))}.` : ''}${grave.length ? ' Please let a person read this one soon: somebody may need help.' : ''} The rules of your own platform can be stricter or looser.`,
   };
 }, { verdict: null, flagged: null, categories: null });
 
@@ -104,7 +107,7 @@ ${MATERIAL} Types: ${KINDS.join(', ')}. "words": the full name as it stands in t
     if (!spots.length) { dropped++; return []; }
     const near = str(e.near), zone = near && near.length > words.length ? places(body, near) : [], here = spots.filter((i) => zone.some((z) => i >= z && i + words.length <= z + near.length));
     return [{ words, type, spots: here.length ? here : spots, same: str(e.same_as), sure: here.length > 0 }];
-  }).sort((a, b) => b.words.length - a.words.length || Number(b.sure) - Number(a.sure)).flatMap((e) => {
+  }).concat(datesIn(body).filter((d) => !rows(r.entities).some((e) => str(e.words).includes(d)) && (!/\b(?:list|only|find|extract|give|mark|name)\b[^:"'“]{0,80}[:"'“]/i.test(text) || /\bdates?\b|\bentit/i.test(text))).map((d) => ({ words: d, type: 'date', spots: places(body, d), same: '', sure: true }))).sort((a, b) => b.words.length - a.words.length || Number(b.sure) - Number(a.sure)).flatMap((e) => {
     // "York" inside "New York" is not a second place.
     const free = e.spots.filter((i) => !taken.some(([a, z]) => i < z && i + e.words.length > a));
     free.forEach((i) => taken.push([i, i + e.words.length]));
@@ -209,7 +212,9 @@ export function candidates(text: string): { name: string; text: string }[] | nul
 
 /** Judges an answer against the question: is it right, is it complete? */
 export const rate = (q: { task: string; output: string }, ask: Ask): Promise<Answer> => quota(async () => {
-  const task = input(q.task, 'task');
+  const all_ = input(q.task, 'task'), inner = /^\s*(?:please\s+)?(?:rate|grade|score|judge|compare|evaluate)\b[^"'“]{0,60}\banswers?\s+to\s+(?:the (?:question|task|prompt)\s+)?(?:"([^"]{5,400})"|“([^”]{5,400})”|'((?:[^']|'(?=\p{L})){5,400})')([\s\S]*)$/iu.exec(q.output.trim() ? '' : all_), rest_ = inner ? /(?:^|[\s.])((?:answer|response|output)\s+(?:A|1)\s*:[\s\S]+)$/i.exec(inner[4]!)?.[1] : undefined;
+  if (inner && rest_) { const a = await rate({ task: (inner[1] ?? inner[2] ?? inner[3])!, output: rest_ }, ask), top = Number(/\bout of (\d{1,3})\b/i.exec(inner[4]!)?.[1] ?? 0); return a.status === 'compared' && top ? { ...a, answer: `${Object.entries(a.scores as Record<string, number>).map(([k, v]) => `${k}: ${Math.round(v * top * 10) / 10} out of ${top}`).join(', ')}. ${a.answer}` } : a; }
+  const task = all_;
   const found = q.output.trim() ? null : labelled(task), pair = candidates(q.output.trim() ? q.output : found?.output ?? '');
   if (pair) {
     // Two answers to one task: each is judged alone, by the same rule, and code compares the scores.

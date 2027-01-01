@@ -20,6 +20,8 @@ export type Target = { repo: string; kind: 'pull' | 'run' | 'ref'; id: string };
 const NAME = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}';
 export function target(text: string): Target {
   const t = text.trim();
+  // "pinning our workflow to actions/checkout revision 11bd…": one repository and one full commit, wherever they stand in the sentence.
+  const full = [...new Set(t.match(/(?<![\w])[0-9a-f]{40}(?![\w])/gi) ?? [])], repos = [...new Set([...t.matchAll(/(?<![\w./-])([A-Za-z0-9][\w-]*\/[\w.-]*\w)(?![\w/])/g)].map((m) => m[1]!))]; if (full.length === 1 && repos.length === 1 && /\bgithub\b|\brepo\w*\b|\bworkflow\b/i.test(t)) return { repo: repos[0]!, kind: 'ref', id: full[0]!.toLowerCase() };
   const url = new RegExp(`github\\.com/(${NAME})/(pull|commit|actions/runs|tree)/([\\w./-]+)`, 'i').exec(t);
   if (url) { const id = url[3]!.replace(/[.,/]+$/, ''); const kind = url[2]!.toLowerCase(); return { repo: url[1]!, kind: kind === 'pull' ? 'pull' : kind === 'actions/runs' ? 'run' : 'ref', id: kind === 'tree' ? id : id.split('/')[0]! }; }
   const repo = new RegExp(`(?:github\\.com/|^|[\\s"'(])(${NAME})(?=[\\s@#,:;"')?]|\\.?$)`).exec(t);

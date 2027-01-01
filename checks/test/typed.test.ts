@@ -1,8 +1,10 @@
-import { expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { numbersIn } from '../src/uptime.ts';
 import { day, placeOnly, span } from '../src/weather.ts';
 
 const NOW = Date.parse('2026-12-30T03:00:00Z'); // a Wednesday
+// "Last month" is read from the clock, so the clock stands still here.
+beforeAll(() => { vi.useFakeTimers({ now: NOW, toFake: ['Date'] }); }); afterAll(() => { vi.useRealTimers(); });
 it('reads the numbers of an SLA question that stands in one field', () => {
   const n = (s: string, p = '') => { const a = numbersIn(s, p, NOW); return a && [a.status, a.uptime_pct, a.sla_target_pct]; };
   expect(n('A service had 50 minutes of downtime in a 30-day month. Did it meet 99.9%?')).toEqual(['missed', 99.884, 99.9]);

@@ -148,7 +148,7 @@ export function nameIn(text: string, lists: Lists): string | null {
   const wallet = text.split(/[\s,;()"']+/).find((w) => isWallet(w.replace(/[.?!]+$/, '')) === 'yes'); if (wallet && !/\b(?:excluding|exclude|except|ignor\w+|not|without|skip)\b[^.;]{0,30}$/i.test(text.slice(0, text.indexOf(wallet)))) return wallet.replace(/[.?!]+$/, '');
   const cands = [...[...text.matchAll(/["“]([^"”]{2,80})["”]|(?<![\p{L}\p{N}])['‘]([^'’]{3,80}?)['’](?![\p{L}\p{N}])/gu)].map((m) => m[1] ?? m[2]!),
     ...[...text.matchAll(/\p{Lu}[\p{L}\p{N}'’&.-]*(?:\s+(?:(?:bin|bint|ibn|al|el|de|del|della|da|dos|van|von|der|den|la|le|of|for|and|&)\s+){0,2}\p{Lu}[\p{L}\p{N}'’&.-]*)*/gu)].map((m) => { const w = m[0].replace(/[.,'’]+$/, '').split(/\s+/); while (w.length && OPEN.test(w[0]!)) w.shift(); return w.join(' '); })]
-    .map((c) => c.trim()).filter((c) => c.length > 1 && words(c).length > 0 && !words(c).every((w) => LISTY.test(w)));
+    .map((c) => c.split(/(?<=\p{Ll}{3})\.\s+(?=\p{Lu})/u)[0]!.trim()).filter((c) => c.length > 1 && words(c).length > 0 && !words(c).every((w) => LISTY.test(w)));
   if (!cands.length) return null;
   const rank = { same: 3, close: 2, partial: 0 }, score = (c: string) => { const h = find(c, lists)[0]; return h ? (h.weak ? 1 : rank[h.level]) : 0; };
   // No hit for any: the longest one is the name, since a country or a month is one word.

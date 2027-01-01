@@ -1,3 +1,4 @@
+import { inDigits } from './told.ts';
 import { InputError, clean, type Answer } from './errors.ts';
 import { round } from './get.ts';
 
@@ -25,7 +26,7 @@ export function minutes(text: string, name: string): number | null {
 /** The full length of the period, also when it is not over yet. */
 export function lengthOf(text: string): { minutes: number; label: string; assumed: boolean } {
   if (/\blast month\b/i.test(text) && !/\b20\d\d\b/.test(text)) { const d = new Date(), last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 0)); text = `${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][last.getUTCMonth()]} ${last.getUTCFullYear()}`; }
-  const t = clean(text, 200).toLowerCase(), of = (days: number, label: string, assumed = false) => ({ minutes: days * 1440, label, assumed });
+  const t = inDigits(clean(text, 200)).toLowerCase(), of = (days: number, label: string, assumed = false) => ({ minutes: days * 1440, label, assumed });
   const dates = [...t.matchAll(/\b(20\d{2}-\d{2}-\d{2})\b/g)].map((m) => Date.parse(m[1]!));
   if (dates.length === 2 && dates.every(Number.isFinite) && dates[1]! >= dates[0]!) { const n = (dates[1]! - dates[0]!) / 86_400_000 + 1; return of(n, `${n} days`); }
   if (dates.length === 1 && !/\b(since|from|after|until)\b/.test(t)) return of(1, 'one day');

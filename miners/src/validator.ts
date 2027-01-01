@@ -20,6 +20,13 @@ const gwei = (s: string) => Number(s) / 1e9;
 const STATUS: Record<string, string> = { active_ongoing: 'is active', active_exiting: 'is active and leaving', active_slashed: 'is active but being removed', withdrawal_done: 'has exited and withdrawn all its ETH', withdrawal_possible: 'has exited and can withdraw', exited_unslashed: 'has exited', exited_slashed: 'has exited', pending_initialized: 'is waiting for its deposit to be processed', pending_queued: 'is waiting to be activated' };
 const FAR = '18446744073709551615';
 
+/** The first byte of the withdrawal credentials says where the ETH goes. */
+export function credentials(c: unknown): string {
+  if (typeof c !== 'string' || !/^0x[0-9a-f]{64}$/i.test(c)) return '';
+  const kind = c.slice(0, 4), to = `0x${c.slice(-40)}`;
+  return kind === '0x00' ? ' Its withdrawal credentials are of type 0x00, a BLS key, so nothing is paid out until they change to an address.' : kind === '0x01' ? ` Its withdrawal credentials are of type 0x01, the Ethereum address ${to}.` : kind === '0x02' ? ` Its withdrawal credentials are of type 0x02, a compounding validator that pays out to ${to}.` : ` Its withdrawal credentials begin with ${kind}.`;
+}
+
 async function ethereum(id: string): Promise<Answer> {
   const v = await readJson(`${BEACON}/eth/v1/beacon/states/head/validators/${id}`, 30_000, (b) => b.data).catch((e) => {
     if (e instanceof InputError) return null;
@@ -51,7 +58,7 @@ async function ethereum(id: string): Promise<Answer> {
   const exit = v.validator.exit_epoch === FAR ? null : Number(v.validator.exit_epoch);
   return { chain: 'ethereum', validator: v.index, pubkey: v.validator.pubkey, status: v.status, active, slashed, balance_eth: gwei(v.balance), effective_balance: Number(v.validator.effective_balance), effective_balance_eth: gwei(v.validator.effective_balance), activation_epoch: start, exit_epoch: exit,
     attestation_effectiveness_percent: rate === null ? null : Math.round(rate * 10000) / 100, epochs_checked: seen.length, epochs_with_timely_vote: attested, source: 'Ethereum beacon node (PublicNode)', as_of: now.toISOString(),
-    answer: `Ethereum validator ${v.index} ${STATUS[v.status] ?? `has status ${v.status}`} and has ${slashed ? 'been slashed' : 'never been slashed'}. Its effective balance is ${v.validator.effective_balance} gwei (${gwei(v.validator.effective_balance)} ETH), its full balance is ${v.balance} gwei (${gwei(v.balance)} ETH), and ${begun}.`
+    answer: `Ethereum validator ${v.index} ${STATUS[v.status] ?? `has status ${v.status}`} and has ${slashed ? 'been slashed' : 'never been slashed'}. Its effective balance is ${v.validator.effective_balance} gwei (${gwei(v.validator.effective_balance)} ETH), its full balance is ${v.balance} gwei (${gwei(v.balance)} ETH), and ${begun}.${credentials(v.validator.withdrawal_credentials)}`
       + (rate !== null ? ` In the last ${seen.length} settled epoch(s) the node still keeps (${seen.at(-1)!.epoch} to ${seen[0].epoch}, about ${Math.round(seen.length * 6.4)} minutes) it earned the reward for a timely vote in ${attested} of ${seen.length} and got ${(rate * 100).toFixed(2)}% of the ideal attestation reward. This is a short recent sample, not a 30-day figure: free public nodes delete older states.`
         : active ? ' Its recent attestation rewards could not be read, so no rate is given.' : exit !== null ? ` It left the active set at epoch ${exit}, so it has no current attestation rate.` : ' It is not active yet, so it has no attestation rate.') };
 }
