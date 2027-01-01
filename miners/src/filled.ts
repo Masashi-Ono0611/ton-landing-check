@@ -83,5 +83,10 @@ export function filled(path: string, q: URLSearchParams): URLSearchParams {
     const size = m[0] ? N.indexOf(m[0][1]!.toLowerCase()) > 0 ? N.indexOf(m[0][1]!.toLowerCase()) : Number(m[0][1]) : 0, bare = /\b(?:no|without(?: an?| any)?)\s+(?:\w+\s+){0,2}(?:line ?feed|newline|LF)\b/i.test(s), feed = /\b(?:line ?feed|newline|LF)\b/i.test(s);
     if (m.length === 1 && sums.length === 1 && word.length === size && (bare || !feed) && !/^["”'’`]?,?\s*(?:(?:and|plus|then|with|that (?:is|are))\b(?! no\b)|followed\b|preceded\b|in (?:UTF-?(?:16|32)|EBCDIC)\b)/i.test(s.slice(m[0]!.index! + m[0]![0].length)) && !/\b(?:spaces?|tabs?|BOM|byte order mark|UTF-?16|UTF-?32|repeated|twice|padding|padded|NUL|null byte|CRLF|carriage return)\b/i.test(s)) { put('checksum', sums[0]!); put('document', word); }
   }
+  // "A file containing exactly the ASCII string abcdbcde... without a newline": the word behind "string" is the text.
+  if (path === '/signed') {
+    const w = [...s.matchAll(/\bexactly\s+the\s+(?:(?:lowercase|uppercase|ASCII|UTF-8|plain|literal)\s+)*(?:string|text|word)\s+([\w.-]{2,400}?)[.,]?(?=\s|$)/gi)], sums = s.match(/\b(?:[0-9a-f]{128}|[0-9a-f]{96}|[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})\b/gi) ?? [];
+    if (w.length === 1 && sums.length === 1 && w[0]![1] !== sums[0] && !/^(?:is|are|was|of|in|that|which|with|without|and|from|above|below|shown|given|file|itself)$/i.test(w[0]![1]!) && /^[.,]?\s*(?:,?\s*(?:without|with no|and no)\s+(?:an?\s+|any\s+)?(?:trailing\s+|final\s+|terminating\s+)?(?:newline|line ?feed|line (?:end|ending|break)|LF|other (?:bytes?|characters?))\b|[.;]\s|$)/i.test(s.slice(w[0]!.index! + w[0]![0].replace(/[.,]$/, '').length)) && !/\b(?:spaces?|tabs?|BOM|byte order mark|UTF-?16|UTF-?32|EBCDIC|repeated|twice|times|padding|padded|NUL|null byte|CRLF|carriage return|followed|preceded|prefix\w*|suffix\w*|reversed|double|salt\w*|HMAC|then|but|original\w*|current\w*|previous\w*|copy|instead|now|was|were|should|expected|period|full stop|dot|comma)\b/i.test(s)) { put('checksum', sums[0]!); out.set('document', w[0]![1]!); }
+  }
   return out;
 }

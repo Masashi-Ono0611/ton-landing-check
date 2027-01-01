@@ -239,7 +239,7 @@ export async function game(q: { game: string }, now = Date.now(), files: Files =
     }
     return { ...none, status: 'not_found', source: FROM, sources: [], as_of, answer: `No finished game of ${list(t.map((x) => x.name))} was found on their season pages. They may not have met yet, or the pages are not up to date. We do not guess a score.` };
   }
-  const n = t.length ? [] : nationsIn(text);
+  const n = t.length ? [] : nationsIn(text.replace(/\b((?:World Cup|Cup|Euros?|Euro \d{4}|Championships?|Nations League|tournament|finals|Olympics))\s+(?:in|hosted by)\s+(?:the\s+)?\p{Lu}\p{L}+(?:\s+\p{Lu}\p{L}+)?/gu, '$1'));
   if (n.length === 2 && !night) {
     // "2018" alone names a year, and not a day.
     const d = dated(text), y = d || when?.named ? null : /\b(1[89]\d\d|20\d\d)\b/.exec(text)?.[1], from = d?.from ?? (when?.named ? new Date(when.from).toISOString().slice(0, 10) : `${y}-01-01`), to = d?.to ?? (when?.named ? new Date(when.to).toISOString().slice(0, 10) : y ? `${y}-12-31` : today), all = await between(files, [`n-${keyOf(n[0]!)}`, `n-${keyOf(n[1]!)}`], [(x) => x === n[0], (x) => x === n[1]]);
