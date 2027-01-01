@@ -10,5 +10,5 @@ test('a ban is no permission, and a denied link is no sign', () => {
   expect(optionalPort('A device must not listen on TCP 23 but may listen on TCP 443. Report: 23/tcp open, 443/tcp closed. Does it comply?')).toBeNull(); expect(optionalPort('The recorder must accept readings on UDP 6400 and may not listen on TCP 6401. 6400/udp open, 6401/tcp open. Does it comply?')).toBeNull();
 });
 test('a temperature that is reached on the way down', () => {
-  const H = 3_600_000, met = [2, 1, 0, -1].map((t, i) => ({ at: i * H, t })); expect(firstHour('When will the temperature first hit 0°C tonight?', met, [], 0, 4 * H, 'NO')).toBe('');
+  const H = 3_600_000, met = [2, 1, 0, -1].map((t, i) => ({ at: i * H, t })); expect(firstHour('When will the temperature first hit 0°C tonight?', met, [], 0, 4 * H, 'NO')).toContain('at or below 0°C, in UTC: MET Norway: 02:00 (0°C)');
 });
