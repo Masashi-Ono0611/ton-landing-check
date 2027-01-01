@@ -135,3 +135,18 @@ it('keeps Ethereum Classic away from Ethereum', () => {
   const of = (t: string) => coinsOf(t).map((x) => x.value);
   expect(of('10 Ethereum Classic in XMR')).toEqual(['ETC', 'XMR']); expect(of('Bitcoin Cash or Bitcoin?')).toEqual(['BCH', 'BTC']); expect(of('PEPE vs BONK')).toEqual(['PEPE', 'BONK']); expect(of('the sand near the cake, in USDT on Optimism')).toEqual([]); expect(of('Is ETH cheaper on Uniswap than on Coinbase?')).toEqual(['ETH']);
 });
+it('keeps the "al-" of a name, so that Saif al-Adel is not taken for somebody called Adel', () => {
+  const lists = JSON.parse(readFileSync(new URL('../yaml/lists.json', import.meta.url), 'utf8')) as Lists;
+  const a = sanctions({ name: 'An application came under the name Saif al-Adel. Does the UN Security Council list recognize this alias?', list: '' }, lists, Date.parse('2027-01-01')); expect(a.answer).toMatch(/QDi\.001/); expect(a.answer).not.toMatch(/"Adel"/);
+  // The word after the full stop is no part of the name: a listed company must not look like an unknown one.
+  const ask = (q: string) => sanctions({ name: q, list: '' }, lists, Date.parse('2027-01-01')).answer;
+  expect(ask('A new customer gave the name Everest Investment L.L.C. Is that name on the US OFAC SDN list?')).toMatch(/^Yes/);
+  expect(ask('We received an offer from Gazprom Neft International Sa. What does the US OFAC SDN list say?')).toMatch(/^Yes/);
+  expect(ask('We received an offer from Aktsionernoe obschestvo Elektroprivod. What does the EU consolidated list say?')).toMatch(/^Yes/);
+  expect(ask('Screen BORISAT WI. A. FRUT CHAMKAT against the US OFAC SDN list.')).toMatch(/^Yes/); expect(ask('Is Toloo on the US OFAC SDN list?')).toMatch(/TOLOU/); expect(ask('Is Jane Park on the US OFAC SDN list?')).not.toMatch(/^Yes/);
+  expect(ask('Check CIMEX, sales office in Havana, against the US OFAC SDN list.')).not.toMatch(/"CIMEX, sa"/);
+  expect(ask('Check Everest Investment L.L.C. I am onboarding them. Is it on the US OFAC SDN list?')).toMatch(/^Yes/); expect(ask('Is Mayegas, s.a. de c.v. on the US OFAC SDN list?')).toMatch(/^Yes/);
+  const own = { ...lists, entries: ['Tony Brown', 'Umar Hassan', 'Vali Khan', 'M. I Khan'].map((n, i) => ({ ...lists.entries[0]!, l: 'SDN' as const, t: 'p' as const, i: String(i), n: [n], w: [] })) }, at = (n: string) => (sanctions({ name: `Is ${n} on the US OFAC SDN list?`, list: '' }, own, Date.parse('2027-01-01')).matches as { id: string }[]).map((m) => m.id);
+  expect(at('Tina Brown')).toEqual([]); expect(at('Omer Hassan')).toEqual(['1']); expect(at('Wali Khan')).toContain('2'); expect(at('M. I Khan')).toContain('3');
+  for (const q of ['We received an offer from Blue Lantern Bakery Ltd. Is that name on the US OFAC SDN list?', 'Our supplier is Nordic Pine Furniture Co. What does the EU consolidated list say?']) expect(ask(q)).toMatch(/^No: "(?:Blue Lantern Bakery Ltd|Nordic Pine Furniture Co)\.?"/);
+}, 30_000);
