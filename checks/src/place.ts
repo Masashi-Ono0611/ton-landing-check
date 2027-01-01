@@ -227,3 +227,11 @@ export function moment(day: string, clock: string, zone: string): number {
   const off = (ms: number) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(ms).map((x) => [x.type, Number(x.value)])); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(ms / 60000) * 60000; };
   return guess - off(guess - off(guess));
 }
+
+/** "Around the Suomenlinna sea fortress in Helsinki, Finland": the one town that stands with its country after "in", "near" or "at". Two such places, or a place left behind, give null. */
+export function townAndLand(s: string): string | null {
+  const W = String.raw`(?:St\.|\p{Lu}[\p{L}'’-]*)`, all = [...s.matchAll(new RegExp(String.raw`\b(?:in|near|at|around|outside)\s+(?:(?:central|downtown|northern|southern|eastern|western)\s+)?(${W}(?:\s+${W}){0,3}),\s+(${W}(?:\s+(?:${W}|of|and)){0,3})(?=\s|[?.,;!]|$)`, 'gu'))];
+  // Another name after "in", "to" or "is" can be the place that is meant.
+  if (all.length === 1 && /\b(?:in|to|for|is|at|near|around|outside|leaving)\s+(?!Celsius\b|Fahrenheit\b|[CF]\b)\p{Lu}\p{L}+/u.test(s.replace(all[0]![0], ' '))) return null;
+  return all.length !== 1 || /\b(?:compared? (?:with|to)|versus|vs\.?|than in|from|not|instead of)\b\s+\p{Lu}/u.test(s) ? null : `${all[0]![1]}, ${all[0]![2]!.replace(/[.'’-]+$/, '')}`;
+}
