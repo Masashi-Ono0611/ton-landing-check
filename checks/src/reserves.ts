@@ -98,6 +98,17 @@ export function beyond(text: string): string | null {
   return more;
 }
 
+/** "Which stablecoin has the smallest cushion above its tokens?": every report that we hold, in order. Each one is a picture of its own day. */
+export function cushions(text: string): Answer | null {
+  const low = /\b(?:smallest|lowest|thinnest|least|narrowest)\b/i.test(text), high = /\b(?:largest|highest|biggest|greatest|widest)\b/i.test(text);
+  if (low === high || !/\b(?:cushion|buffer|excess|surplus|over-?collaterali[sz]\w*|margin)\b/i.test(text) || !/\b(?:which|what|rank|compare)\b/i.test(text)) return null;
+  // "The largest surplus in absolute dollars" is another order than the one in percent.
+  if (/\babsolute\b|\b(?:dollar|USD) (?:amount|value|terms|surplus|cushion|excess)\b|\bin (?:US )?(?:dollars|USD|money)\b|\bhow (?:much|many)\b/i.test(text) && !/\bpercent\w*\b|%|\brelative\b|\bratio\b/i.test(text)) return null;
+  const fiat = /\b(?:dollar|USD)\b/i.test(text), coin = /\bstable ?coins?\b|\bfiat\b/i.test(text), all = REPORTS.filter((r) => r.circulation > 0 && (fiat ? r.unit === 'USD' : !coin || r.unit === 'USD' || r.unit === 'EUR')).map((r) => ({ asset: r.asset, percent: ((r.reserves - r.circulation) / r.circulation) * 100, r })).sort((a, b) => (low ? a.percent - b.percent : b.percent - a.percent)); if (all.length < 2) return null;
+  const p = (n: number) => `${n.toFixed(3)}%`, top = all[0]!, n = (x: number) => Math.round(x).toLocaleString('en-US');
+  return { asset: top.asset, status: 'compared', backed: null, cushion_percent: Number(top.percent.toFixed(4)), compared: all.map((x) => ({ asset: x.asset, cushion_percent: Number(x.percent.toFixed(4)), reserves: x.r.reserves, circulation: x.r.circulation, reserves_as_of: x.r.as_of, report_url: x.r.url })), source: `${all.length} published reports`, as_of: new Date().toISOString(),
+    answer: `${top.asset} has the ${low ? 'smallest' : 'largest'} cushion of the ${all.length} ${fiat ? 'dollar ' : ''}assets whose reports we hold: (${n(top.r.reserves)} - ${n(top.r.circulation)}) / ${n(top.r.circulation)} = ${p(top.percent)}, on ${day(top.r.as_of)}. In order: ${all.map((x) => `${x.asset} ${p(x.percent)} (reserves ${n(x.r.reserves)}, tokens ${n(x.r.circulation)}, ${x.r.as_of})`).join('; ')}. The days differ, so this compares reports and not one moment. A small cushion on one day is no sign that an issuer cannot pay.` };
+}
 export async function reserves(q: { asset: string; question?: string }, read: Read = live, now = Date.now()): Promise<Answer> {
   if (!q.asset) throw new InputError('Give "asset": a stablecoin or a tokenized asset, for example USDC, USDT, WBTC or stETH.');
   if (q.asset.length > 600) throw new InputError('"asset" is too long.');
@@ -105,6 +116,7 @@ export async function reserves(q: { asset: string; question?: string }, read: Re
   const as_of = new Date(now).toISOString(), hit = find(q.asset);
   const known = [...REPORTS.map((r) => r.asset), ...FEEDS.map((f) => f.asset)];
   const none = { backed: null, reserves: null, attested_reserve: null, supply: null, ratio: null, unit: null, reserves_as_of: null, attested_by: null, report_url: null, supply_complete: null, as_of };
+  const order = !hit ? cushions(q.question || q.asset) : null; if (order) return order;
   if (!hit) return { ...none, asset: null, status: 'undetermined', source: 'none', answer: `Not checked: this service holds no proof of reserves for the asset that you named. That says nothing about the asset itself. It covers ${list(known)}.` };
   if (hit.other) return { ...none, asset: hit.other, status: 'no_attestation', source: 'none', answer: `Not a case for an attestation: ${hit.other} rests on ${OTHER[hit.other]}, not on reserves that a custodian or an accountant confirms. Whether they are enough was not checked here.` };
 

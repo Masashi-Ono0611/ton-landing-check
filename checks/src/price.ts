@@ -2,8 +2,10 @@ import { InputError, UpstreamError, type Answer } from './errors.ts';
 import { rpc, word, type Chain } from './reserves.ts';
 
 /** beat: seconds after which the feed must be written again. move: the change in percent that also writes it. */
-export type Feed = { chain: Chain; address: string; beat: number; move: number };
-/** Chainlink price feeds in US dollars, all with 8 decimals, from the Chainlink directory. The chain is the one where the feed is written most often. */
+export type Feed = { chain: Chain; address: string; beat: number; move: number; /** Most feeds in dollars have 8 decimals. The ones with 18 say it here. */ decimals?: number };
+/** The whole number of a feed as a price. */
+export const scaled = (raw: bigint, f: Feed) => Number(raw) / 10 ** (f.decimals ?? 8);
+/** Chainlink price feeds in US dollars, from the Chainlink directory. The chain is the one where the feed is written most often. */
 export const COINS: Record<string, Feed & { names: string[] }> = {
   BTC: { chain: 'BNB Chain', address: '0x264990fbd0A4796A3E3d8E37C4d5F87a3aCa5Ebf', beat: 60, move: 0.1, names: ['bitcoin'] },
   ETH: { chain: 'BNB Chain', address: '0x9ef1B8c0E4F7dc8bF5719Ea496883DC6401d5b2e', beat: 60, move: 0.1, names: ['ethereum', 'ether'] },
@@ -30,6 +32,7 @@ export const COINS: Record<string, Feed & { names: string[] }> = {
   SUI: { chain: 'Arbitrum', address: '0x4a85B128EBDaFC24d5CB611e161376ffDECeB289', beat: 86400, move: 0.5, names: [] },
   ARB: { chain: 'Arbitrum', address: '0xb2A824043730FE05F3DA2efaFa1CBbe83fa548D6', beat: 86400, move: 0.05, names: ['arbitrum'] },
   OP: { chain: 'Arbitrum', address: '0x205aaD468a11fd5D34fA7211bC6Bad5b3deB9b98', beat: 86400, move: 0.5, names: ['optimism'] },
+  ZEC: { chain: 'Arbitrum', address: '0x21082CA28570f0ccfb089465bFaEfDc77b00D367', beat: 86400, move: 0.5, decimals: 18, names: ['zcash'] },
 };
 
 export type Round = { value: number; at: number };
@@ -56,7 +59,7 @@ export const readFeed = (open: Open = new Map()): ReadFeed => (f) => cached(open
   if (hex.length !== 2 + 5 * 64) throw new UpstreamError('the feed did not send five numbers');
   const raw = BigInt.asIntN(256, word(hex, 1));
   if (raw <= 0n) throw new UpstreamError('the feed gave no price');
-  return { value: Number(raw) / 1e8, at: Number(word(hex, 3)) };
+  return { value: scaled(raw, f), at: Number(word(hex, 3)) };
 });
 
 export const ago = (seconds: number) => { const n = (v: number, unit: string) => `${v} ${unit}${v === 1 ? '' : 's'}`; return seconds < 60 ? 'less than a minute' : seconds < 3600 ? n(Math.floor(seconds / 60), 'minute') : seconds < 172_800 ? n(Math.floor(seconds / 3600), 'hour') : n(Math.floor(seconds / 86_400), 'day'); };

@@ -30,6 +30,14 @@ export function farm(s: string, a: Record<string, unknown>): Record<string, unkn
   };
 }
 
+/** "How many satoshis did each kilowatt-hour generate?": the income of a day over the power of a day. */
+export function perKwh<T extends object>(s: string, a: T): T {
+  const x = a as Record<string, unknown>, m = machines(s.replace(/\beach (?=kwh\b|kilowatt[- ]?hour)/gi, 'a ')), sats = x.hashprice_sats_per_ph_day;
+  if (!m || typeof sats !== 'number' || typeof x.answer !== 'string' || !/\b(?:satoshis?|sats?)\b/i.test(s) || !/\b(?:per|each|every|an?)\s+(?:kwh|kilowatt[- ]?hour)\b|\/\s?kwh\b/i.test(s) || /\b(?:net|profit|after|pool fee)\b/i.test(s)) return a;
+  const day = (sats * m.th * m.count) / 1000, kwh = (m.watts * m.count * 24) / 1000, each = day / kwh, n = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  return { ...a, sats_per_kwh: Number(each.toFixed(4)), answer: `About ${n(each)} satoshis for each kWh: ${n(day)} satoshis a day / ${n(kwh)} kWh a day (${n((m.watts * m.count) / 1000)} kW x 24 hours). This is the expected gross income, before fees and power. ${x.answer}` };
+}
+
 /** "How many dollars a day does 1 PH/s earn, and is it above 40?" Only for one PH/s, and only when 40 is the one limit. */
 export function overLine<T extends object>(s: string, a: T): T {
   const x = a as Record<string, unknown>, m = [...s.matchAll(/\b(above|over|more than|at least|below|under|less than)\s+\$?\s?(\d+(?:\.\d+)?)(?:\s*(?:US\s+)?(?:USD|dollars?))?(?:\s+(?:a|per)\s+day)?\s*[?.!]*\s*$/gi)];

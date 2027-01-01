@@ -4,7 +4,7 @@ import { counted } from '../src/compare.ts';
 import { hash } from '../src/hash.ts';
 import { lock } from '../src/lock.ts';
 import { signs } from '../src/signup.ts';
-import { wanted } from '../src/draft.ts';
+import { choose, shares, wanted } from '../src/draft.ts';
 import { countryOf } from '../src/place.ts';
 import { atom } from '../src/papers.ts';
 import { smallParcel } from '../src/told.ts';
@@ -46,4 +46,13 @@ it('the list is asked too when the hash is of a tiny text', async () => {
   const sha = '6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b';
   expect((await hash({ indicator: sha }, async () => ({ 'SHA-256': sha.toUpperCase(), KnownMalicious: 'malshare.com' }))).answer).toMatch(/1 byte\. .*lists it as malicious \(list: malshare\.com\)/);
   expect((await hash({ indicator: sha }, async () => { throw new Error('down'); })).answer).toMatch(/gave no usable answer/); expect((await hash({ indicator: sha }, async () => ({ message: 'Non existing' }))).answer).toMatch(/has no record of it/);
+});
+it('the words of an order are shared out among its sentences', () => {
+  expect(shares('Use exactly 39 words in three sentences.')).toEqual([13, 13, 13]); expect(shares('Use exactly 23 words across two sentences.')).toEqual([12, 11]);
+  expect([shares('Use exactly 39 words.'), shares('Three sentences, exactly 12 words each.'), shares('Exactly 6 words in two sentences.')]).toEqual([null, null, null]);
+  for (const t of ['no more than three sentences', 'up to three sentences', 'two or three sentences', '2-3 sentences', 'three sentences or fewer', 'at most three sentences']) expect(shares(`Write a slogan in exactly 12 words and ${t}.`), t).toBeNull();
+});
+it('picks the versions of the sentences that add up', () => {
+  const v = [['One two three.', 'One two.'], ['Four five six.', 'Four snow five six seven.']];
+  expect(choose(v, 5, () => true)).toBe('One two. Four five six.'); expect(choose(v, 7, (t) => !t.includes('snow'))).toBeNull(); expect(choose(v, 9, () => true)).toBeNull(); expect(choose([[], ['A b.']], 2, () => true)).toBeNull();
 });

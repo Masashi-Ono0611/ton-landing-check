@@ -107,6 +107,8 @@ export function weighted(s: string): Answer | null {
   s = s.replace(/\b(two|three|four|five|[2-9])\s+((?:\w+\s+){0,2}(?:periods?|episodes?|incidents?|intervals?|slowdowns?|degradations?|outages?))\s+(?:lasting|of)\s+(\d+(?:\.\d+)?)[- ]minutes?\s+each\b/gi, (_, n: string, what: string, d: string) => `${what} lasting ${Number((({ two: 2, three: 3, four: 4, five: 5 } as Record<string, number>)[n.toLowerCase()] ?? Number(n)) * Number(d))} minutes`);
   // "a six-minute blackout and three separate twelve-minute periods of degraded service, each counted at 25% severity" is 6 minutes, and 36 minutes at 25%.
   const NUMBER = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen']; s = s.replace(new RegExp(String.raw`(?<![\w-])(${NUMBER.slice(1).join('|')})-minutes?\b`, 'gi'), (_, w: string) => `${NUMBER.indexOf(w.toLowerCase())}-minute`);
+  // "a continuous eight-day exhibition", "one four-minute shutdown".
+  s = s.replace(new RegExp(String.raw`(?<![\w-])(${NUMBER.slice(1).join('|')})-(day|week|hour)\b`, 'gi'), (_, w: string, u: string) => `${NUMBER.indexOf(w.toLowerCase())}-${u}`).replace(/\b(minute\s+(?:\w+\s+)?)shutdown\b/gi, '$1outage');
   // "an outage lasting 90 seconds" is 1.5 minutes.
   s = s.replace(/(?<![\w.,-])(\d{1,5}(?:\.\d+)?)([- ])seconds?\b/gi, (_, n: string, gap: string) => `${Number((Number(n) / 60).toFixed(6))}${gap}minutes`);
   const many = (n: string) => (NUMBER.indexOf(n.toLowerCase()) > 0 ? NUMBER.indexOf(n.toLowerCase()) : Number(n)), COUNTED = String.raw`\b(${NUMBER.slice(2).join('|')}|\d{1,3})\s+(?:separate\s+|distinct\s+|different\s+|full\s+|complete\s+)*(\d+(?:\.\d+)?)-minute\s+`;

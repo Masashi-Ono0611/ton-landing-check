@@ -1,7 +1,7 @@
 import { UpstreamError } from './errors.ts';
 import { grab } from './get.ts';
 import { span } from './news.ts';
-import type { Feed } from './price.ts';
+import { scaled, type Feed } from './price.ts';
 import { rpc, word } from './reserves.ts';
 
 /* Events with a fixed public record: upgrades of a chain, decisions of a central bank, and the range of a price over a period. */
@@ -65,7 +65,7 @@ const MULTICALL = '0xcA11bde05977b3631167028862bE2a173976CA11', w = (n: bigint |
 export async function rounds(feed: Feed, first: bigint, last: bigint, count = 400, call = rpc): Promise<{ value: number; at: number; round: string }[]> {
   const n = Number(last - first) + 1, k = Math.min(count, n), ids = Array.from({ length: k }, (_, i) => (k < 2 ? first : first + ((last - first) * BigInt(i)) / BigInt(k - 1))), one = ids.map((id) => `${w(BigInt(feed.address))}${w(1)}${w(96)}${w(36)}9a6fc8f5${w(id)}${'0'.repeat(56)}`), size = one[0]!.length / 2;
   const h = (await call(feed.chain, 'eth_call', [{ to: MULTICALL, data: `0x82ad56cb${w(32)}${w(k)}${one.map((_, i) => w(k * 32 + i * size)).join('')}${one.join('')}` }, 'latest'])) as string; if (typeof h !== 'string') throw new UpstreamError('the node sent no rounds');
-  return ids.flatMap((id, i) => { const at = 2 + Number(word(h, 2 + i)) / 32, ok = word(h, at), size0 = word(h, at + 2), t = ok === 1n && size0 >= 160n ? Number(word(h, at + 6)) : 0; return t > 0 ? [{ value: Number(BigInt.asIntN(256, word(h, at + 4))) / 1e8, at: t, round: String(id) }] : []; });
+  return ids.flatMap((id, i) => { const at = 2 + Number(word(h, 2 + i)) / 32, ok = word(h, at), size0 = word(h, at + 2), t = ok === 1n && size0 >= 160n ? Number(word(h, at + 6)) : 0; return t > 0 ? [{ value: scaled(BigInt.asIntN(256, word(h, at + 4)), feed), at: t, round: String(id) }] : []; });
 }
 export type Extremes = { hit: { value: number; at: number; round: string } | null; far: { value: number; at: number; round: string }; count: number };
 export function extremes(all: { value: number; at: number; round: string }[], level: number, up: boolean, same = true): Extremes | null {
