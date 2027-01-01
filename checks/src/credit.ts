@@ -42,6 +42,8 @@ export function pay(text: string, kind: string): number | null {
   // "$72,000 gross a year": the time can stand behind the word.
   // "$6,000 plus an annual bonus": the year belongs to the bonus.
   const own = m[0].replace(/(?:\b(?:plus|and|with|but)\b|[+&](?!\s*(?:\/|$|(?:per|each|every|in|gross|an?\s+(?:year|month|week|day|hour))\b)))[\s\S]*$/i, ''), said = own + (own !== m[0] ? '' : /^\s*(?:a|an|per|each|every|\/)\s*[\w-]+/i.exec(t.slice(m.index + m[0].length))?.[0] ?? '');
+  // "$4,200 gross monthly for nine months of the year and nothing during the other three": the sum of a month is no steady income.
+  if (/\b(?:gross|income|earn\w*|pays me|salary)\b[^.?!]{0,30}\bmonthly\s+for\s+(?:\w+|\d+)\s+months\b/i.test(t) || /\bnothing\s+(?:during|in|for)\s+the\s+(?:other|remaining)\b/i.test(t)) return null;
   return /\b(?:hour|day|week|fortnight|bi-?weekly|weekly|hourly|daily|paycheck)/i.test(said) ? null : /\b(?:year(?:ly)?|annual(?:ly)?|yr|annum)\b/i.test(said) ? Number(m[1]) / 12 : Number(m[1]);
 }
 /** Each monthly debt that the text names with its amount. Housing counts too: the total ratio takes all of them. */
