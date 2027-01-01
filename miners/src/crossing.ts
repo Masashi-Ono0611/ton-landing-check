@@ -136,6 +136,9 @@ async function find(hash: string, chains: string[]) {
 
 async function transfer(hash: string, chains: string[], route: [string, string] | null): Promise<Answer> {
   const id = `0x${hash}`, hit = await find(hash, chains);
+  // The hash of a block looks like the hash of a transaction.
+  const made = hit ? null : (await Promise.all(chains.filter((c) => EVM[c]).slice(0, 3).map(async (c) => { const b = await evm(c).getBlock({ blockHash: id as Hex }).catch(() => null); return b && { c, b }; }))).find((x) => x);
+  if (made) return out('undetermined', null, id, chains, `Not a transfer: ${id} is the hash of a block, ${made.c} block ${made.b.number}, made at ${new Date(Number(made.b.timestamp) * 1000).toISOString()} with ${made.b.transactions.length} transactions. A block proves no arrival on another chain. Send the hash of the transaction itself.`);
   if (!hit) return out('not_found', null, id, chains, `No transaction ${id} was found on ${chains.filter((c) => EVM[c]).join(' or ') || 'any of the seven EVM chains read here'}. Without the first transaction nothing can be said about an arrival. The hash can be from another chain, or it can be the number that a bridge site gives to a transfer.`);
   const { c: from, receipt } = hit, sentAt = async () => { const read = (u?: string) => evm(from, u).getBlock({ blockNumber: receipt!.blockNumber }); return Number((await read().catch(() => read(EVM[from]!.archive))).timestamp); };
   if (!receipt) return out('pending', false, id, chains, `The transaction ${id} is not in a block on ${from} yet, so nothing has left ${from}.`);
@@ -256,12 +259,34 @@ export function sameToken(text: string): Answer | null {
   const at = chains.map((c) => TOKENS[c]?.[token] ?? null); if (at.some((x) => !x)) return null;
   const same = at[0]!.toLowerCase() === at[1]!.toLowerCase(); return { status: same ? 'same_address' : 'other_address', same_contract: same ? null : false, token, addresses: Object.fromEntries(chains.map((c, i) => [c, at[i]])), source: 'our list of token contracts, taken from the issuers', as_of: new Date().toISOString(), answer: `${same ? `The address is the same on both chains, but each chain holds its own contract` : `${/\b(?:differ\w*)\b/i.test(text) && !/\b(?:same|identical|equal)\b/i.test(text) ? 'Yes' : 'No'}, they are two contracts`}: ${token} is ${at[0]} on ${chains[0]} and ${at[1]} on ${chains[1]}. A balance on one chain does not exist on the other, so move it with a bridge or an exchange, and never send to an address that you know only from the other chain.` };
 }
+type Claim = { c: string; n: bigint; hash: Hex | null };
+/** "arbitrum #534861897=0xa3...; base #72596862=0xd4...", or two bare block numbers with a route of two chains. Null when the text has anything else. */
+export function blockClaims(reference: string, chains: string): Claim[] | null {
+  const parts = reference.split(/[;,\n]+(?!\d{3}(?!\d))/).map((x) => x.trim()).filter(Boolean); if (!parts.length || parts.length > 4) return null;
+  const named = parts.map((x) => { const m = /^(.*?)(?:\bblock)?\s*#\s*(\d{1,12})\s*[=:]\s*(0x[0-9a-f]{64})$/i.exec(x), on = m ? chainsIn(m[1]!) : []; return m && on.length === 1 && EVM[on[0]!] ? { c: on[0]!, n: BigInt(m[2]!), hash: m[3]!.toLowerCase() as Hex } : null; });
+  if (named.every((x) => x)) return named as Claim[];
+  const way = routeIn(chains); return way && way.every((c) => EVM[c]) && parts.length === 2 && parts.every((x) => /^#?\d{5,12}$/.test(x)) ? parts.map((x, i) => ({ c: way[i]!, n: BigInt(x.replace('#', '')), hash: null })) : null;
+}
+/** Blocks of several chains, each read on its own chain. */
+async function blocksOn(claims: Claim[], text: string): Promise<Answer> {
+  const seen = await Promise.all(claims.map(async (k) => {
+    const read = (u?: string) => evm(k.c, u).getBlock({ blockNumber: k.n });
+    return { ...k, b: await read().catch(() => read(EVM[k.c]!.archive)).catch((e) => { if (/could not be found|not found/i.test(String(e))) return null; throw new UpstreamError(`${k.c} block not read`); }) };
+  }));
+  const names = (k: typeof seen[0]) => (!k.b ? 'no such block' : !k.hash ? 'exists' : k.b.hash === k.hash ? 'block hash' : k.b.stateRoot === k.hash ? 'state root' : k.b.receiptsRoot === k.hash ? 'receipts root' : k.b.transactionsRoot === k.hash ? 'transactions root' : k.b.parentHash === k.hash ? 'parent hash' : k.b.withdrawalsRoot === k.hash ? 'withdrawals root' : 'no match');
+  const want = /\bstate[- ]?root/i.test(text) ? 'state root' : /\breceipts?[- ]?root/i.test(text) ? 'receipts root' : /\btransactions?[- ]?root/i.test(text) ? 'transactions root' : /\bwithdrawals?[- ]?root/i.test(text) ? 'withdrawals root' : /\bparent[- ]?hash/i.test(text) ? 'parent hash' : /\bblock[- ]?hash/i.test(text) ? 'block hash' : null;
+  const rows = seen.map((k) => ({ k, is: names(k) })), bad = rows.filter((r) => /^no /.test(r.is)), roots = want === 'state root' && new Set(claims.map((k) => k.c)).size > 1 && seen.every((k) => k.b) && new Set(seen.map((k) => k.b!.stateRoot)).size === seen.length, told = claims.every((k) => k.hash);
+  const each = rows.map(({ k, is }) => (!k.b ? `${k.c} has no block ${k.n} that a public node can read` : `${k.c} block ${k.n} was made at ${new Date(Number(k.b.timestamp) * 1000).toISOString()}, with the hash ${k.b.hash} and the state root ${k.b.stateRoot}${!k.hash ? '' : is === 'no match' ? `, so ${k.hash} is none of its hashes or roots` : `, and your value is its ${is}`}`)).join('. ');
+  const other = want && told ? rows.filter((r) => !/^no /.test(r.is) && r.is !== want) : [], ok = bad.length || other.length ? false : told && !roots ? true : null, first = roots ? `No, the two state roots do not match, and they never should: each chain keeps its own accounts, so each has its own root. ${told ? (bad.length ? 'Not every value that you list fits its block either. ' : `Each value that you list does belong to its block${rows.every((r) => r.is === 'block hash') ? ', but as the block hash and not as the state root' : ''}. `) : ''}` : told ? (bad.length ? `No: ${bad.length} of ${rows.length} values ${bad.length === 1 ? 'does' : 'do'} not fit. ` : other.length ? `No: ${other.length === 1 && rows.length === 1 ? 'the value belongs' : `${other.length} of ${rows.length} values belong`} to the block, but not as its ${want}. ` : `Yes: ${rows.length === 1 ? 'the value fits' : `each of the ${rows.length} values fits`} its block. `) : `${bad.length ? 'Not comparable: not every block was found. ' : ''}We read the two numbers as block numbers, in the order of the chains. `;
+  return out(roots ? 'mismatch' : ok === true ? 'match' : ok === false ? 'mismatch' : 'undetermined', roots ? false : ok, claims.map((k) => `${k.c} ${k.n}`).join(', '), [...new Set(claims.map((k) => k.c))], `${first}${each}. A block on one chain proves no transfer to the other: for that, send the hash of the first transaction.`);
+}
 export async function crossing(q: { reference: string; chains: string; question?: string }): Promise<Answer> {
   if (!q.reference.trim() && q.question) { const a = sameToken(q.question); if (a) return a; }
   const text = `${q.reference} ${q.chains}`.trim();
   if (!q.reference.trim()) throw new InputError('Give "reference": a transaction hash, or an address to compare on two chains.');
   if (text.length > 4000) throw new InputError('"reference" is too long.');
   if (TEST_NETWORK.test(text)) throw new InputError('Test networks are not read here.');
+  const claims = blockClaims(q.reference, q.chains); if (claims) return blocksOn(claims, `${text} ${q.question ?? ''}`);
   const listed = chainsIn(q.chains), chains = listed.length ? [...new Set([...listed, ...chainsIn(q.reference)])] : chainsIn(q.reference);
   const hashes = [...new Set((text.match(/(?<![0-9a-zA-Z])(?:0x)?[0-9a-fA-F]{64}(?![0-9a-zA-Z])/g) ?? []).map((h) => h.replace(/^0x/, '').toLowerCase()))];
   const block = /\bblock(?:\s+(?:number|height|no\.?))?\s*#?\s*(\d{1,3}(?:,\d{3})+|\d{1,12})\b/i.exec(text)?.[1]?.replace(/,/g, '');

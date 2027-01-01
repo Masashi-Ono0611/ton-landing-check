@@ -1,3 +1,4 @@
+import { FACTORIES, POOL_ABI } from './pools';
 import { Address, type Cell } from '@ton/core';
 import { BlockNotFoundError, formatGwei, formatUnits, parseAbi, type PublicClient } from 'viem';
 import { EVM, EVM_ADDRESS, findTonAddress, resolveChain } from './chains';
@@ -578,17 +579,19 @@ async function marketUsd(client: PublicClient, chain: string, t: Erc20, blockNum
   return all.filter((x) => x !== null && x.depth >= THIN).sort((a, b) => b!.depth - a!.depth)[0]?.usd ?? null;
 }
 
-/** "WETH/USDC", "Uniswap v3 USDC-WETH 0.05%". Picks the deepest Uniswap v3 pool when no fee is given. */
+/** "WETH/USDC", "Uniswap v3 USDC-WETH 0.05%", "Uniswap V2 WETH/USDT". Picks the deepest v3 pool when no fee is given. */
 async function poolByName(client: PublicClient, chain: string, text: string, blockNumber: bigint): Promise<Hex> {
-  if (/\b(v2|v4|curve|balancer|sushi\w*|pancake\w*|aerodrome|velodrome|camelot)\b/i.test(text)) {
-    throw new InputError('Only Uniswap v3 pools can be looked up by name. Send the pool address.');
-  }
-  const symbols = [...new Set(text.split(/[^A-Za-z0-9]+/).map((w) => (w.toUpperCase() === 'ETH' ? 'WETH' : w.toUpperCase())).filter((w) => tokenBySymbol(chain, w)))];
+  const makers = FACTORIES[chain] ?? [], v2 = /\bv2\b/i.test(text), maker = /\b(?:v4|curve|balancer|aerodrome|velodrome|camelot)\b/i.test(text) ? null
+    : /\bsushi\w*/i.test(text) ? (/\bv3\b/i.test(text) ? null : makers.find((f) => f.name === 'SushiSwap')) : /\bpancake\w*/i.test(text) || chain === 'bsc' && !/\buni\w*/i.test(text) ? makers.find((f) => f.name === `PancakeSwap ${v2 ? 'v2' : 'v3'}`) : makers.find((f) => f.name === `Uniswap ${v2 ? 'v2' : 'v3'}`);
+  if (!maker) throw new InputError('By name we look up pools of Uniswap v2 and v3, PancakeSwap and SushiSwap, on the chains where we know their factory. Send the pool address.');
+  const own: Record<string, string> = { ETH: 'WETH', ...(chain === 'bsc' ? { BNB: 'WBNB' } : {}), ...(chain === 'avalanche' ? { AVAX: 'WAVAX' } : {}) };
+  const symbols = [...new Set(text.split(/[^A-Za-z0-9]+/).map((w) => own[w.toUpperCase()] ?? w.toUpperCase()).filter((w) => tokenBySymbol(chain, w)))];
   if (symbols.length !== 2) throw new InputError(`Could not read a token pair from "${text}" on ${chain}. Send the pool address.`);
   const pct = /(\d+(?:\.\d+)?)\s*%/.exec(text);
-  const fees = pct ? [Math.round(Number(pct[1]) * 10000)] : [100, 500, 3000, 10000];
+  if (maker.kind === 'v2' && pct && Math.abs(Number(pct[1]) - (maker.name === 'PancakeSwap v2' ? 0.25 : 0.3)) > 1e-9) throw new InputError(`Every ${maker.name} pool has one fixed fee, and it is not ${pct[0]}. Name a v3 pool for that fee, or send the pool address.`);
+  const fees = pct ? [Math.round(Number(pct[1]) * 10000)] : maker.keys;
   const [a, b] = symbols.map((s) => tokenBySymbol(chain, s) as Hex);
-  const pool = await bestV3Pool(client, chain, a, b, fees, blockNumber);
-  if (!pool) throw new InputError(`No Uniswap v3 pool for ${symbols.join('/')} on ${chain}${pct ? ` at ${pct[0]}` : ''}.`);
+  const pool = maker.kind === 'v2' ? await client.readContract({ address: maker.address, abi: POOL_ABI.v2, functionName: 'getPair', args: [a!, b!], blockNumber }).then((x) => (/^0x0+$/.test(x) ? null : x)) : await bestV3Pool(client, chain, a!, b!, fees, blockNumber, maker.address);
+  if (!pool) throw new InputError(`No ${maker.name} pool for ${symbols.join('/')} on ${chain}${pct ? ` at ${pct[0]}` : ''}.`);
   return pool;
 }
