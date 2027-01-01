@@ -1,3 +1,4 @@
+import { savedQuote } from './stated-facts.ts';
 import { complete, within } from './complete.ts';
 import { REPORTS } from './reports.ts';
 import { baseUnits, nonces, operatorSet } from './yours.ts';
@@ -615,7 +616,7 @@ export class Checker {
     if (pathname === '/original') { const c = compared(question); if (c) return c; }
     if (pathname === '/order') { const s = settle(question); if (s) return s; }
     let own: Answer, failed: InputError | null = null;
-    const held = pathname === '/price' || pathname === '/stock' ? stale(question) : null;
+    const held = pathname === '/price' || pathname === '/stock' ? savedQuote(question) ?? stale(question) : null;
     try { own = await this.look(pathname, q); } catch (e) { if (!(e instanceof InputError)) throw e; failed = e; own = { status: 'not_checked', source: 'none', as_of: new Date().toISOString(), answer: `The program could not look it up: ${e.message}` }; }
     // A question with a clock of its own, far from ours, is about another moment: our reading would not be "now" for it.
     if (held) return failed || empty(pathname, own) || held.other_moment ? held : { ...own, ...held, answer: `${held.answer} Our own reading: ${own.answer}` };
