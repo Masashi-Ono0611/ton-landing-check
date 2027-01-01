@@ -182,7 +182,7 @@ export function nameIn(text: string, lists: Lists): string | null {
     // "Everest Investment LLC. Is": the next sentence is no part of the name. Without this cut a listed company looked like an unknown one.
     .map((c) => { for (const m of c.matchAll(/\.\s+(\p{Lu}\p{L}+|[AI]$)(?![\p{L}.])/gu)) if (OPEN.test(m[1]!)) return c.slice(0, m.index! + 1); return c; })
     // The full stop behind "Akhundzada." ends the sentence, and the one behind "Ltd." belongs to the name.
-    .map((c) => (/\p{Ll}{4}\.$/u.test(c) && !/\b(?:Corp|Bros|Dept|Assn)\.$/.test(c) ? c.slice(0, -1) : c))
+    .map((c) => (/\p{Ll}{2}\.$/u.test(c) && !/\b(?:Ltd|Inc|Corp|Bros|Dept|Assn|Cia|Bhd|Pte|Pty|Sdn|Plc|Est|Gen|Intl|Mfg|Ind|Eng|Tech|Jnr|Snr|Esq)\.$/i.test(c) ? c.slice(0, -1) : c))
     // "The United Nations Security Council's Taliban register": who keeps the list is not the person to look up.
     .map((c) => c.replace(/^(?:(?:the\s+)?(?:United\s+(?:Nations|States|Kingdom)|UN|US|UK|EU|European\s+Union|Security\s+Council|Treasury|Council|Commission|Office|OFAC|OFSI|Department|of|the|and|Foreign|Assets|Control)\s*)+['’]s\s+/iu, ''))
     .map((c) => c.split(/(?<=\p{Ll}{3})\.\s+(?=\p{Lu})/u)[0]!.trim()).filter((c) => c.length > 1 && words(c).length > 0 && !words(c).every((w) => LISTY.test(w)));
@@ -200,7 +200,7 @@ export function nameIn(text: string, lists: Lists): string | null {
   const rank = { same: 3, close: 2, partial: 0 }, score = (c: string) => { const h = find(c, lists)[0]; return h ? (h.weak ? 1 : rank[h.level]) : 0; };
   // No hit for any: the longest one is the name, since a country or a month is one word.
   // "Registered as Hibatullah Akhundzada": a name that the text introduces goes before other capital letters.
-  const told = /\b(?:registered as|(?:someone|person|man|woman|individual|customer|client|applicant|delegate|guest|vendor|supplier|buyer|seller|passenger|director|owner|operator|tenant|donor)(?:\s+(?:is|was))?\s+(?:named|called)|named|goes by|signs as|identified as|introduced (?:himself|herself|themselves) as)\s+(\p{Lu}[\p{L}'’-]+(?:\s+(?:(?:bin|ibn|al|el|de|van|von|der)\s+)?\p{Lu}[\p{L}'’-]+){1,4})/u.exec(text)?.[1];
+  const told = /\b(?:registered as|(?:someone|person|man|woman|individual|customer|client|applicant|delegate|guest|vendor|supplier|buyer|seller|passenger|director|owner|operator|tenant|donor)(?:\s+(?:is|was))?\s+(?:named|called)|named|goes by|signs as|identified as|introduced (?:himself|herself|themselves) as)\s+(?:\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+)?\s+(?:leader|commander|member|chief|founder|emir|minister|general|official|director|president|spokesman|financier)\s+)?(\p{Lu}[\p{L}'’-]+(?:\s+(?:(?:bin|ibn|al|el|de|van|von|der)\s+)?\p{Lu}[\p{L}'’-]+){1,4})/u.exec(text)?.[1];
   if (told && cands.includes(told)) return told;
   return [...new Set(cands)].map((c) => ({ c, s: score(c) })).sort((a, b) => b.s - a.s || words(b.c).length - words(a.c).length || b.c.length - a.c.length)[0]!.c;
 }
