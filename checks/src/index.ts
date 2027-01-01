@@ -1,5 +1,6 @@
 import { daysLate, eachOf, labelsIn, lastDay, mostFrequent, noText, numbered, sampled } from './many.ts';
 import { otherService } from './limits.ts';
+import { sightAt, sightIn } from './sight.ts';
 import { allowances, appliance, byRule, changeCost, position, withTax } from './briefs.ts';
 import { cannot } from './cannot.ts';
 import { add, metered, type Sums } from './budget.ts';
@@ -452,6 +453,13 @@ export class Checker {
   }
 
   /** Asks again without the words around the place, when the map did not know the full text. */
+  /** The temperature at a museum or a bridge, and not in the middle of its city. */
+  private async sight(text: string): Promise<Answer | null> {
+    const p = await sightAt(text); if (!p) return null;
+    const a = await temperature({ location: `${p.lat}, ${p.lon}` }, await this.load<Cities>('cities.json'), Date.now(), this.open).catch((e) => { if (e instanceof InputError || e instanceof UpstreamError) return null; throw e; }); if (!a || typeof a.answer !== 'string' || typeof a.location !== 'string') return null;
+    return { ...a, location: p.title, latitude: p.lat, longitude: p.lon, answer: `${a.answer.split(a.location).join(p.title).replace(/ from the centre\b/g, ' from there').replace(/\bfor the centre\b/g, 'for this point').replace(new RegExp(`\\bin (?=${p.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'g'), 'at ')} The point is ${p.lat}, ${p.lon}, from the Wikipedia page of ${p.title}. We have no thermometer at the place itself.` };
+  }
+
   private async place(text: string, ask: (location: string) => Promise<Answer>): Promise<Answer> {
     try { return await ask(text); } catch (e) { const short = withoutTopic(text); if (!(e instanceof UnknownPlace)) throw e;
       if (short !== text) try { return await ask(short); } catch (e2) { if (!(e2 instanceof UnknownPlace)) throw e2; }
@@ -742,6 +750,7 @@ export class Checker {
       a = none < 0 ? two[0]! : { ...two[none]!, status: 'one_place_missing', answer: `Not compared: we have no temperature for ${twoPlaces(get('question'))![none]} now. ${two.map((x) => x.answer).join(' ')}` };
       if (typeof t[0] === 'number' && typeof t[1] === 'number') { const d = Math.round((t[0] - t[1]) * 10) / 10, sure = two.every((x) => x.measured === true); a = { ...two[0]!, results: two.map(({ answer: _, ...x }) => x), difference_c: d, answer: `${!d ? `${at[0]} and ${at[1]} have the same temperature now` : `It is ${Math.abs(d)}°C warmer in ${at[d > 0 ? 0 : 1]} than in ${at[d > 0 ? 1 : 0]} now`}${sure || Math.abs(d) >= 2 || !d ? '' : ', but the values are too close to be sure'}. ${two.map((x) => x.answer).join(' ')}` }; }
     }
+    else if (pathname === '/temperature' && sightIn(get('question') || get('location')) ) a = limitSaid(get('question'), coldSaid(get('question'), (await this.sight(sightIn(get('question') || get('location'))!)) ?? await this.place(get('location'), async (location) => temperature({ location }, await this.load<Cities>('cities.json'), Date.now(), this.open))));
     else if (pathname === '/temperature') a = await this.place(get('location'), async (location) => temperature({ location }, await this.load<Cities>('cities.json'), Date.now(), this.open)).then((r) => limitSaid(get('question'), coldSaid(get('question'), r)));
     else if (pathname === '/grammar') a = await grammar({ text: q.get('text') ?? '' }, asker(this.env.AI));
     else if (pathname === '/extract') a = await extract({ content: q.get('content') ?? '', fields: get('fields') }, asker(this.env.AI));
@@ -777,7 +786,7 @@ export class Checker {
     else if (pathname === '/code') a = await code({ question: q.get('question') ?? '' }, asker(this.env.AI));
     else if (pathname === '/task') a = await task({ task: q.get('task') ?? '' }, asker(this.env.AI));
     else if (pathname === '/evidence') a = await evidence({ question: q.get('question') ?? '', terms: await subject(q.get('question') ?? '', this.ask) });
-    else if (pathname === '/search') { const said = q.get('query') ?? q.get('question') ?? '', t = said.trim().split(/\s+/).length > 14 && (!q.get('query')?.trim() || /\?|\b(?:please|could you|can you|I am|I'm|I need|for a|for my)\b/i.test(said)) ? nameFirst(said, titled(said, await subject(said, this.ask))) : []; a = await search({ query: said, terms: t }, undefined, undefined, undefined, this.ask); }
+    else if (pathname === '/search') { const said = (q.get('query') ?? q.get('question') ?? '').replace(/(?<=[.?!]\s+)(?:(?:many |kind |best )?(?:thanks|thank you|cheers|regards)(?: (?:all|in advance|so much))?[\s.!,]*)+$/i, '').trim(), t = said.trim().split(/\s+/).length > 14 && (!q.get('query')?.trim() || /\?|\b(?:please|could you|can you|I am|I'm|I need|for a|for my)\b/i.test(said)) ? nameFirst(said, titled(said, await subject(said, this.ask))) : []; a = await search({ query: said, terms: t }, undefined, undefined, undefined, this.ask); }
     else if (pathname === '/lock') a = lock({ question: q.get('question') ?? '', booking: get('booking') });
     else if (pathname === '/liveness') a = liveness({ question: q.get('question') ?? '', session: get('session') });
     else if (pathname === '/voice') { const w = get('question'); a = voice({ text: q.get('text') ?? '', question: q.get('question') ?? '' }); if (!get('text') && asksAboutVoice(w)) a = await plain(pathname, w, a, this.ask); }

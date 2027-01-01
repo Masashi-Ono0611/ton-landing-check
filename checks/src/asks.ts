@@ -1,6 +1,7 @@
 import { noIncome, severalTickets, smallParcel } from './told.ts';
 import { clean, type Answer } from './errors.ts';
 import { dates } from './ontime.ts';
+import { clauseDue } from './clause.ts';
 import { disruptions, dmarcOf, freeUnits, lineByLine, noticeDue, overdueDays, paydays, raised, twoLimits } from './limits.ts';
 import { coinsOf } from './pairs.ts';
 import { billed, strays, workHold, yearly, landing, lockEnd, multibuy, scoreMoved, transit, oneCard, cardUse, newLimit, circular, noSuchDay, partPaid, twoVersions, uptimeOf, allowed, arrived, changeFee, monthly, morePct, paidFor, tipped, twoBooks, coolingOff, hourLock, savings, outages, overhead, publicOrNot, statement, twoSellers, variance, voyage, workdays } from './sums.ts';
@@ -137,6 +138,7 @@ export function settle(path: string, s: string, now = Date.now()): Answer | null
     case '/parcel': case '/delivery': return transit(s, now);
     case '/liveness': return twoLimits(s);
     case '/mail': return dmarcOf(s);
+    case '/obligations': return clauseDue(s);
     case '/returns': return coolingOff(s, now);
     case '/air': { if (/\b(?:yesterday|last (?:night|week|month|year|summer|winter))\b/i.test(s) && !/\b(?:now|today|current\w*)\b/i.test(s)) return { status: 'not_covered', aqi: null, source: 'none', as_of: stamp(), answer: 'We give no value for a past day: we read only the air of now and keep no history. The value of now is not an answer for it. The agency of the country keeps the daily values.' }; const d = dates(s, now), t = Date.parse(iso(now)); return d.length === 1 && Math.abs(d[0]!.day - t) > DAY ? { status: 'not_covered', aqi: null, source: 'none', as_of: stamp(), answer: `We give no value for ${iso(d[0]!.day)}: ${d[0]!.day > t ? 'that day has not come, so nobody has measured it, and we make no forecast of the air' : 'we read only the air of now and keep no history'}. The value of today is not an answer for it.` } : null; }
     case '/temperature': case '/forecast': return mixed(s);
