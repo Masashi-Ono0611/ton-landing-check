@@ -1,3 +1,7 @@
+import { clauseDue } from '../src/clause.ts';
+import { inSentences } from '../src/wiki.ts';
+import { sightAt, sightIn } from '../src/sight.ts';
+import { turnover } from '../src/business.ts';
 import { expect, it } from 'vitest';
 import { counted } from '../src/compare.ts';
 import { boardIn } from '../src/down.ts';
@@ -38,6 +42,8 @@ it('shows the chosen sentence only when it stands in the page', async () => {
   const page = { title: 'Flag of Nepal', url: 'https://en.wikipedia.org/wiki/Flag_of_Nepal', edited: '2026-12-16', text: 'The national flag of Nepal is the flag of the country.\nIn its shape the flag of Nepal is the only national flag that is not rectangular.' };
   const q = (words: string) => search({ query: 'Find a Wikipedia sentence on the shape of the flag of Nepal', terms: ['Nepal', 'flag', 'shape'] }, Date.parse('2027-01-01'), (async () => [page]) as never, undefined, (async () => ({ found: [{ page: 1, words }] })) as never);
   const a = await q('the flag of Nepal is the only national flag that is not rectangular'); expect(a.answer).toMatch(/^"In its shape the flag of Nepal is the only national flag that is not rectangular\." .*result: 2027-01-01; the page was last edited on 2026-12-16/);
+  // The fact stands in the start of the page, and the part that fits the words best does not hold it.
+  const b = await search({ query: 'Find a Wikipedia sentence that names the architect of the Opera House', terms: ['Opera House', 'architect'] }, Date.parse('2027-01-01'), (async () => [{ title: 'Opera House', url: 'https://en.wikipedia.org/wiki/Opera_House', text: 'The Opera House has an architect and many halls.', start: 'The Opera House stands at the harbour.\nDesigned by a Danish master, it was opened in 1973.' }]) as never, undefined, (async () => ({ found: [{ page: 1, words: 'Designed by a Danish master, it was opened in 1973.' }] })) as never); expect(b.answer).toMatch(/^"Designed by a Danish master/);
   expect((await q('the flag of Nepal is blue and has five corners')).answer).not.toContain('blue');
 });
 it('compares each line of a ledger with its own invoice', () => {
@@ -50,3 +56,40 @@ it('compares each line of a ledger with its own invoice', () => {
   expect(lineByLine('A shop issued TC11 for 215.50 and TC13 for 118.25. Our ledger contains TC11 for 215.50 only.')!.answer).toContain('TC13: invoice 118.25, missing in the ledger');
   for (const q of ['Invoice AU81 for $1,200 before a 15% discount and AU82 for $800. Our ledger shows AU81 at $1,020 and AU82 at $700.', `${inv} Our ledger records CE21 at £276 and CE22 at £282 and 30 more.`, 'Our ledger shows A1 at $5.', 'Invoices A1 for $100 and A2 for $200. Ledger shows A1 at EUR 100 and A2 at EUR 200.', 'Invoices A1 for $2 million and A2 for $3 million. Ledger shows A1 at $2 and A2 at $3.', 'Invoices A1 for $100 and A2 for $200. Ledger shows A1 at $104 and A2 at $204. Do they reconcile with a $5 tolerance on the total?']) expect(lineByLine(q)).toBeNull();
 });
+
+it('a temperature is for the sight, and not for the middle of its city', async () => {
+  expect(sightIn('I am visiting the Acropolis in Athens, Greece. How warm is it?')).toBe('Acropolis, Athens, Greece');
+  expect(sightIn('a walking tour at Plaza Mayor in Madrid, Spain. How warm')).toBe('Plaza Mayor, Madrid, Spain');
+  for (const q of ['the temperature in Paris, France', 'the weather in January in Oslo', 'What is the temperature in New York in Celsius?']) expect(sightIn(q)).toBeNull();
+  const page = (index: number, title: string, lat = 51.5194, dim = '1000') => ({ index, title, extract: 'A museum in London.', coordinates: [{ lat, lon: -0.1269, dim, globe: 'earth' }] }), at = (...pages: ReturnType<typeof page>[]) => sightAt('British Museum, London, England', async () => ({ query: { pages } }));
+  expect(await at(page(1, 'London'), page(2, 'British Museum'))).toMatchObject({ title: 'British Museum', lat: 51.5194 });
+  // Another museum, a wide area, or no answer: no point is taken.
+  expect(await at(page(1, 'London'), page(3, 'Jewish Museum London'))).toBeNull(); expect(await at(page(1, 'British Museum', 51.5, '20000'))).toBeNull(); expect(await sightAt('British Museum, London', async () => null)).toBeNull(); expect(await sightAt('British Museum, Las Vegas', async () => ({ query: { pages: [page(1, 'British Museum')] } }))).toBeNull();
+});
+
+it('the revenue has its year and its currency, or it is not shown', () => {
+  const c = (amount: string, year: string, unit = 'Q4917', rank = 'normal') => ({ rank, mainsnak: { datavalue: { value: { amount, unit: `http://www.wikidata.org/entity/${unit}` } } }, qualifiers: year ? { P585: [{ datavalue: { value: { time: `+${year}-00-00T00:00:00Z` } } }] } : {} }), of = (...P2139: unknown[]) => turnover({ claims: { P2139 } } as never);
+  expect(of(c('+391035000000', '2024'), c('+416161000000', '2025'))).toMatchObject({ amount: 416161000000, currency: 'USD', year: '2025', say: 'USD 416.16 billion (2025)' });
+  expect(of(c('+12868000000', '2020'))!.say).toContain('which is old');
+  expect(of(c('+5', ''))).toBeNull(); expect(of(c('+5000000', '2025', 'Q1'))).toBeNull(); expect(of()).toBeNull();
+  // The value of a quarter is not that of a year.
+  const on = (amount: string, time: string) => ({ rank: 'normal', mainsnak: { datavalue: { value: { amount, unit: 'http://www.wikidata.org/entity/Q4917' } } }, qualifiers: { P585: [{ datavalue: { value: { time, precision: 11 } } }] } });
+  expect(of(c('+4000000000', '2025'), on('+1000000000', '+2026-03-31T00:00:00Z'))!.year).toBe('2025'); expect(of(on('+100000000', '+2025-03-31T00:00:00Z'), on('+110000000', '+2026-03-31T00:00:00Z'))).toBeNull();
+  // Two values for one year that do not agree.
+  expect(of(c('+100000000', '2025'), c('+150000000', '2025'))).toBeNull();
+});
+
+it('the day, the delay and the sum of a clause are calculated, and the clause is quoted', () => {
+  const a = clauseDue("What compensation follows? 'The florist shall collect all rented vases within three calendar days after the banquet. Each overdue calendar day earns the venue a $15 credit.' The banquet ended on 27 December 2026, and the florist collected the vases on 1 January 2027.")!;
+  expect(a).toMatchObject({ status: 'missed', due_date: '2026-12-30', days_late: 2, amount: 30 }); expect(a.answer).toContain('"The florist shall collect all rented vases within three calendar days after the banquet."');
+  expect(clauseDue("Did the caterer satisfy this agreement? 'The caterer shall provide the final menu at least five calendar days before the reception. Failure requires a free dessert course.' The reception took place on 30 December 2026, and the menu arrived on 25 December 2026.")).toMatchObject({ status: 'met', days_late: 0, amount: null });
+  expect(clauseDue("Did the designer earn the full fee? 'The designer shall submit the sketches by 18 December 2026. Each calendar day of delay reduces the agreed fee by $45.' The agreed fee was $900 and the sketches arrived on 21 December 2026.")!.answer).toContain('$900 less $135 leaves $765');
+  // The act must be that of the duty, a comma can be a decimal sign, and a bonus for an early day is no fee for a late one.
+  for (const q of ['"The tenant shall pay the rent by 10 January 2027." The tenant signed the lease on 8 January 2027. Was the rent paid on time?', '"The supplier shall deliver by 10 January 2027. Each late day costs €12,50." The supplier delivered on 12 January 2027. How much is due?', '"The supplier shall deliver by 10 January 2027. A $100 bonus applies for each day early." The supplier delivered on 13 January 2027.']) expect(clauseDue(q)).toBeNull();
+  const more = clauseDue('"The contractor shall finish the roof by 10 January 2027. The contractor must also supply a warranty." The contractor finished the roof on 9 January 2027. Is a warranty required?')!; expect(more.status).toBe('met'); expect(more.answer).toContain('holds in any case: "The contractor must also supply a warranty."');
+  expect(clauseDue("How many days late was the inspection? 'The inspector must examine the machinery within eight calendar days after installation. A late inspection requires a second examination.' Installation occurred on 19 December 2026 and inspection on 29 December 2026.")).toMatchObject({ days_late: 2 });
+  // Working days, an exception, a reminder, or an act that did not happen: no calculation.
+  for (const q of ["'The florist shall collect the vases within three business days after the banquet.' The banquet ended on 27 December 2026, and the florist collected the vases on 1 January 2027.", "'The florist shall collect the vases within three days after the banquet, unless it snows.' The banquet ended on 27 December 2026, and the florist collected the vases on 1 January 2027.", "'The florist shall collect the vases within three days after the banquet.' The banquet ended on 27 December 2026, and the florist had not collected the vases on 1 January 2027.", "'The florist shall collect the vases within three days after the banquet.' The banquet ended on 27 December 2026, and the bill was paid on 1 January 2027."]) expect(clauseDue(q)).toBeNull();
+});
+
+it('a sentence does not end at U.S.', () => { expect(inSentences('She was appointed as the U.S. Ambassador to France in 2021. He left.')).toEqual(['She was appointed as the U.S. Ambassador to France in 2021.', 'He left.']); });

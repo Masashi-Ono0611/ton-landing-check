@@ -8,14 +8,16 @@ import { cited, end, low, MODEL, now, numbersOff } from './words.ts';
 /*
  * "True" from the memory of a model is not a check. Here the words that decide must stand in a page of Wikipedia that anybody can open.
  */
-type Page = { title: string; url: string; text: string; edited?: string };
+/** Sentences. "U.S. Ambassador", "Dr. Smith" and "J. R. Smith" are no ends. */
+export const inSentences = (t: string): string[] => t.split(/(?<=[.!?]["”)]?)(?<!(?:\b\p{Lu}|\b(?:Mr|Mrs|Ms|Dr|St|No|vs|Jr|Sr|Inc|Ltd|Co|Corp|Prof|Gen|Gov|Lt|Col|Mt|Ft|ca|approx|e\.g|i\.e|lit|[Rr]ev))\.)\s+(?=[\p{Lu}\d"“(])|\n+/u);
+type Page = { title: string; url: string; text: string; edited?: string; /** the first sentences of the page, where most facts about its subject stand */ start?: string };
 export type Read = (searches: string[], about: string) => Promise<Page[]>;
 const API = 'https://en.wikipedia.org/w/api.php?format=json&formatversion=2&';
 const SKIP = new Set('the a an of in on at to for and or is are was were be been do does did has have had it its this that with by from as true false claim verify check who what when where which how many much'.split(' '));
 const words = (s: string) => plain(s).split(' ').filter((w) => (w.length > 2 || /\d/.test(w)) && !SKIP.has(w));
 /** The sentences of a page that share the most words with the question, each with the one after it, in the order of the page. A rare word counts more. */
 export function passages(text: string, about: string, room: number, least = 21): string {
-  const all = text.replace(/\n+==+ (?:See also|References|External links|Further reading|Notes) ==+[\s\S]*$/, '').split(/(?<=[.!?])\s+(?=[\p{Lu}\d"“(])|\n+/u).map((s) => s.trim()).filter((s) => s.length >= least && !s.startsWith('=='));
+  const all = inSentences(text.replace(/\n+==+ (?:See also|References|External links|Further reading|Notes) ==+[\s\S]*$/, '')).map((s) => s.trim()).filter((s) => s.length >= least && !s.startsWith('=='));
   const want = [...new Set(words(about))], sets = all.map((s) => new Set(words(s))), rare = new Map(want.map((w) => [w, Math.log(1 + all.length / (1 + sets.filter((s) => s.has(w)).length))]));
   const order = all.map((_, i) => ({ i, score: want.reduce((n, w) => n + (sets[i]!.has(w) ? rare.get(w)! : 0), 0) + (i < 3 ? 1.5 : 0) })).sort((a, b) => b.score - a.score || a.i - b.i), keep = new Set<number>(); let used = 0;
   for (const { i, score } of order) for (const k of [i, i + 1]) { if (score <= 0 || keep.has(k) || !all[k] || used + all[k].length > room) continue; keep.add(k); used += all[k].length + 1; }
@@ -26,7 +28,7 @@ export const wikipedia: Read = async (searches, about) => {
   // The best page of each search first, then the second ones.
   const ids = [...new Set([0, 1, 2].flatMap((n) => found.flatMap((f) => (f[n] ? [f[n]!.pageid] : []))))].slice(0, 4);
   const got = await Promise.all(ids.map(async (id) => (await grabWiki<{ query?: { pages?: { title: string; extract?: string; revisions?: { timestamp?: string }[] }[] } }>(`${API}${new URLSearchParams({ action: 'query', pageids: String(id), prop: 'extracts|revisions', rvprop: 'timestamp', explaintext: '1' })}`, 6))?.query?.pages?.[0]));
-  return got.flatMap((p) => (p?.extract ? [{ ...(p.revisions?.[0]?.timestamp ? { edited: p.revisions[0].timestamp.slice(0, 10) } : {}), title: p.title, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/ /g, '_'))}`, text: passages(p.extract, about, 2600) }] : [])).filter((p) => p.text);
+  return got.flatMap((p) => (p?.extract ? [{ ...(p.revisions?.[0]?.timestamp ? { edited: p.revisions[0].timestamp.slice(0, 10) } : {}), title: p.title, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/ /g, '_'))}`, text: passages(p.extract, about, 2600), start: inSentences(p.extract.split(/\n==/)[0]!).map((x) => x.trim()).filter((x) => x.length > 20).slice(0, 16).join('\n').slice(0, 3200) }] : [])).filter((p) => p.text);
 };
 const shelf = (pages: Page[]) => pages.map((p, i) => `PAGE ${i + 1}: ${p.title}\n${p.text}`).join('\n\n');
 type Proof = { page: string; url: string; words: string; side: string };
