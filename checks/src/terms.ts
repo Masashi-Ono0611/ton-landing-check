@@ -78,7 +78,14 @@ export function creditOnly(t: string): { applies: boolean | null; what: string; 
   }
   return null;
 }
+/** "Refunds incur a 12% restocking fee with a minimum charge of $18. My unused $100 pen": the days come from the rule below, and the sum from here. */
 export function returnTerms(asked: string, now = Date.now()): Answer | null {
+  const a = returnDays(asked, now), f = /\b(\d{1,2}(?:\.\d+)?)\s?% (?:restocking |return |handling )?(?:fee|charge)\b[^.;?!$€£]{0,30}?\b(?:minimum|at least)(?:\s+(?:charge|fee))?\s*(?:of\s+)?([$€£])\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d,.]*\d)/i.exec(asked); if (!a || !f || a.returnable !== true) return a;
+  const other = [...asked.replace(f[0], ' ').matchAll(/([$€£])\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d,.]*\d)/g)]; if (other.length !== 1 || other[0]![1] !== f[2] || /\b(?:two|three|four|several|each|credit|voucher)\b/i.test(asked)) return null;
+  const price = Number(other[0]![2]!.replace(/,/g, '')), share = round(price * Number(f[1]) / 100, 2), least = Number(f[3]!.replace(/,/g, '')), fee = Math.max(share, least), back = round(Math.max(0, price - fee), 2), c = f[2]!, m = (n: number) => `${c}${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return { ...a, refund_amount: back, restocking_fee: fee, answer: `You get ${m(back)} back: ${m(price)} less a restocking fee of ${m(fee)}. ${f[1]}% of ${m(price)} is ${m(share)}, ${share < least ? `which is under the minimum, so the minimum of ${m(least)} counts` : `which is not under the minimum of ${m(least)}`}. ${String(a.answer).replace(/\s*Refund: [^.]*\.\d\d\./, '')}` };
+}
+function returnDays(asked: string, now = Date.now()): Answer | null {
   // "If the deadline falls on a holiday, it moves to the next working day": the plain count of days would name a wrong last day.
   if (/\b(?:deadline|last day|window|period|day 14|final day|it)\b[^.?!]{0,40}\b(?:falls?|ends?|lands?|expires?)\s+on\s+(?:an?\s+)?(?:\w+\s+)?(?:holiday|weekend|saturday|sunday|non-?working day)\b|\b(?:moves?|moved|extend\w*|rolls?|shift\w*|postponed)\s+(?:over\s+)?to\s+the\s+next\s+(?:working|business|open)\s+day\b/i.test(asked)) return null;
   // "Returns must reach the shop by the deadline": then the day of the arrival counts, and not the day of the posting.
@@ -121,6 +128,8 @@ export function returnTerms(asked: string, now = Date.now()): Answer | null {
 }
 
 export function fareTerms(t: string, now = Date.now()): Answer | null {
+  // "Refund two thirds of the remaining balance": taking off the fee alone would promise too much.
+  if (/\brefunds?\s+(?:(?:one|two|three|a) (?:thirds?|quarters?|fifths?|half)|half|\d{1,2}(?:\.\d+)?\s?%)\s+of\s+(?:the\s+|what\s+|any\s+)?(?:remaining|remainder|rest|balance|is left)\b/i.test(t)) return null;
   // "Each unused journey is refundable at GBP 12": the parts that are left decide, and not the whole price.
   if (/\b(?:each|every|per|any) (?:fully )?(?:unused|remaining|unflown|untravel+ed)\b|\b(?:unused|remaining) (?:journeys|trips|rides|days|nights|legs|segments|coupons|sessions|credits)\b/i.test(t) && /\brefund/i.test(t)) return null;
   const u = unitOf(t), sums = money(t), as_of = new Date(now).toISOString(), base = { source: FROM, as_of, sources: [] as string[], fare: 'the fare in the question', change_allowed: null as boolean | null, change_fee: null as number | null, checked_bags: null };

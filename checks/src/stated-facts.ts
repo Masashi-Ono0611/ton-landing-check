@@ -8,6 +8,8 @@ export function spfWalk(text: string): Answer | null {
   if (!/\bSPF\b/i.test(text) || !/\b(?:result|pass|fail|lookups?|count|authori[sz]ed|permitted|allowed)\b/i.test(text)) return null;
   // A record without quotation marks ends with its "all".
   if (!/["'“‘`]v=spf1\b/i.test(text)) text = text.replace(/\bv=spf1(?:\s+[^\s"'“”‘’`]+)*?\s+[+\-~?]?all\b/gi, (r) => `"${r}"`);
+  // A sender with an IPv6 address needs its own reading, and an answer for the others alone would look complete.
+  if (/(?<![\w:.])(?:[0-9a-f]{1,4}:){2,7}(?::?[0-9a-f]{1,4}){1,6}(?![\w:])/i.test(text.replace(/v=spf1[^"'“”‘’`]*/gi, ' '))) return null;
   const quotes = [...text.matchAll(/["'“‘`](v=spf1\b[^"'”’`]*)["'”’`]/gi)]; if (!quotes.length || quotes.length > 12) return null;
   const outside = quotes.reduce((t, q) => t.replace(q[0], ' '), text), ips = [...new Set(outside.match(/(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d./]*\d)/g) ?? [])]; if (ips.length !== 1) return null;
   const num = (ip: string) => { const p = ip.split('.').map(Number); return p.length === 4 && p.every((n) => n >= 0 && n <= 255) ? p.reduce((a, b) => a * 256 + b, 0) : NaN; }, at = num(ips[0]!); if (Number.isNaN(at)) return null;

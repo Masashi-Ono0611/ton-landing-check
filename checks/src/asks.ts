@@ -1,7 +1,7 @@
 import { boundedRefund, cancelledUnits, limitMoved, mixedPeriods, outageLeftOut, partOutage, ratedBills, spfMany, splitOverhead } from './figures.ts';
 import { savedQuote, spfWalk } from './stated-facts.ts';
 import { combinedPue, splitRefund } from './portions.ts';
-import { debtChange, extraHours, includeTimeout, perInvoice } from './changes.ts';
+import { afterPayments, debtChange, extraHours, feeThenShare, includeTimeout, perInvoice } from './changes.ts';
 import { credited, refundClause } from './clauses.ts';
 import { FIAT } from './fx.ts';
 import { unreadMoney } from './money-names.ts';
@@ -151,7 +151,7 @@ export function settle(path: string, s: string, now = Date.now()): Answer | null
   if (!s || s.length > 2500) return null;
   if (['/delivery', '/shipment', '/returns', '/lock', '/fare', '/recorded', '/forecast', '/storm', '/rates', '/fx', '/price', '/stock', '/event', '/sla'].includes(path)) { const no = noSuchDay(s); if (no) return { status: 'no_such_date', source: 'the calendar', as_of: stamp(), answer: `${no} So nothing can be counted from that day. Ask again with the right date.` }; }
   switch (path) {
-    case '/credit': return debtChange(s) ?? limitMoved(s) ?? leastIncome(s) ?? paydays(s) ?? moved(s) ?? noIncome(s) ?? newLimit(s) ?? cardUse(s) ?? oneCard(s) ?? scoreMoved(s);
+    case '/credit': return debtChange(s) ?? afterPayments(s) ?? limitMoved(s) ?? leastIncome(s) ?? paydays(s) ?? moved(s) ?? noIncome(s) ?? newLimit(s) ?? cardUse(s) ?? oneCard(s) ?? scoreMoved(s);
     case '/wash': return circular(s);
     // A quotation beside its source runs from the source to the copy. Two drafts run from the first to the second.
     case '/original': return (/\b(?:quot(?:e|es|ed|ing|ation\w*)|attribut\w*|cit(?:e|es|ed|ing)|excerpt\w*|reproduc\w*|reprint\w*)\b/i.test(s) ? compared(s) : null) ?? twoVersions(s);
@@ -159,7 +159,7 @@ export function settle(path: string, s: string, now = Date.now()): Answer | null
     case '/sla': return monthsApart(s) ?? disruptions(s) ?? outageLeftOut(s) ?? weighted(s) ?? partOutage(s) ?? tickets(s) ?? crossed(s) ?? outages(s) ?? allowed(s);
     case '/lock': return workHold(s, now) ?? lockDays(s, now) ?? lockEnd(s, now) ?? hourLock(s, now);
     case '/overlap': return credited(s);
-    case '/fare': return refundClause(s) ?? boundedRefund(s) ?? splitRefund(s) ?? severalTickets(s) ?? changeFee(s, now);
+    case '/fare': return feeThenShare(s) ?? refundClause(s) ?? boundedRefund(s) ?? splitRefund(s) ?? severalTickets(s) ?? changeFee(s, now);
     case '/quote': return unreadMoney(s, (c) => Object.hasOwn(FIAT, c));
     case '/fx': return unreadMoney(s, (c) => Object.hasOwn(FIAT, c)) ?? (/\b(?:kilograms?|kilos?|kg|grams?|pounds? weight|tonn?es?|tons?|lit(?:re|er)s?|met(?:re|er)s?)\s+of\s+(?:US |U\.S\. |Canadian |Australian )?(?:dollars?|euros?|pounds?|yen|francs?|bank ?notes?|cash|money|USD|EUR|GBP)\b/i.test(s) ? { status: 'no_amount', converted_amount: null, source: 'none', as_of: stamp(), answer: 'Not converted: a weight is no amount of money. How much a kilogram of notes is worth depends on which notes they are. Give the amount, for example "5,000 USD in EUR". If the money lies on a scale, count the notes of each kind: one US note weighs about 1 gram, so a kilogram is about 1,000 notes.' } : null);
     case '/ledger': return perInvoice(s) ?? offset(s) ?? ratedBills(s) ?? strays(s) ?? gaps(s) ?? statement(s) ?? twoBooks(s);

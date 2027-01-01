@@ -1,3 +1,4 @@
+import { spareAllowance } from './changes.ts';
 import { CHAINS, chainOf, node } from './chain.ts';
 import { InputError, clean, type Answer } from './errors.ts';
 import { list } from './get.ts';
@@ -84,6 +85,7 @@ export async function txrisk(q: { transaction: string; chain: string }, lists: L
   const hash = /(?<![0-9a-fA-F])0x[0-9a-fA-F]{64}(?![0-9a-fA-F])/.exec(text)?.[0], data = /(?<![0-9a-fA-F])0x[0-9a-fA-F]{72,}/.exec(text)?.[0];
   const rest = text.replace(hash ?? '\0', ' ').replace(data ?? '\0', ' '), found: Sign[] = described(rest), parties = new Set((rest.match(HEX) ?? []).map((a) => a.toLowerCase()));
   for (const w of rest.match(/\b[a-zA-Z0-9]{25,62}\b/g) ?? []) if (wallets.has(w.toLowerCase())) parties.add(w.toLowerCase());
+  const spare = spareAllowance(text); if (spare) found.push(spare);
   const split = splitPay(rest); for (const s of split.signs) if (!found.some((f) => /the money is split/.test(f.why) && /is split into/.test(s.why))) found.push(s);
   let what = '', state: string | null = null, chain: string | null = null, trap = false;
   const take = (d: string) => { const c = calldata(d); what = c.what; found.push(...c.signs); c.parties.forEach((p) => parties.add(p)); };
