@@ -9,3 +9,7 @@ it('counts a line feed that the question puts behind the text', () => {
   const M = 'b1946ac92492d2347c6235b4d2611184'; expect(first('/signed', `Is ${M} the MD5 of "hello" followed by a newline?`)).toMatchObject({ authentic: true });
   for (const x of ['not followed by a newline', 'with a newline at the beginning', 'followed by a newline, then a tab']) expect(first('/signed', `Is ${M} the MD5 of "hello" ${x}?`)?.authentic ?? null, x).not.toBe(true);
 });
+it('needs the whole text and the right kind of value', () => {
+  const M = '900150983cd24fb0d6963f7d28e17f72'; expect(first('/signed', `Is ${M} the MD5 of exactly three ASCII letters abc with no newline?`)).toMatchObject({ authentic: true });
+  expect(first('/signed', `Is ${M} the SHA-256 of exactly three ASCII letters abc with no newline?`)).toMatchObject({ authentic: false }); expect(first('/signed', `Is ${M} the MD5 of a file containing exactly three ASCII letters abc without spaces, followed by a CRLF?`)?.authentic ?? null).not.toBe(true);
+});

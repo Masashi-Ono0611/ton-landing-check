@@ -172,6 +172,8 @@ function counted(service: string, period: string, now: number): Answer | null {
   const failed = take(String.raw`${COUNT}\s+(?:(?:requests?|calls?|checks?)\s+)?(?:failed|failures|errors|errored|5xx)\b`), total = failed ? take(String.raw`;\s*(?:(?:requests?|calls?|checks?)\s+)?(?:out\s+of|of|from|in|/)\s*(?:a\s+total\s+of\s+)?${COUNT}(?!\s*-?\s*(?:days?|hours?|months?|minutes?|weeks?))`, String.raw`${COUNT}\s*(?:total\s+)?(?:requests?|calls?|checks?|transactions?)\b`) : '';
   const told = take(String.raw`(?:uptime|availability)\s*(?:(?:of|was|is|at|:|=|measured|came|in|reached|actual)\s*)*${PCT}`, String.raw`${PCT}\s*(?:(?:actual|measured|observed|recorded|monthly)\s+)*(?:uptime|availability|available)\b`, String.raw`(?:measured|observed|recorded|actual|achieved|delivered|ran at|was at|came in at)\D{0,12}${PCT}`);
   if (!down && !told && !(failed && total) && !part) return null;
+  // Two weights for two incidents: one of them alone would be wrong for the other.
+  if ((t.match(/(?<![\d.])\d{1,2}(?:\.\d+)?\s?%(?=\s*(?:,|and\b|respectively\b))/g) ?? []).length > 1 && /\b(?:weighted|counted|rated|scored)\b/i.test(t) && /\brespectively\b/i.test(t)) return null;
   // Some of the time counts only in part, and this does not see which: a plain sum would be wrong.
   if (!part && /\b(?:weighted|counted|rated|scored)\s+(?:only\s+)?(?:at|as|by)\s+(?:a\s+)?\d{1,2}(?:\.\d+)?\s?%/i.test(t)) return null;
   // "Eight minutes completely offline" beside a weighted part: without it the sum would be too good.
