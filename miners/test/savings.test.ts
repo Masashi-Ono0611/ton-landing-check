@@ -19,3 +19,7 @@ it('the ENS registrar holds ether on Ethereum', () => {
 it('a token that is asked for stays', () => {
   expect(native('What is my USDC balance, excluding native ETH?', 'USDC')).toBe(false); expect(native('How much ENS and native ETH does it hold?', 'ENS')).toBe(false); expect(native('What native ETH balance does the ENS Base Registrar contract hold?', 'ENS')).toBe(true); expect(native('What is the ETH balance?', 'ETH')).toBe(false);
 });
+it('a fleet with a share of the time', () => {
+  const a = { answer: '125 TH/s earns about 0.00007011666 BTC per day before costs.' }, q = 'A facility ran 40 identical machines rated at 125 TH/s each. Assuming 96% operating availability, what gross BTC output would it expect over 30 days?', r = verdictOn('/hashprice', q, a)!;
+  expect(r.fleet_btc).toBeCloseTo(0.080774, 5); expect(verdictOn('/hashprice', q.replace('96% operating availability', 'a 2% pool fee'), a)?.fleet_btc).toBeUndefined(); expect(verdictOn('/hashprice', q.replace('125 TH/s each', '100 TH/s each'), a)?.fleet_btc).toBeUndefined(); expect(verdictOn('/hashprice', q.replace('Assuming', 'Half are offline. Assuming'), a)?.fleet_btc).toBeUndefined();
+});

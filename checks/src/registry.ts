@@ -95,7 +95,10 @@ export async function registry(q: { company: string; jurisdiction: string }): Pr
     const all = [...near.rows, ...(far ? far.rows.filter((x) => x.attributes.entity.jurisdiction === `US-${both}`) : [])];
     const names = (x: Lei) => [x.attributes.entity.legalName, ...x.attributes.entity.otherNames, ...x.attributes.entity.transliteratedOtherNames].map((n) => n.name);
     const legal = all.filter((x) => core(x.attributes.entity.legalName.name) === core(name));
-    hits = legal.length ? legal : all.filter((x) => names(x).some((n) => core(n) === core(name)));
+    const named = all.filter((x) => names(x).some((n) => core(n) === core(name)));
+    // Samsung Electronics has its legal name in Korean. Its English name with the same legal form says more than a GmbH of the same words.
+    const full = legal.some((x) => whole(x.attributes.entity.legalName.name) === whole(name)) ? [] : named.filter((x) => !legal.includes(x) && names(x).some((n) => whole(n) === whole(name)));
+    hits = full.length ? [...full, ...legal.filter((x) => !differ(name, x.attributes.entity.legalName.name))] : legal.length ? legal : named;
   }
   // "BMW AG" is a name that everybody uses, and the register has only "Bayerische Motoren Werke".
   let brand = false, unread = false;
