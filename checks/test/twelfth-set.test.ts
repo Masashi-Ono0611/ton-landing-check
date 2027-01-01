@@ -32,6 +32,6 @@ it('takes the chain from its name and not from the pair', async () => {
   await wash({ subject: `The PancakeSwap ETH/WBNB market on BNB Smart Chain at 0x${'1'.repeat(40)}` }, ask); expect(new Set(seen)).toEqual(new Set(['bnb chain']));
 });
 it('does not print an answer that corrects itself', async () => {
-  let n = 0; const ask = (async () => (n++ ? { steps: '84 / 11 = 7.64, rounded up 8', check: '', answer: '8 minibuses' } : { basis: 'logic', answer: 'Five minibuses', brief: '5', steps: '84/11 = 7.6. 5 buses? Wait, 8.', searches: [] })) as never;
+  let n = 0; const ask = (async () => (n++ ? { answers: [{ steps: '84 / 11 = 7.64, rounded up 8', check: '', answer: '8 minibuses' }] } : { basis: 'logic', answer: 'Five minibuses', brief: '5', steps: '84/11 = 7.6. 5 buses? Wait, 8.', searches: [] })) as never;
   const a = await answer({ question: 'A school has 84 students. Each minibus carries 11 students. How many minibuses?' }, ask, (async () => []) as never); expect(a.answer).toMatch(/^8 minibuses/); expect(a.answer).not.toMatch(/Five|Wait/);
 });

@@ -12,7 +12,7 @@ it('reads a line break inside a JSON string', () => { expect(parsed('{\n"a": "on
 describe('/write', () => {
   it('counts', () => {
     const t = 'One two three. Is it 3.5 km? Yes!\n\n- a\n- b';
-    expect(measure(t, [d('words', 1, 12), d('sentences', 5, 5), d('paragraphs', 2, 2), d('bullets', 2, 2), d('include', null, null, 'TWO'), d('avoid', null, null, 'km'), d('mood', 1, 1)]).map((k) => [k.found, k.met])).toEqual([['10', true], ['5', true], ['2', true], ['2', true], ['it is there', true], ['it is there', false]]);
+    expect(measure(t, [d('words', 1, 12), d('sentences', 5, 5), d('paragraphs', 2, 2), d('bullets', 2, 2), d('include', null, null, 'TWO'), d('avoid', null, null, 'km'), d('mood', 1, 1)]).map((k) => [k.found, k.met])).toEqual([['10', true], ['5', true], ['2', true], ['2', true], ['1 time', true], ['it is there', false]]);
   });
   it('writes again when a count is wrong, and says what is still not met', async () => {
     const one = { demands: [d('words', 3, 3)], text: 'Just two' };

@@ -8,7 +8,7 @@ const HOUR = 3600_000;
 type Block = { summary?: { symbol_code: string }; details?: { precipitation_amount?: number; air_temperature_max?: number; air_temperature_min?: number; probability_of_precipitation?: number } };
 type Step = { time: string; data: { instant: { details: { air_temperature: number; wind_speed: number; wind_speed_of_gust?: number } }; next_1_hours?: Block; next_6_hours?: Block } };
 type Series = { uom?: string; values: { validTime: string; value: number | null }[] };
-type Grid = Record<'windGust' | 'windSpeed' | 'probabilityOfPrecipitation' | 'quantitativePrecipitation' | 'temperature', Series | undefined>;
+type Grid = Record<'windGust' | 'windSpeed' | 'probabilityOfThunder' | 'probabilityOfPrecipitation' | 'quantitativePrecipitation' | 'temperature', Series | undefined>;
 const MET = 'MET Norway', NWS = 'US National Weather Service';
 
 const WEEK = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -245,6 +245,20 @@ export async function hurricanes(sea: 'al' | 'ep' | 'cp' | 'all', read = () => g
   return { status: rows.length ? 'active' : 'none_active', storms: rows.slice(0, 10).map((x) => ({ name: clean(x.name, 40), kind: KIND[x.classification] ?? 'storm', wind_knots: Number(x.intensity) || null, position: clean(`${x.latitude} ${x.longitude}`, 30), updated: clean(x.lastUpdate, 30) })), source: 'US National Hurricane Center', as_of: new Date(now).toISOString(),
     answer: rows.length ? `${strong ? `${strong} hurricane${strong === 1 ? '' : 's'}` : 'No hurricane'}${rows.length > strong ? ` and ${rows.length - strong} weaker storm${rows.length - strong === 1 ? '' : 's'}` : ''} in ${where} now, taken as one basin, so look at the position: ${list(rows.slice(0, 10).map((x) => `${clean(x.name, 40)} (${KIND[x.classification] ?? 'storm'}, wind ${Number(x.intensity) || 'unknown'} knots, at ${clean(`${x.latitude} ${x.longitude}`, 30)})`))}. Source: the list of active storms of the US National Hurricane Center. Follow its warnings and not this answer.` : `No. The US National Hurricane Center lists no active tropical cyclone in ${where} now, so no hurricane, tropical storm or depression. It does not cover the western Pacific and the Indian Ocean.` };
 }
+/** "Which hours are the worst?": the window in pieces of up to three hours, in the time of the place. The US service gives a chance of thunder, and others only a sign for the sky. */
+export type Period = { from: string; to: string; gust_kmh: number | null; thunder_percent: number | null };
+function periods(steps: Step[], us: Grid | null | undefined, from: number, to: number, zone: string | null): { rows: Period[]; say: string } {
+  const none = { rows: [], say: '' }, first = Math.floor(from / HOUR) * HOUR, hours = Math.round((to - first) / HOUR); if (!zone || hours < 4 || hours > 26) return none;
+  const clock = (t: number) => new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(t), size = hours <= 8 ? 2 : hours <= 16 ? 3 : 4, rows: Period[] = [], bolt = us?.probabilityOfThunder ? { uom: 'percent', values: us.probabilityOfThunder.values } : undefined;
+  for (let a = first; a < to; a += size * HOUR) {
+    const b = Math.min(a + size * HOUR, Math.ceil(to / HOUR) * HOUR); let own: number | null = null; try { own = read(steps, Math.max(a, from), Math.min(b, to)).gust; } catch { return none; }
+    const theirs = top(cells(us?.windGust, a, b, 'km_h-1')), blow = own === null && theirs === null ? null : round(Math.max(own ?? 0, theirs ?? 0)); rows.push({ from: clock(a), to: clock(b), gust_kmh: blow, thunder_percent: top(cells(bolt, a, b, 'percent')) });
+  }
+  if (rows.some((r) => r.gust_kmh === null)) return none;
+  const most = rows.reduce((x, y) => (y.gust_kmh! > x.gust_kmh! ? y : x)), thunder = rows.every((r) => r.thunder_percent !== null), loud = thunder ? rows.reduce((x, y) => (y.thunder_percent! > x.thunder_percent! ? y : x)) : null, name = (r: Period) => `${r.from} to ${r.to}`;
+  return { rows, say: ` By local time: ${rows.map((r) => `${name(r)} gusts ${r.gust_kmh} km/h${thunder ? `, thunder ${r.thunder_percent}%` : ''}`).join('; ')}. The strongest gusts come from ${name(most)}${loud ? loud.thunder_percent! > 0 ? `, and the highest chance of thunder from ${name(loud)}` : ', and no period has a chance of thunder' : ''}.` };
+}
+
 export async function storm(q: { location: string; window_hours: string }, cities: Cities, now = Date.now(), open: Open = new Map(), window?: ReturnType<typeof span>): Promise<Answer> {
   const wide = regionIn(q.location);
   if (wide) {
@@ -280,11 +294,12 @@ export async function storm(q: { location: string; window_hours: string }, citie
   for (const x of live) level = Math.max(level, x.severity === 'Extreme' ? 3 : x.severity === 'Severe' ? 2 : 1);
   const events = [...new Set(live.map((x) => clean(x.event)))];
   const seen = covered && read_;
-  const score = round([0.1, 0.4, 0.7, 0.95][level], 2);
+  const score = round([0.1, 0.4, 0.7, 0.95][level], 2), parts = periods(met.timeseries, us, w.from, w.to, p.zone);
   return {
+    periods: parts.rows,
     status: seen ? events.length ? 'alert_in_force' : 'no_alert_in_force' : 'alerts_not_read', location: p.name, risk_score: score, risk_level: GRADES[level], peak_gust_kmh: gust, wind_max_kmh: a.wind,
     precipitation_mm: rain, window: w.label, official_alerts: seen ? events : null, source: `${MET} (CC BY 4.0)${us ? ` and ${NWS}` : ''}${seen ? ', with its active alerts' : ''}`, as_of: new Date(now).toISOString(),
-    answer: `${p.name}, ${w.label}: storm risk ${GRADES[level]} (${score}). ${seen ? events.length ? `Official alerts for this time: ${list(events)}.` : `The ${NWS} has no alert for this point and time at the moment.` : `No official alert was read${covered ? ' (the service did not answer)' : ', because we read alerts only for the United States'}: this is not the same as "no warning". Check the national weather service.`} Forecast: ${gust === null ? `sustained wind up to ${a.wind} km/h (the source gives no gusts here, and gusts are stronger)` : `gusts up to ${gust} km/h`}, about ${rain} mm of rain or melted snow. The grade comes from our own fixed limits, not from an official scale.${which(p)}`,
+    answer: `${p.name}, ${w.label}: storm risk ${GRADES[level]} (${score}). ${seen ? events.length ? `Official alerts for this time: ${list(events)}.` : `The ${NWS} has no alert for this point and time at the moment.` : `No official alert was read${covered ? ' (the service did not answer)' : ', because we read alerts only for the United States'}: this is not the same as "no warning". Check the national weather service.`} Forecast: ${gust === null ? `sustained wind up to ${a.wind} km/h (the source gives no gusts here, and gusts are stronger)` : `gusts up to ${gust} km/h`}, about ${rain} mm of rain or melted snow.${parts.say} The grade comes from our own fixed limits, not from an official scale.${which(p)}`,
   };
 }
 

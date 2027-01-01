@@ -79,6 +79,17 @@ export function selfReport(v: unknown): { state: 'unhealthy' | 'degraded'; why: 
   return null;
 }
 
+/** What a long JSON answer holds: its fields, how long its lists are, and the first entry. "Is the list not empty?" needs no second request. */
+export function shape(v: unknown): string {
+  const flat = (x: unknown) => (x === null || ['string', 'number', 'boolean'].includes(typeof x) ? JSON.stringify(typeof x === 'string' ? clean(x, 60) : x) : Array.isArray(x) ? `a list of ${x.length}` : 'an object');
+  const few = (o: object, n: number) => { const all = Object.entries(o); return `${all.slice(0, n).map(([k, x]) => `"${clean(k, 40)}": ${flat(x)}`).join(', ')}${all.length > n ? ` and ${all.length - n} more fields` : ''}`; };
+  const row = (l: unknown[]) => (l[0] && typeof l[0] === 'object' && !Array.isArray(l[0]) ? `, the first with ${few(l[0], 6)}` : '');
+  if (Array.isArray(v)) return `. The body is a list of ${v.length} ${v.length === 1 ? 'entry' : 'entries'}${row(v)}`;
+  if (!v || typeof v !== 'object') return '';
+  // The longest list, also one step deeper: {"network":{"stations":[...]}}.
+  const lists = Object.entries(v).flatMap(([k, x]): [string, unknown[]][] => (Array.isArray(x) ? [[k, x]] : x && typeof x === 'object' ? Object.entries(x).flatMap(([j, y]): [string, unknown[]][] => (Array.isArray(y) ? [[`${k}.${j}`, y]] : [])) : [])).sort((a, b) => b[1].length - a[1].length), l = lists[0];
+  return `. The body is an object with ${few(v, 8)}${l ? `. "${clean(l[0], 80)}" is a list of ${l[1].length} ${l[1].length === 1 ? 'entry' : 'entries'}${row(l[1])}` : ''}`;
+}
 /** Judges one answer. `api` means the caller's address looks like an API, so a web page is the wrong kind of answer. */
 export function judge(s: Pick<Shot, 'status' | 'type' | 'body' | 'cut'> & { headers: Headers }, api: boolean, wish: string, root = false): Look {
   const text = s.body.trim(), asked = /^(?:top )?JSON field ([\w-]+)(?: = (.+))?$/.exec(wish), topmost = /^top /.test(wish), key = asked?.[1], must = asked?.[2]; if (key) wish = 'JSON';
@@ -134,8 +145,8 @@ export function judge(s: Pick<Shot, 'status' | 'type' | 'body' | 'cut'> & { head
   if (form === 'xml' && !/xml/.test(s.type) && !/^<\?xml/i.test(text)) return say('unhealthy', 'the code is a success but the body is not XML');
   if (code && Number(code) !== s.status) return say('unhealthy', `the code is ${s.status}, not the expected ${code}`);
   if (expect && !text.includes(expect)) return s.cut ? say('undetermined', 'the expected text is not in the part that was read') : say('unhealthy', 'the code is a success but the expected text is missing');
-  const board = (value as any)?.page && (value as any)?.status?.description;
-  return { ...say('healthy', `HTTP ${s.status}${json ? ' with well-formed JSON and no error inside' : page ? ' with a page that does not report an error' : ' with text that reports no fault we know'}${json && !key && text.length <= 400 && value && typeof value === 'object' ? `. The body is ${clean(JSON.stringify(value), 220)}` : ''}${expect ? ', and the expected text is there' : ''}${key ? `, and it holds the field "${key}"${must && Array.isArray(value) ? ` with "${clean(must, 80)}" in ${value.length === 1 ? 'the one entry' : `one of the ${value.length} entries`} of its list` : ''}${value && typeof value === 'object' && ['string', 'number', 'boolean'].includes(typeof (value as Record<string, unknown>)[key]) ? ` with the value "${clean(String((value as Record<string, unknown>)[key]), 80)}"` : ''}` : ''}`), ...(typeof board === 'string' ? { note: ` This is a status page${/^all systems operational$/i.test(board.trim()) ? ', and it says that all systems are operational' : ''}. The company writes that page itself, so it is a statement and not a test.` } : {}) };
+  const board = (value as any)?.page && (value as any)?.status?.description, inside = json && !key && text.length > 400 ? shape(value) : '';
+  return { ...say('healthy', `HTTP ${s.status}${json ? ' with well-formed JSON and no error inside' : page ? ' with a page that does not report an error' : ' with text that reports no fault we know'}${json && !key && text.length <= 400 && value && typeof value === 'object' ? `. The body is ${clean(JSON.stringify(value), 220)}` : inside}${expect ? ', and the expected text is there' : ''}${key ? `, and it holds the field "${key}"${must && Array.isArray(value) ? ` with "${clean(must, 80)}" in ${value.length === 1 ? 'the one entry' : `one of the ${value.length} entries`} of its list` : ''}${value && typeof value === 'object' && ['string', 'number', 'boolean'].includes(typeof (value as Record<string, unknown>)[key]) ? ` with the value "${clean(String((value as Record<string, unknown>)[key]), 80)}"` : ''}` : ''}`), ...(typeof board === 'string' ? { note: ` This is a status page${/^all systems operational$/i.test(board.trim()) ? ', and it says that all systems are operational' : ''}. The company writes that page itself, so it is a statement and not a test.` } : {}) };
 }
 
 export async function health(q: { url: string; expect: string }): Promise<Answer> {
