@@ -14,3 +14,7 @@ test('an event of a reverted transaction is no delivery', () => {
   for (const x of ['LayerZero v2 recorded PacketSent and PacketVerified. The destination chain recorded the matching PacketDelivered. There was no other delivery. Is it delivered?', "LayerZero recorded PacketSent and PacketVerified. The destination chain recorded the matching PacketDelivered. Our indexer's logs were later discarded during cleanup. Is delivery confirmed?", 'LayerZero recorded PacketSent and PacketVerified. The first receipt was later marked reverted. We retried successfully. The destination chain recorded the matching PacketDelivered. Is it delivered?']) expect(first('/crossing', x)?.status ?? 'delivered', x).toBe('delivered');
   expect(String(first('/crossing', 'LayerZero recorded PacketSent and PacketVerified. Execution is still pending. There has been no subsequent delivery. What is the status?')?.answer ?? '')).not.toContain('reverted leaves no event');
 });
+test('a receipt that did not revert', () => {
+  expect(first('/crossing', 'LayerZero recorded PacketSent and PacketVerified. The destination chain recorded the matching PacketDelivered. The transaction receipt was successful, not reverted. Is delivery confirmed?')?.status ?? 'delivered').toBe('delivered');
+  expect(String(first('/crossing', 'LayerZero recorded PacketSent. The destination recorded a matching PacketDelivered. The destination receipt reverted. Was PacketVerified ever emitted?')?.answer ?? '')).not.toContain('verified and waiting');
+});
