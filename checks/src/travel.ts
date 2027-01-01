@@ -45,6 +45,8 @@ const COMMON = new Set('flight flights flying fly delay delays travel trip trips
 const NOT_CODES = new Set('FAA USA ETA ETD ATC UTC GMT EST EDT PST PDT CST CDT MST MDT THE AND ANY ARE NOW FOR'.split(' '));
 /** Reads the airports of a question in their order. The word before a place says its part: "from" the start, "to" the end, "via" both. A place that we do not know is kept as `lost`. */
 export function itinerary(text: string, known: Set<string>) {
+  // "San Francisco's neighboring airport, Oakland International (OAK)": the first name only says where the second one is.
+  text = text.replace(/\b(?:\p{Lu}[\p{L}.]*\s+){0,2}\p{Lu}[\p{L}.]*['’]s\s+(?:neighbou?ring|nearby|second|smaller|other)\s+airport\b(?=,?\s+\p{Lu})/gu, ' ');
   const words = text.replace(/\b([A-Z]{3})\s*(?:->|-|–|→|\/)\s*(?=[A-Z]{3}\b)/g, '$1 to ').replace(/\b(to|from|in|into) (?:and|or) (from|to|out of)\b/gi, 'via').replace(/\bout of\b/gi, 'from').replace(/['’]s\b/gi, '').replace(/[-–]/g, ' ').replace(/['’](?=\p{L}{2})/gu, '').split(/[^\p{L}\p{N}.]+/u).map((w) => w.replace(/\./g, '')).filter((w) => w && !/^(international|intl|airports?)$/i.test(w));
   const low = words.map((w) => w.toLowerCase()), is = (i: number, r: RegExp) => r.test(low[i] ?? '');
   const TO = /^(to|into)$/, FROM = /^from$/, VIA = /^(via|through)$/;
