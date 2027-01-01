@@ -288,8 +288,10 @@ export async function gas(q: { chain: string; block?: string; question?: string 
     const full = Number((b.gasUsed * 10000n) / b.gasLimit) / 100;
     const at = new Date(Number(b.timestamp) * 1000).toISOString();
     const then = units === null ? null : formatUnits(b.baseFeePerGas * units, 18), times = units === null ? null : eachGas(q.question || (q.block ?? '')), sum = times === null ? null : formatUnits(b.baseFeePerGas * units! * BigInt(times), 18);
-    return { gas_price_gwei: gwei(b.baseFeePerGas), ...(units === null ? {} : { gas_units: Number(units), transaction_cost_native: then, ...(sum === null ? {} : { transactions: times, total_cost_native: sum }) }), base_fee_gwei: gwei(b.baseFeePerGas), unit: 'gwei', gas_used: Number(b.gasUsed), gas_limit: Number(b.gasLimit), chain, block: Number(b.number), source: evmSource(chain), as_of: at,
-      answer: `In block ${b.number} on ${chain} (${at}) the base fee was ${formatGwei(b.baseFeePerGas)} gwei (${b.baseFeePerGas} wei).${units === null ? '' : ` At that price ${Number(units).toLocaleString('en-US')} gas${usual ? `, which we assume for ${usual.what},` : ''} cost ${then} ${symbol}, without a tip.${sum === null ? '' : ` All ${times} together: ${(Number(units) * times!).toLocaleString('en-US')} gas, ${sum} ${symbol}.`}${chain === 'ethereum' ? ' The base fee is burned.' : ''}`} The block used ${b.gasUsed} of its ${b.gasLimit} gas limit (${full}%). This is the price in that block, not the current one.` };
+    // "The effective priority fee was 0.8 gwei per gas": the tip that the question gives belongs to the total.
+    const tipped = units === null || times !== null ? null : tipOf(q.question || ''), tip = tipped === null ? null : { each: tipped, cost: tipped * units!, all: (b.baseFeePerGas + tipped) * units! };
+    return { gas_price_gwei: gwei(b.baseFeePerGas), ...(units === null ? {} : { gas_units: Number(units), transaction_cost_native: then, ...(tip ? { tip_cost_native: formatUnits(tip.cost, 18), cost_with_tip_native: formatUnits(tip.all, 18) } : {}), ...(sum === null ? {} : { transactions: times, total_cost_native: sum }) }), base_fee_gwei: gwei(b.baseFeePerGas), unit: 'gwei', gas_used: Number(b.gasUsed), gas_limit: Number(b.gasLimit), chain, block: Number(b.number), source: evmSource(chain), as_of: at,
+      answer: `In block ${b.number} on ${chain} (${at}) the base fee was ${formatGwei(b.baseFeePerGas)} gwei (${b.baseFeePerGas} wei).${units === null ? '' : ` At that price ${Number(units).toLocaleString('en-US')} gas${usual ? `, which we assume for ${usual.what},` : ''} cost ${then} ${symbol}${tip ? `, and the tip of ${formatGwei(tip.each)} gwei per gas that you name adds ${formatUnits(tip.cost, 18)} ${symbol}: ${formatUnits(tip.all, 18)} ${symbol} in all.` : ', without a tip.'}${sum === null ? '' : ` All ${times} together: ${(Number(units) * times!).toLocaleString('en-US')} gas, ${sum} ${symbol}.`}${chain === 'ethereum' ? ' The base fee is burned.' : ''}`} The block used ${b.gasUsed} of its ${b.gasLimit} gas limit (${full}%). This is the price in that block, not the current one.` };
   }
   const [b, price, history, usd] = await Promise.all([
     client.getBlock(),
@@ -579,6 +581,11 @@ async function marketUsd(client: PublicClient, chain: string, t: Erc20, blockNum
   return all.filter((x) => x !== null && x.depth >= THIN).sort((a, b) => b!.depth - a!.depth)[0]?.usd ?? null;
 }
 
+/** The one priority fee that a question states, in wei. A maximum is no fee that was paid. */
+export function tipOf(s: string): bigint | null {
+  const all = [...s.matchAll(/\b(?:priority fee|tip)\b(?:\s+per\s+gas)?\s*(?:was|is|of|were|at|:|=)?\s*(\d{1,5}(?:\.\d{1,9})?)\s*gwei\b/gi)]; if (all.length !== 1 || (s.match(/\bgwei\b/gi) ?? []).length !== 1 || !/\b(?:effective|actual|paid|was|were)\b/i.test(s) || /\b(?:total|whole|entire|overall|recommended|suggested|set|maximum|max|no|corrected|instead|but|limit)\b[^.?!]{0,40}\b(?:tip|priority fee)\b|\b(?:tip|priority fee)\b[^.?!]{0,60}\b(?:in total|as the maximum|corrected|but)\b/i.test(s) || /\bmax(?:imum)?\s+(?:priority|fee)|\b(?:cap|capped|up to|at most|estimat\w*|if|would)\b[^.?!]{0,30}\b(?:priority|tip)\b/i.test(s)) return null;
+  const [w, f = ''] = all[0]![1]!.split('.') as [string, string?]; return BigInt(w + f.padEnd(9, '0'));
+}
 /** "WETH/USDC", "Uniswap v3 USDC-WETH 0.05%", "Uniswap V2 WETH/USDT". Picks the deepest v3 pool when no fee is given. */
 async function poolByName(client: PublicClient, chain: string, text: string, blockNumber: bigint): Promise<Hex> {
   const makers = FACTORIES[chain] ?? [], v2 = /\bv2\b/i.test(text), maker = /\b(?:v4|curve|balancer|aerodrome|velodrome|camelot)\b/i.test(text) ? null
