@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { getAddress, isAddress } from 'viem';
 import { cardNet, inSatoshis, leftWallet, otherCase, wholeTimes } from './figures';
-import { collected, consumed, plainBill, rented } from './records';
+import { billWithDiscount, collected, consumed, plainBill, rented, stake } from './records';
 
 /*
  * What a question settles by itself, and what stands in front of a finding. All of it is arithmetic on the words of the asker
@@ -45,7 +45,7 @@ export function first(path: string, s: string): Row | null {
   if (path === '/crossing') return unfinished(s) ?? consumed(s);
   if (path === '/signed') return broken(s) ?? sums(s);
   if (path === '/authentic') return lastDigit(s);
-  if (path === '/invoice') return owed(s) ?? collected(s) ?? plainBill(s) ?? cardNet(s);
+  if (path === '/invoice') return owed(s) ?? collected(s) ?? plainBill(s) ?? billWithDiscount(s) ?? cardNet(s);
   if (path === '/yield' && /\bwill\b/i.test(s) && /\b(?:tomorrow|next (?:week|month|quarter|year)|in \d+ (?:days?|weeks?|months?)|(?:in|by) (?:(?:January|February|March|April|May|June|July|August|September|October|November|December) )?20\d\d)\b/i.test(s) && !/\b(?:now|today|current\w*)\b/i.test(s)) return { status: 'cannot_know', checked: false, supply_apy: null, as_of: now(), source: 'none', answer: 'Nobody can know that now: the rate follows from how much of the pool is borrowed, and it moves with every deposit and loan. So we say neither yes nor no, and we do not give the rate of today as if it were an answer. Ask for the rate now, or ask again at that time.' };
   return null;
 }
@@ -158,7 +158,7 @@ export function verdictOn(path: string, s: string, a: Row): Row | null {
   // "How many days to earn 0.01 BTC"
   if (path === '/hashprice' && !/\bhours?\b|\d\s?%|\b(?:uptime|half|part[- ]time)\b/i.test(s) && /\b(?:how many|number of)\b[^.?!]{0,30}\bdays\b|\bhow long\b/i.test(s)) { const goal = [...s.matchAll(/(?<![\d.])(\d+(?:\.\d+)?)\s?(?:BTC|bitcoins?)\b/gi)], day = /\b([\d.,]+ [TPE]H\/s) earns about (?:\$[\d.,]+ \()?(\d+(?:\.\d+)?) BTC\)? per day/.exec(say); if (goal.length === 1 && day && Number(day[2]) > 0 && Number(goal[0]![1]) > 0) { const n = Number(goal[0]![1]) / Number(day[2]); return put(`About ${n.toFixed(2)} days: ${goal[0]![1]} BTC divided by ${day[2]} BTC per day for ${day[1]}. That is before costs and with the difficulty, the subsidy and the fees of this figure all the time; a single small machine finds blocks by luck, so only a pool pays near the average.`, { days: Number(n.toFixed(2)) }); } }
   // "Rented for ten hours, paying 18,000 satoshis"
-  if (path === '/hashprice') { const day = /\b([\d.,]+ [TPE]H\/s) earns about (?:\$[\d.,]+ \()?(\d+(?:\.\d+)?) BTC\)? per day/.exec(say), r = day ? rented(s, day[1]!, Number(day[2])) : null; if (r) return put(r.text, r.more); }
+  if (path === '/hashprice') { const day = /\b([\d.,]+ [TPE]H\/s) earns about (?:\$[\d.,]+ \()?(\d+(?:\.\d+)?) BTC\)? per day/.exec(say), r = day ? rented(s, day[1]!, Number(day[2])) ?? stake(s, day[1]!, Number(day[2])) : null; if (r) return put(r.text, r.more); }
   // "Switched off for eight hours": the value of a day, cut to the hours.
   if (path === '/hashprice') { const WORD = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'], h = [...s.matchAll(new RegExp(String.raw`\b(\d{1,3}(?:\.\d+)?|${WORD.join('|')})[- ]hours?\b`, 'gi'))], day = /\b([\d.,]+ [TPE]H\/s) earns about (?:\$[\d.,]+ \()?(\d+(?:\.\d+)?) BTC\)? per day/.exec(say); if (h.length === 1 && day && !/\bper hours?\b/i.test(s) && (!/\b(?:off|down|offline|stopped|paused|halted|idle|outage)\b/i.test(s) || /\b(?:los[et]\w*|loss\w*|forgo\w*|forewent|forfeit\w*|miss(?:ed|es|ing)?)\b/i.test(s))) { const n = WORD.includes(h[0]![1]!.toLowerCase()) ? WORD.indexOf(h[0]![1]!.toLowerCase()) + 1 : Number(h[0]![1]), btc = Number(day[2]) * n / 24; if (n > 0 && n !== 24) return put(`In ${n} hour${n === 1 ? '' : 's'}, ${day[1]} earns about ${Math.round(btc * 1e8).toLocaleString('en-US')} satoshis (${btc.toFixed(8)} BTC) before costs. This is an average: a small miner finds no steady share on its own.`, { hours: n, earned_btc: Number(btc.toFixed(8)) }); } }
   if (path === '/supply' && typeof a.decimals === 'number' && /\bdecimals?\b/i.test(s) && !/\bdecimals?\b/i.test(say)) return { ...a, answer: `${say.replace(/^((?:Yes|No)\b[^.]*(?:\.\d[^.]*)*\.)/, `$1 It uses ${a.decimals} decimals.`)}${/^(?:Yes|No)\b/.test(say) ? '' : ` It uses ${a.decimals} decimals.`}` };
