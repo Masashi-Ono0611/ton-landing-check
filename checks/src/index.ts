@@ -16,7 +16,7 @@ import { front } from './front.ts';
 import { attribution } from './attribution.ts';
 import { air, forMe } from './air.ts';
 import { tidied } from './tidy.ts';
-import { EXTRA, given, story, unproven, WANTS, SECOND, unread } from './given.ts';
+import { EXTRA, given, story, unproven, WANTS, SECOND, unread, withoutMean } from './given.ts';
 import { arrived, lateYet } from './arrived.ts';
 import { repeats, shipment } from './shipment.ts';
 import { ledger, order, settle } from './books.ts';
@@ -577,7 +577,7 @@ export class Checker {
     if (/, all of them used$/.test(String(a.source))) return a;
     // The score of a new account rests on lists that we read. A second reading of the question alone would drop them.
     if (pathname === '/signup' && a.status === 'graded') return a;
-    const n = unread(told, a); // What a model said from its own head is worth less than a reading with sums that code repeated.
+    const n = unread(pathname === '/usage' ? withoutMean(told) : told, a); // What a model said from its own head is worth less than a reading with sums that code repeated.
     const loose = /^(?:explained|from_your_words|facts_not_enough)$/.test(a.status); if (!loose && (!n.missing.length || pathname !== '/usage' && n.missing.length * 3 < n.of)) return a;
     const b = await again(a, told, want, this.ask).catch((e) => { console.error('again', pathname, String(e)); return null; });
     if (b && (loose || unread(told, b).missing.length < n.missing.length)) return { ...b, first_finding: a.status };

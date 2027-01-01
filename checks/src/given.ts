@@ -95,6 +95,8 @@ export const SECOND: Record<string, Want> = {
   '/order': { about: 'whether an invoice fits its purchase order, from the figures in the question', more: `${MIND} If the bill is wrong, say by how much it is too high or too low.`, fields: {} },
   '/ledger': { about: 'whether invoices and ledger entries agree, from the figures in the question', more: `${MIND} If an entry is wrong, say by how much it is too high or too low, and give both totals.`, fields: {} },
 };
+/** "Averaged 40 simultaneous bookings but reached 176 against a limit of 200": a mean says nothing about a limit, so an answer is right to leave it out. */
+export const withoutMean = (t: string): string => (/\b(?:limit|allowed|permitted|allowance|cap|maximum|of)\b/i.test(t) ? t.replace(/\baverag(?:ed|es|ing)\s+(?:about\s+|around\s+|only\s+)?\d[\d,]*(?:\.\d+)?(?=\s+[^.?!]{3,80}?\bbut\b)/gi, 'averaged some') : t);
 /** The numbers of a question that our answer never uses. Code that reads "0.88 or higher ... scored 0.93" can take the limit for the score, and a number that is left out shows it. */
 export function unread(question: string, a: Answer): { missing: number[]; of: number } {
   // A day, a clock, a name such as "ISO 27001" or "W72", and an address are no quantity.

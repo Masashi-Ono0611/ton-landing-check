@@ -41,9 +41,14 @@ export function lowerFirm(text: string): string | null {
     .filter((m) => !NO_NAME.has(m[1]!.split(/\s/)[0]!.toLowerCase()) && (!/\s/.test(m[1]!) || /^\p{Ll}+[\p{Lu}\d]/u.test(m[1]!) || /^\S+(?:\s+(?:Group|Holdings?|International))+$/.test(m[1]!)));
   const names = [...new Set(hits.map((m) => `${m[1]} ${m[2]!.replace(/(?<=\b(?:Inc|Corp|Ltd))\.$/, '')}`))]; return names.length === 1 ? names[0]! : null;
 }
+/** "A corporate record for Beiersdorf Aktiengesellschaft, the German skincare manufacturer": the one name with its legal form inside a sentence. Null when there is none, or more than one. */
+export function firmIn(text: string): string | null {
+  const all = [...text.matchAll(/(?<![\p{L}\d])((?:\p{Lu}[\p{L}\d&.'’-]*\s+){1,5})(Aktiengesellschaft|AG|SE|GmbH|KGaA|PLC|plc|Inc\.?|Corporation|Corp\.?|Limited|Ltd\.?|N\.V\.|S\.p\.A\.|ASA|AB|Oyj)(?![\p{L}\d])/gu)].map((m) => `${m[1]!.trim().replace(/^(?:(?:The|Our|We|Is|Are|Does|Did|Has|Can|Could|Please|For|German|French|Swiss|Dutch|British|American|Italian|Swedish|Danish|Norwegian|Finnish|Austrian|Belgian|Spanish)\s+)+/u, '')} ${m[2]!}`.trim()).filter((x) => /\s/.test(x)); const one = [...new Set(all)]; return one.length === 1 ? one[0]! : null;
+}
 /** "Is Siemens AG an active company in Germany?" asks about Siemens AG. */
 export function companyIn(text: string): { name: string; where: string } {
   const t = clean(text, 400).replace(/[?.!\s]+$/, ''), none = { name: text, where: '' };
+  const firm = t.split(/\s+/).length > 12 && !/\b(?:incorporated|registered|headquartered)\s+in\b/i.test(t) ? firmIn(t) : null, land = firm ? /\b(?:this|the)\s+(German|French|Swiss|Dutch|British|Italian|Swedish|Danish|Norwegian|Finnish|Austrian|Belgian|Spanish)\s+(?:entity|company|group|firm|[a-z]+\s+company)\b/.exec(t)?.[1] : undefined; if (firm) return { name: firm, where: land ? ({ German: 'Germany', French: 'France', Swiss: 'Switzerland', Dutch: 'Netherlands', British: 'United Kingdom', Italian: 'Italy', Swedish: 'Sweden', Danish: 'Denmark', Norwegian: 'Norway', Finnish: 'Finland', Austrian: 'Austria', Belgian: 'Belgium', Spanish: 'Spain' } as Record<string, string>)[land]! : '' };
   // "Which GLEIF entry matches Danone incorporated in France, and what legal identifier does it contain?"
   const entry = /\bwhich\s+(?:GLEIF|LEI|register|registry)\s+(?:entry|record)\s+(?:matches|belongs to|is for|describes)\s+((?:\p{Lu}[\p{L}\d.&'’-]*)(?:\s+\p{Lu}[\p{L}\d.&'’-]*){0,4}),?\s+(?:incorporated|registered|headquartered|based)\s+in\s+(?:the\s+)?(\p{Lu}\p{L}+(?:\s+\p{Lu}\p{L}+)?)/iu.exec(t); if (entry && /^\p{Lu}/u.test(entry[1]!) && /^\p{Lu}/u.test(entry[2]!)) return { name: entry[1]!, where: entry[2]! };
   // "An identifier for Deutsche Lufthansa Aktiengesellschaft, incorporated in Germany."
