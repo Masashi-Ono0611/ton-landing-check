@@ -73,7 +73,7 @@ import { down } from './down.ts';
 import { rewrite, write } from './draft.ts';
 import { upptime } from './upptime.ts';
 import { papers } from './papers.ts';
-import { binOf, listed, payment } from './payment.ts';
+import { binOf, listed, payment, ibanOk } from './payment.ts';
 import { floorOf } from './sums.ts';
 import { after, plainRequest, settle as fromText } from './asks.ts';
 import { certRule, mailParts, ruled, wholeCost } from './rules.ts';
@@ -177,8 +177,10 @@ const dayIn = (text: string, day: string): boolean => {
 };
 /** The fields that a check cannot work without. The network fills them. A person who tries a check by hand sends only the question. */
 export const FIELDS: Record<string, string> = Object.fromEntries('headlines:topic;news:query;registry:company;sanctions:name;cve:cve;triage:cves;price:symbol;fx:from_currency,to_currency,amount;macro:indicator,country,year;forecast:location;storm:location;air:location;temperature:location;recorded:location,date;travel:route_or_flight;power:node_or_zone,interval_start;rates:rate;sla:service,period;cert:host;scan:url;ip:ip;geo:ip;stock:ticker;sensor:sensor,metric;carrier:carrier,area;delivery:carrier,route;hash:indicator;parcel:tracking_number,carrier;health:url;mail:domain;satellite:location;reserves:asset;bot:account;wash:subject;profile:company;patch:patch;vendor:vendor,vat_number'.split(';').map((x) => { const [path, names] = x.split(':') as [string, string]; return [`/${path}`, names]; }));
+/** "QA58 DOHB ... CDEF G": an IBAN can end in letters. When the check digits fit with them, they belong to it. */
+const wholeIban = (s: string): string | null => { const m = /\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30}\b/.exec(s)?.[0]; return m && ibanOk(m.replace(/\s/g, '')) ? m : null; };
 /** An IBAN, a routing number, a BIC or the start of a card in a sentence. */
-export const numberIn = (s: string): string => /\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30}\b/.exec(s)?.[0].replace(/(?:\s+[A-Z]{1,3})?$/, (x) => (/\d/.test(x) ? x : '')) ?? /\b\d(?:[ -]?\d){5,18}\b/.exec(s)?.[0] ?? /\b(?=[A-Z0-9]{8,11}\b)[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?\b/.exec(s)?.[0] ?? s.slice(0, 60);
+export const numberIn = (s: string): string => wholeIban(s) ?? /\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]){11,30}\b/.exec(s)?.[0].replace(/(?:\s+[A-Z]{1,3})?$/, (x) => (/\d/.test(x) ? x : '')) ?? /\b\d(?:[ -]?\d){5,18}\b/.exec(s)?.[0] ?? /\b(?=[A-Z0-9]{8,11}\b)[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?\b/.exec(s)?.[0] ?? s.slice(0, 60);
 /** Every IBAN, card or routing number of a sentence, in its order. */
 export const accountsIn = (s: string): string[] => [...s.matchAll(/\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,3})?\b|\b(?:\d{4}[ -]){3}\d{1,7}\b|\b\d{13,19}\b|\b\d{9}\b/g)].map((m) => m[0]).filter((x, i, a) => a.indexOf(x) === i);
 /** The answer never repeats a whole number: a caller may have sent a real card or account. */
