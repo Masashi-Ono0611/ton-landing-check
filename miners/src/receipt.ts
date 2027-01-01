@@ -1,0 +1,26 @@
+/*
+ * A receipt that stands in the question in words: "the receipt confirms an 80-token transfer, zero ETH attached and 125,000 gas used at 13 gwei".
+ * The network fee is a product, and the ETH that went along is named. What the receipt says about events is repeated as the text gives it.
+ */
+type Row = Record<string, unknown>;
+const coin = (n: bigint) => { const t = `${n / 10n ** 18n}.${(n % 10n ** 18n).toString().padStart(18, '0')}`; return t.replace(/\.?0+$/, ''); };
+const wei = (x: string, places: number) => { const [a, b = ''] = x.replace(/,/g, '').split('.') as [string, string?]; return b.length > places ? null : BigInt(a) * 10n ** BigInt(places) + BigInt(b.padEnd(places, '0') || '0'); };
+
+export function receipt(s: string): Row | null {
+  if (/0x[0-9a-f]{40}/i.test(s) || !/\b(?:receipt|successful\w*|confirm\w*)\b/i.test(s) || !/\bEthereum\b/i.test(s)) return null;
+  if (/\b(?:fail\w*|revert\w*|pending|dropped|replaced|blob\w*|L1|L2|rollup|optimism|arbitrum|base fee|polygon|if|would|refund\w*|returned|limit|estimat\w*|max(?:imum)?|priority|tip|second transaction|two transactions|sponsor\w*|relayer|paymaster|swap\w*)\b/i.test(s)) return null;
+  let rest = s; const take = (r: RegExp) => { const m = r.exec(rest); if (m) rest = rest.replace(m[0], ' ; '); return m; }, G = String.raw`(\d{1,3}(?:,\d{3})+|\d{4,8})`, P = String.raw`(\d{1,5}(?:\.\d{1,9})?)\s*gwei\b`;
+  const cost = take(new RegExp(String.raw`\b(?:gas\s+(?:used|usage)\s+(?:was|is|of|:)\s*${G}|(?:used|consumed|spent|burned)\s+${G}\s+(?:units of )?gas|${G}\s+(?:units of )?gas(?:\s+(?:was|were))?\s+(?:used|consumed))\s*,?\s+(?:at|with)\s+(?:an?\s+)?(?:effective\s+)?(?:gas\s+)?(?:price\s+)?(?:of\s+)?${P}`, 'i')); if (!cost) return null;
+  const gas = (cost[1] ?? cost[2] ?? cost[3])!, price = cost[4]!, fee = BigInt(gas.replace(/,/g, '')) * wei(price, 9)!;
+  const none = take(/\b(?:attached\s+(?:zero|no|(?<![\d.,])0)\s+(?:ETH|ether)|(?:zero|no|(?<![\d.,])0)\s+(?:attached\s+)?(?:ETH|ether)(?:\s+(?:was\s+|were\s+)?attached)?|(?:zero|no)\s+ETH\s+or\s+tokens\s+(?:was|were)\s+transferred)\b/i);
+  const sums = [...rest.matchAll(/(?<![\d.,])(\d{1,7}(?:\.\d{1,18})?)\s*(?:ETH|ether)\b/gi)], values = new Set(sums.map((m) => m[1]!)); if (values.size > 1 || values.size === 1 && none || !values.size && !none) return null;
+  const sent = values.size ? [...values][0]! : null; if (sent && (!/\b(?:paid|bid|sent|attached|deposited|contributed|donated|offered|mint\w*)\b/i.test(s) || /\b(?:sent|paid|transferred|gave|credited|refunded) (?:me|us|my wallet)\b|\b(?:received|got|earned)\s+(?:\w+\s+)?\d[\d.,]*\s*ETH\b|\bETH\s+(?:for|in|as|on)\s+(?:the\s+|a\s+)?(?:\w+\s+)?(?:gas|fees?)\b|\b(?:gas|network|transaction) fee of\b/i.test(s))) return null;
+  // 35000000000000000000 base units of an 18-decimal token
+  const raw = /(?<![\d.,])(\d{1,40})\s+base units\b[^.?!]{0,40}?\b(\d{1,2})[- ]decimals?\b/i.exec(rest), whole = raw && Number(raw[2]) <= 36 ? `${BigInt(raw[1]!) / 10n ** BigInt(raw[2]!)}.${(BigInt(raw[1]!) % 10n ** BigInt(raw[2]!)).toString().padStart(Number(raw[2]), '0')}`.replace(/\.?0+$/, '') : null;
+  const told = s.split(/(?<=[.!])\s+/).filter((x) => !/\?\s*$/.test(x) && /\b(?:receipt|event|confirms?|records?|shows?)\b/i.test(x)).map((x) => x.replace(/^(?:the\s+)?receipt\s+/i, 'the receipt ').replace(/[.\s]+$/, '').trim()).filter((x) => x.length > 12 && x.length < 300), gw = Number(fee) / 1e9;
+  const total = sent ? coin(fee + wei(sent, 18)!) : null, noToken = /\bno (?:tokens?|collectibles?|NFTs?)(?: transfers?)?\b|\bno ETH or tokens\b/i.test(s) && !/\breceived\s+\d/i.test(s), mint = /\bfrom the zero address\b/i.test(s) && !/\b(?:not|never)\s+from the zero address\b/i.test(s), id = /\btoken\s+(?:ID\s+)?#?(\d{1,20})\b/i.exec(s)?.[1];
+  const answer = [`You spent ${total ? `${total} ETH in all: ${sent} ETH that went along with the transaction, and a network fee of ${coin(fee)} ETH` : `${coin(fee)} ETH, which is the network fee; no ETH went along with the transaction`}.`, `The fee is ${gas} gas x ${price} gwei = ${gw.toLocaleString('en-US', { maximumFractionDigits: 4 })} gwei.`,
+    whole ? `${raw![1]} base units with ${raw![2]} decimals are ${whole} tokens.` : '', mint ? `A transfer from the zero address is a mint: ${id ? `token ${id}` : 'the token'} is new and was not bought from another holder.` : '', told.length ? `By your text, ${told.join('; ')}. Record that beside the fee, and not as a cost of its own unless a token or ETH left your wallet.` : '', /\btransfer(?:red)?\s+from (?:me|us|my wallet)\b/i.test(s) && !noToken ? 'The tokens that went from you left your wallet as well: they are no fee, and the text does not show when or if they come back.' : '', noToken ? 'No token moved, so record none.' : '',
+    /\bbid\b/i.test(s) ? 'A bid is no purchase: the text does not show that the auction was won.' : '', 'This rests on your text: we read no transaction. With the transaction hash we can check it.'].filter(Boolean).join(' ');
+  return { status: 'from_your_facts', verified: null, tx_hash: null, fee_eth: Number(coin(fee)), ...(total ? { value_eth: Number(sent), total_eth: Number(total) } : { value_eth: 0, total_eth: Number(coin(fee)) }), ...(whole ? { tokens: Number(whole) } : {}), source: 'the figures in the question', as_of: new Date().toISOString(), answer };
+}

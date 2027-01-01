@@ -21,6 +21,8 @@ const RULES: [string, number, RegExp][] = [
     // "the same payment card was linked to eight existing accounts"
     `\\b(?:same|this|that|one|single) (?:\\w+[ -]){0,2}(?:ip|address|device|phone|number|browser|fingerprint|card|account|e-?mail)\\b[^.;\\n]{0,20}\\b(?:linked|tied|attached|connected|assigned|registered|associated) (?:to|with|on)\\s+(?:\\w+ )?${MANY} (?:\\w+ ){0,2}(?:accounts?|sign-?ups?|registrations?|profiles|users|customers)\\b`,
     // "the same device submitted applications under eleven different names"
+    // "submitted four different payment cards within two minutes"
+    `\\b(?:submitted|tried|used|entered|tested|attempted)\\s+(?:with\\s+)?${MANY}\\s+(?:different\\s+|distinct\\s+|separate\\s+)?(?:payment|credit|debit|bank)\\s+cards?\\b[^.;\\n]{0,15}\\b(?:within|in)\\s+(?:\\w+\\s+)?(?:seconds?|minutes?|an hour|one hour)\\b`,
     // "redeemed the same voucher across twelve accounts"
     `\\b(?:redeem\\w*|us(?:e|ed|ing)|appl(?:y|ied|ying)|claim\\w*)\\b[^.;\\n]{0,40}\\b(?:vouchers?|coupons?|promo(?:tion(?:al)?)?(?: codes?)?|discount codes?|trial|offer)\\b[^.;\\n]{0,20}\\b(?:across|on|with|for|from|in)\\s+${MANY}\\s+(?:\\w+ ){0,2}accounts?\\b`,
     `\\b(?:same|this|that|one|single) (?:\\w+[ -])?(?:ip|address|device|phone|browser|fingerprint|machine|computer|person|network|card)\\b[^.;\\n]{0,20}\\b(?:submitted|sent|filed|made|created|opened)\\s+(?:\\w+ )?(?:accounts?|sign-?ups?|registrations?|profiles|applications?)\\s+(?:under|with|in|using)\\s+${MANY} (?:other |new |different )?(?:names|identities|people|persons|e-?mails?|addresses)\\b`,

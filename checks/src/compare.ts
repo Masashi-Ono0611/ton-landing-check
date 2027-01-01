@@ -95,6 +95,7 @@ function alone(a: string[], b: string[], first = ''): string {
 const WEAK: string[] = ['all', 'every', 'each', 'some', 'most', 'many', 'few', 'none', 'always', 'sometimes', 'often', 'must', 'shall', 'may', 'might', 'should', 'only'];
 /** Two sentences that are equal but for "all" and "some" share nearly every word and do not claim the same. */
 export function scope(a: string, b: string): string {
+  const turn = opposite(a, b); if (turn) return ` ${turn}`;
   const ORDER = /\b(?:before|after|then)\b/i; if (ORDER.test(a) && ORDER.test(b)) return ' Both texts set an order of steps, and a count of shared words does not see the order: the same words can give the opposite sequence. Compare which step comes first in each.';
   const w = (s: string): string[] => s.toLowerCase().match(/\p{L}+/gu) ?? [], x = w(a), y = w(b), p = x.filter((t) => WEAK.includes(t) && !y.includes(t)), q = y.filter((t) => WEAK.includes(t) && !x.includes(t)); if (p.length !== 1 || q.length !== 1) return '';
   if ([['all', 'every', 'each'], ['must', 'shall']].some((same) => same.includes(p[0]!) && same.includes(q[0]!))) return '';
@@ -114,4 +115,20 @@ export function termVector(s: string): { vector: number[]; vocabulary: string[];
   if (unit && !squares) return { vector: counts, vocabulary, normalized: false, answer: `[${counts.join(', ')}]. ${head} No word of the text is in the vocabulary, so the length is 0 and the vector cannot be scaled to length 1.` };
   const vector = unit ? counts.map((n) => Number((n / Math.sqrt(squares)).toFixed(d))) : counts;
   return { vector, vocabulary, normalized: unit, answer: `[${vector.map((n) => (unit ? n.toFixed(d) : n)).join(', ')}]. ${head}${unit ? ` Length: √${squares} = ${Number(Math.sqrt(squares).toFixed(6))}, and each count is divided by it.` : ''}` };
+}
+
+/** Two texts that differ in one pair of words with opposite meanings, and in nothing else: then the meaning is settled, whatever the score is. */
+export function opposite(a: string, b: string): string | null {
+  const flat = (x: string) => ` ${x.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, ' ').replace(/\s+/g, ' ').trim()} `, x = flat(a), y = flat(b), NOT = 'So they are not interchangeable, whatever the score says.';
+  const PAIRS: [string, string, string][] = [['before', 'after', 'The order of the two steps is the opposite one'], ['except on', 'only on', 'One text leaves out just the case that the other one allows alone'], ['except', 'only', 'One text leaves out just the case that the other one allows alone'], ['up to', 'at least', '"Up to" is an upper limit and "at least" a lower one'], ['at most', 'at least', '"At most" is an upper limit and "at least" a lower one'], ['above', 'below', 'The one is the opposite of the other'], ['more than', 'less than', 'The one is the opposite of the other'], ['over', 'under', 'The one is the opposite of the other'], ['always', 'never', 'The one is the opposite of the other'], ['allowed', 'forbidden', 'The one is the opposite of the other'], ['open', 'closed', 'The one is the opposite of the other'], ['with', 'without', 'The one is the opposite of the other'], ['increase', 'decrease', 'The one is the opposite of the other'], ['enter', 'leave', 'The one is the opposite of the other'], ['by', 'to', '"By" gives the size of the change and "to" the size that is left after it']];
+  // "May be open" and "may be closed" can both hold.
+  if (/ (?:may|might|can|could|sometimes|often|usually|possibly) /.test(x)) return null;
+  for (const [p, q, why] of PAIRS) for (const [m, n] of [[p, q], [q, p]] as const) if (x.split(` ${m} `).length === 2 && y.split(` ${n} `).length === 2 && x.replace(` ${m} `, ' # ') === y.replace(` ${n} `, ' # ')) return `They do not mean the same: they differ only in "${m}" against "${n}". ${why}. ${NOT}`;
+  // "Under twelve" leaves out the twelve-year-old, and "twelve and under" does not.
+  const L = (t: string, w: string) => new RegExp(` ${w} ([a-z]+|\\d+) `).exec(t), I = (t: string, w: string) => new RegExp(` ([a-z]+|\\d+) (?:and|or) ${w} `).exec(t);
+  for (const w of ['under', 'over', 'below', 'above']) for (const [s1, s2] of [[x, y], [y, x]] as const) { const i = I(s2, w), l = i ? L(s1, w) : null; if (l && i && l[1] === i[1] && s1.replace(l[0], ' # ') === s2.replace(i[0], ' # ')) return `They do not mean the same: "${w} ${l[1]}" leaves out ${l[1]} itself, and "${i[1]} and ${w}" takes it in. ${NOT}`; }
+  // "The fountain is north of the statue" and "the statue is south of the fountain" are one fact.
+  const WAY: [string, string][] = [['north of', 'south of'], ['east of', 'west of'], ['above', 'below'], ['left of', 'right of'], ['larger than', 'smaller than'], ['older than', 'younger than'], ['before', 'after'], ['behind', 'in front of']], F = (t: string) => WAY.flat().flatMap((w) => { const m = new RegExp(`^ (.{2,40}?) (?:is|are|lies|stands) (?:to the )?${w} (.{2,40}?) $`).exec(t); return m ? [{ l: m[1]!, r: m[2]!, w }] : []; })[0], f = F(x), g = F(y);
+  if (f && g) { const pair = WAY.find((w) => w.includes(f.w)), back = pair ? pair[0] === f.w ? pair[1] : pair[0] : null; if (f.l === g.r && f.r === g.l && g.w === back) return 'They say the same: the two things change places and the direction turns with them, so both texts describe one arrangement. The lower score comes only from the other word for the direction.'; if (f.l === g.l && f.r === g.r && g.w === back || f.l === g.r && f.r === g.l && g.w === f.w) return `They say the opposite of each other about the same two things. ${NOT}`; }
+  return null;
 }

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { getAddress, isAddress } from 'viem';
 import { cardNet, inSatoshis, leftWallet, otherCase, wholeTimes } from './figures';
+import { receipt } from './receipt';
 import { billWithDiscount, collected, consumed, plainBill, recoup, rented, stake } from './records';
 
 /*
@@ -44,7 +45,7 @@ export function first(path: string, s: string): Row | null {
   if (!s || s.length > 500) return null;
   if (path === '/gas' && /\bwill\b[^.?!]*\bgas\b|\bgas\b[^.?!]*\b(?:will|forecast|predict\w*)\b/i.test(s) && /\b(?:tomorrow|next (?:week|month|year|\p{L}+day)|in \d+ (?:hours?|days?|weeks?)|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|20\d\d)\b/iu.test(s)) return { status: 'cannot_know', checked: false, as_of: now(), source: 'none', answer: 'Nobody can know that now: the base fee of each block follows from how full the block before it was, so it is known only some seconds ahead. Any figure for a later day would be a guess, and we give none. Ask for the price now, or for the base fee of a past block to see the usual range.' };
   if (path === '/hashprice') return assumed(s);
-  if (path === '/tx') return leftWallet(s) ?? feeOf(s);
+  if (path === '/tx') return leftWallet(s) ?? feeOf(s) ?? receipt(s);
   if (path === '/crossing') return unfinished(s) ?? consumed(s);
   if (path === '/signed') return broken(s) ?? sums(s);
   if (path === '/authentic') return lastDigit(s);

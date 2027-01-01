@@ -156,9 +156,9 @@ export function nameOf(text: string): string {
 const VAT_FORMS: Record<string, [RegExp, string]> = {
   AT: [/^U\w{8}$/, '"U" and 8 characters'], BE: [/^\d{9,10}$/, '10 digits'], BG: [/^\d{9,10}$/, '9 or 10 digits'], CY: [/^\w{9}$/, '9 characters'], CZ: [/^\d{8,10}$/, '8 to 10 digits'], DE: [/^\d{9}$/, '9 digits'], DK: [/^\d{8}$/, '8 digits'], EE: [/^\d{9}$/, '9 digits'], EL: [/^\d{9}$/, '9 digits'], ES: [/^\w{9}$/, '9 characters'], FI: [/^\d{8}$/, '8 digits'], FR: [/^\w{2}\d{9}$/, '2 characters and 9 digits'], HR: [/^\d{11}$/, '11 digits'], HU: [/^\d{8}$/, '8 digits'], IE: [/^\w{8,9}$/, '8 or 9 characters'], IT: [/^\d{11}$/, '11 digits'], LT: [/^(?:\d{9}|\d{12})$/, '9 or 12 digits'], LU: [/^\d{8}$/, '8 digits'], LV: [/^\d{11}$/, '11 digits'], MT: [/^\d{8}$/, '8 digits'], NL: [/^\w{12}$/, '12 characters'], PL: [/^\d{10}$/, '10 digits'], PT: [/^\d{9}$/, '9 digits'], RO: [/^\d{2,10}$/, '2 to 10 digits'], SE: [/^\d{12}$/, '12 digits'], SI: [/^\d{8}$/, '8 digits'], SK: [/^\d{10}$/, '10 digits'],
 };
-export async function vendor(q: { vendor: string; vat_number: string }): Promise<Answer> {
+export async function vendor(q: { vendor: string; vat_number: string; question?: string }): Promise<Answer> {
   const raw = clean(q.vat_number, 300).toUpperCase();
-  const who = nameOf(clean(q.vendor, 300)).slice(0, 200);
+  let who = nameOf(clean(q.vendor, 300)).slice(0, 200);
   const words = raw.match(/\b(?:AT|BE|BG|CY|CZ|DE|DK|EE|EL|GR|ES|FI|FR|HR|HU|IE|IT|LT|LU|LV|MT|NL|PL|PT|RO|SE|SI|SK|XI|GB)(?=[0-9A-Z]*\d{2})[0-9A-Z]{6,13}(?![0-9A-Z/])/g) ?? [];
   if (raw.length > 22 ? new Set(words).size !== 1 : /[^0-9A-Z .-]/.test(raw)) throw new InputError('Give one VAT number with its country code and nothing else, for example IE6388047V.');
   const flat = (raw.length > 22 ? words[0]! : raw).replace(/[^0-9A-Z]/g, '');
@@ -175,6 +175,8 @@ export async function vendor(q: { vendor: string; vat_number: string }): Promise
   if (!r.isValid) return { ...base, status: 'not_valid', ...none, valid: false, answer: `VIES says that ${land}${number} is not valid for trade between EU countries today. A company can still exist and have only a national tax number. Do not pay on this number before the vendor explains it.` };
   const shown = (s: string) => { const t = clean(s.replace(/\n/g, ', '), 200); return /^[-\s]*$/.test(t) ? null : t; };
   const name = shown(r.name), place = shown(r.address);
+  // "H & M Hennes & Mauritz AB": the sign in the name can cut it short. If the question holds the whole registered name, that is the name.
+  if (name && q.question && !name.includes('||') && name.trim().split(/\s+/).length > 1 && ` ${clean(q.question, 1000).toLowerCase()} `.replace(/[.,?!;:"“”()]/g, ' ').replace(/\s+/g, ' ').includes(` ${name.toLowerCase().replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim()} `)) who = name;
   // Some registers give several names, joined by "||".
   const same = !name || !who ? null : name.split('||').some((n) => { const a = core(n), b = core(who); return a === b && !differ(n, who); });
   const near = same === false && name!.split('||').some((n) => { const a = core(n), b = core(who); const all = a.split(' '), want = b.split(' ').filter((w) => w.length > 2); return a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `) || (want.some((w) => w.length > 4) && want.every((w) => all.includes(w)) && all.length - want.length <= 2); });
