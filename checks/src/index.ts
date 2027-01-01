@@ -440,7 +440,7 @@ export class Checker {
   async fetch(req: Request): Promise<Response> {
     const { pathname, searchParams: q } = new URL(req.url), hours = hoursFor(pathname, q);
     // Only another checker can ask this: the entry above lets no such path in.
-    if (pathname === '/budget') return Response.json({ sum: await add(this.store as Sums, Number(q.get('add')) || 0) });
+    if (pathname === '/budget') { const sum = await add(this.store as Sums, Number(q.get('add')) || 0); /* Only the number, no text of a question. */ console.log(`neurons today: ${Math.round(sum)}`); return Response.json({ sum }); }
     try {
       return json(hours ? await memo(this.store, await keyOf(pathname, q, this.env.VERSION?.id), hours, () => this.sure(pathname, q)) : await this.sure(pathname, q), 200, pathname);
     } catch (e) {

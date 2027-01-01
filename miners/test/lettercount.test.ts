@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { perKwh } from '../src/farm.js';
+import { perKwh, schedule } from '../src/farm.js';
 import { filled } from '../src/filled.js';
 
 it('reads a word whose letters are counted, for a checksum', () => {
@@ -11,4 +11,8 @@ it('reads a word whose letters are counted, for a checksum', () => {
 it('divides the income of a day by the power of a day', () => {
   const a = { answer: 'x', hashprice_sats_per_ph_day: 48994.45 } as Record<string, unknown>, q = 'An installation delivered 2 PH/s while drawing 36 kW. How many satoshis of gross revenue did each kilowatt-hour generate?';
   expect(perKwh(q, a).sats_per_kwh).toBeCloseTo((48994.45 * 2) / (36 * 24), 3); expect(perKwh(q.replace('gross', 'net'), a)).toBe(a); expect(perKwh(q.replace('36 kW', 'some power'), a)).toBe(a);
+});
+it('adds up a day with two hashrates', () => {
+  const a = { answer: '180 TH/s earns about 1 BTC per day before costs, and at the same rate 7 BTC in 7 days or 30 BTC in 30 days. At block 1.', hashprice_sats_per_ph_day: 291679.46 } as Record<string, unknown>, q = 'A shop ran 180 TH/s for sixteen hours and 420 TH/s for the remaining eight hours each day. What reward in satoshis?';
+  expect(schedule(q, a)).toMatchObject({ earned_sats_per_day: 75837 }); expect(String(schedule(q, a).answer)).not.toMatch(/30 days/); expect(schedule(q.replace('sixteen', 'twenty'), a)).toBe(a); expect(schedule(q.replace('420 TH/s for the remaining eight hours', 'less later'), a)).toBe(a); expect(schedule('Should I run 100 TH/s for 12 hours or 200 TH/s for 12 hours?', a)).toBe(a);
 });

@@ -32,6 +32,7 @@ export const COINS: Record<string, Feed & { names: string[] }> = {
   SUI: { chain: 'Arbitrum', address: '0x4a85B128EBDaFC24d5CB611e161376ffDECeB289', beat: 86400, move: 0.5, names: [] },
   ARB: { chain: 'Arbitrum', address: '0xb2A824043730FE05F3DA2efaFa1CBbe83fa548D6', beat: 86400, move: 0.05, names: ['arbitrum'] },
   OP: { chain: 'Arbitrum', address: '0x205aaD468a11fd5D34fA7211bC6Bad5b3deB9b98', beat: 86400, move: 0.5, names: ['optimism'] },
+  HYPE: { chain: 'Arbitrum', address: '0xf9ce4fE2F0EcE0362cb416844AE179a49591D567', beat: 86400, move: 0.5, names: ['hyperliquid'] },
   ZEC: { chain: 'Arbitrum', address: '0x21082CA28570f0ccfb089465bFaEfDc77b00D367', beat: 86400, move: 0.5, decimals: 18, names: ['zcash'] },
 };
 

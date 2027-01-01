@@ -61,7 +61,7 @@ const WORDS = new Set(`${ASK} and at be but by my no per so am`.toUpperCase().sp
 /** "By what percentage did the annual average consumer price index increase in 2022 compared with 2021?" is the inflation rate of 2022. Gives that year. */
 export function priceRise(question: string): string | null {
   const q = question.toLowerCase(), m = /\b(20\d\d|19\d\d),? (?:compared (?:with|to)|from|over|against|versus|vs\.?) (20\d\d|19\d\d)\b/.exec(q);
-  return m && Number(m[1]) === Number(m[2]) + 1 && /\b(?:what|how many) percent(?:age)?\b/.test(q) && /\b(?:annual|yearly) average (?:consumer price index|cpi)\b/.test(q) && !/\b(?:months?|core|food|hicp|harmoni[sz]ed|unemploy\w*|gdp)\b/.test(q) ? m[1]! : null;
+  return m && Number(m[1]) === Number(m[2]) + 1 && (/\b(?:what|how many) percent(?:age)?\b/.test(q) || (/\bhow much\b/.test(q) && /\bpercent(?:age)?\b|%/.test(q))) && /\b(?:annual|yearly) average (?:consumer price index|cpi)\b/.test(q) && !/\b(?:months?|core|food|hicp|harmoni[sz]ed|unemploy\w*|gdp)\b/.test(q) ? m[1]! : null;
 }
 export type Said = { places: string[]; ids: string[]; years: number[]; latest: boolean };
 /** Takes the indicators, years and places out of one field. Whatever is left must be an ordinary word: "Tokyo", "youth", "index" or "May" would ask for another number. */
