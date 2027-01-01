@@ -2,7 +2,7 @@ import { postings } from './postings.ts';
 import { boundedRefund, cancelledUnits, limitMoved, mixedPeriods, outageLeftOut, partOutage, ratedBills, spfMany, splitOverhead } from './figures.ts';
 import { savedQuote, spfWalk } from './stated-facts.ts';
 import { combinedPue, splitRefund } from './portions.ts';
-import { afterPayments, afterShare, afterTransfer, averagedDebt, cappedPart, coolingRoom, debtChange, dmarcAlign, extraHours, feeThenShare, groupRebate, includeTimeout, jobCounts, perInvoice, pueAfter, shareThenUnits, someExtra, spfExists, spfSix, stepsKept, twoCards, twoRecords, twoRates, twoWeights, usedThenShare, wholeHousing, withAllowance, withDeposit } from './changes.ts';
+import { afterPayments, afterShare, afterTransfer, averagedDebt, cappedPart, coolingRoom, debtChange, dmarcAlign, extraHours, feeThenShare, groupRebate, includeTimeout, jobCounts, payToReach, perInvoice, pueAfter, shareThenUnits, someExtra, spfExists, spfSix, stepsKept, twoCards, twoRecords, twoRates, twoWeights, usedThenShare, wholeHousing, withAllowance, withDeposit } from './changes.ts';
 import { credited, refundClause } from './clauses.ts';
 import { FIAT } from './fx.ts';
 import { unreadMoney } from './money-names.ts';
@@ -152,7 +152,7 @@ export function settle(path: string, s: string, now = Date.now()): Answer | null
   if (!s || s.length > 2500) return null;
   if (['/delivery', '/shipment', '/returns', '/lock', '/fare', '/recorded', '/forecast', '/storm', '/rates', '/fx', '/price', '/stock', '/event', '/sla'].includes(path)) { const no = noSuchDay(s); if (no) return { status: 'no_such_date', source: 'the calendar', as_of: stamp(), answer: `${no} So nothing can be counted from that day. Ask again with the right date.` }; }
   switch (path) {
-    case '/credit': return wholeHousing(s) ?? twoCards(s) ?? debtChange(s) ?? afterPayments(s) ?? afterTransfer(s) ?? afterShare(s) ?? averagedDebt(s) ?? withAllowance(s) ?? limitMoved(s) ?? leastIncome(s) ?? paydays(s) ?? moved(s) ?? noIncome(s) ?? newLimit(s) ?? cardUse(s) ?? oneCard(s) ?? scoreMoved(s);
+    case '/credit': return wholeHousing(s) ?? twoCards(s) ?? debtChange(s) ?? afterPayments(s) ?? afterTransfer(s) ?? afterShare(s) ?? payToReach(s) ?? averagedDebt(s) ?? withAllowance(s) ?? limitMoved(s) ?? leastIncome(s) ?? paydays(s) ?? moved(s) ?? noIncome(s) ?? newLimit(s) ?? cardUse(s) ?? oneCard(s) ?? scoreMoved(s);
     case '/wash': return circular(s);
     // A quotation beside its source runs from the source to the copy. Two drafts run from the first to the second.
     case '/original': return (/\b(?:quot(?:e|es|ed|ing|ation\w*)|attribut\w*|cit(?:e|es|ed|ing)|excerpt\w*|reproduc\w*|reprint\w*)\b/i.test(s) ? compared(s) : null) ?? twoVersions(s);
