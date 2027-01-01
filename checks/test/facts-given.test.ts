@@ -15,6 +15,7 @@ it('holds a person while a demanded check has no result', () => {
 it('counts several incidents of one length', () => {
   const q = 'A maritime navigation portal guarantees 99.9% availability during 250 consecutive hours. It experienced seven minutes of complete failure and two separate ten-minute interruptions counted at 40% severity. With no exclusions, does either accounting method establish compliance?';
   expect(partOutage(q)).toMatchObject({ weighted_minutes: 15, full_minutes: 27, status: 'depends_on_the_rule' });
+  expect(partOutage('A parking payment service guarantees 99.9% uptime across 20,000 eligible minutes. Its only incidents were eight minutes completely offline and two separate degraded periods of 15 and 25 minutes, weighted at 30% each. Does it comply under weighted and full-duration accounting?')).toMatchObject({ weighted_minutes: 20, full_minutes: 48 });
 });
 it('adds a fee and a part of the price', () => {
   const q = 'Orchid Sporting Goods refunds unused rackets within 14 calendar days after delivery, excluding delivery day. Returns require a $9 processing fee plus 5% of the purchase price. My unused $160 racket arrived 18 December 2026. What is refundable on 1 January 2027?';

@@ -1,6 +1,6 @@
 import { clean, type Answer } from './errors.ts';
 import { dates } from './ontime.ts';
-import { resolve, type Cities } from './place.ts';
+import { countryOf, resolve, type Cities } from './place.ts';
 
 /*
  * Sums that a question settles with its own figures, and that the checks left out or read wrongly.
@@ -37,7 +37,11 @@ export function zoneIn(place: string, cities: Cities, at: number): string | null
   const isle = /^(.+?)\s+islands?$/i.exec(place)?.[1];
   if (isle) { let all: string[] = []; try { all = Intl.supportedValuesOf('timeZone'); } catch { /* an old runtime */ } const hit = all.filter((z) => z.split('/').at(-1)!.replace(/_/g, ' ').toLowerCase() === isle.toLowerCase()); if (hit.length === 1) return hit[0]!; }
   try {
+    // "Queenstown, New Zealand" is not in the list of cities, but its country has one clock for nearly all of its towns.
+    const land = /,\s*(\p{Lu}[\p{L} .'’-]+)$/u.exec(place)?.[1], code = land ? countryOf(land) : null;
+    if (code && !cities.rows.some((r) => r[3] === code && r[0].toLowerCase() === place.split(',')[0]!.trim().toLowerCase())) { const all = new Set(cities.rows.filter((r) => r[3] === code).map((r) => cities.zones[r[6]]!)); return all.size === 1 ? [...all][0]! : null; }
     const p = resolve(place, cities); if (!p.zone) return null;
+    if (code && p.country !== code) return null;
     // A country or a state with two clocks names no single one.
     if (p.area) { const off = (z: string) => new Intl.DateTimeFormat('en-GB', { timeZone: z, timeZoneName: 'longOffset' }).formatToParts(at).find((x) => x.type === 'timeZoneName')?.value; if (new Set(cities.rows.filter((r) => r[3] === p.country).map((r) => off(cities.zones[r[6]]!))).size > 1) return null; }
     return p.zone;
@@ -67,7 +71,7 @@ export function twoEnds(s: string, cities: Cities, now: number): Answer | null {
   // Another zone by its letters ("EST", "CET") can mean two things, so it is left to the older reading.
   if (/\b(?:[ECMP][SD]T|CES?T|BST|IST|JST|AE[SD]T|NZ[SD]T|WES?T|EES?T|SGT|HKT|KST)\b|\b(?:UTC|GMT)\s*[+-−]\s*\d/.test(s)) return null;
   const local = [...ends, ...(here ? [here] : [])].some((x) => !x.utc), named = [...new Set([...s.matchAll(/\b(?:in|at|from|to)\s+(?:the\s+)?(\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’-]+){0,2})|(\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’-]+)?)\s+(?:local\s+)?time\b/gu)].map((m) => m[1] ?? m[2]!).filter((x) => !/^(?:UTC|GMT|January|February|March|April|May|June|July|August|September|October|November|December|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day)\b/.test(x)))]; if (local && named.length !== 1) return null;
-  const zone = local ? zoneIn(named[0]!, cities, now) : 'UTC'; if (!zone) return null;
+  const after = local ? new RegExp(`${named[0]!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')},\\s+(\\p{Lu}[\\p{L}'’-]+(?:\\s\\p{Lu}[\\p{L}'’-]+){0,2})`, 'u').exec(s)?.[1] : undefined, zone = local ? zoneIn(after && countryOf(after) ? `${named[0]!}, ${after}` : named[0]!, cities, now) : 'UTC'; if (!zone) return null;
   // "Until 14:40 on 1 January, and the price until 15:05": the same day, if the clock runs on from the dated end in one sentence.
   const [e0, e1] = ends as [(typeof ends)[0], (typeof ends)[0]]; if (e0.utc === e1.utc && (e0.day === null) !== (e1.day === null) && e1.min >= e0.min && !/[.?!]\s/.test(s.slice(s.search(/\b(?:until|till|through|expires? at|ends? at|(?:valid|good|held|open) (?:to|by))\b/i), times[1]!.index))) e0.day = e1.day = e0.day ?? e1.day;
   // "At 12:15 UTC" without a day is the moment on that same day at the place. Ends on two days leave it open.

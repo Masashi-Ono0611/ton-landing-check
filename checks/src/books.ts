@@ -25,7 +25,7 @@ const bare = (t: string) => t.replace(/[^\S\n]+/g, ' ').replace(/\b[A-Z0-9][A-Z0
   .replace(/\b(?:invoice|bill|rechnung)\s*(?:no\.?\s*|#\s*)?\d{1,3}(?=\s+(?:for|over|of|from|total|dated)\b[^;\n]*\d)/gi, ' ')
   .replace(/\b\d+\s+(?:line )?(?:items?|lines?|products?)\s*:/gi, ' ')
   .replace(/\b(?:account|acct\.?|line|item|page|batch|cost cent(?:er|re))\s+(?:no\.?\s*)?\d+\b:?|\bnet[- ]?\d+\b(?![.,]\d)|\b\d+\s+days?\b/gi, ' ');
-const PRICED = new RegExp(`(?:(${CUR}\\s?(?:${D}))\\s+for\\s+)?(\\d[\\d,]*(?:\\.\\d+)?\\s*(?:x|units?|pcs|pieces|[a-z]{1,12})?\\s*@\\s*${CUR}?\\s?(?:${D}))\\s*(?:\\+|plus)\\s*(\\d{1,2}(?:\\.\\d+)?)\\s?%\\s?(VAT|GST|(?:sales )?tax)\\b(?:\\s*=\\s*(${CUR}?\\s?(?:${D})))?`, 'gi');
+const PRICED = new RegExp(`(?:(${CUR}\\s?(?:${D}))\\s+for\\s+)?(?<![\\d,])(\\d[\\d,]*(?:\\.\\d+)?\\s*(?:x|units?|pcs|pieces|[a-z]{1,12})?\\s*@\\s*${CUR}?\\s?(?:${D}))\\s*(?:\\+|plus)\\s*(\\d{1,2}(?:\\.\\d+)?)\\s?%\\s?(VAT|GST|(?:sales )?tax)\\b(?:\\s*=\\s*(${CUR}?\\s?(?:${D})))?`, 'gi');
 /** Reads one paper: "10 x Widget @ 25.00 = 250.00; subtotal 250; tax 8%; total 270", or a table with | between the cells. */
 export function read(text: string): Paper {
   // "100 + 18% GST (18) = 118" is a net amount, its tax and a total.
@@ -104,8 +104,8 @@ const long = (s: string) => { if (s.length > 12_000) throw new InputError('This 
 export function papersIn(text: string): { order: string; invoice: string; received: string; ledger: string } {
   const out = { order: '', invoice: '', received: '', ledger: '' }; let at: keyof typeof out | null = null, before = '';
   // "The invoice is 300 and only part of it was delivered": the second half is about the goods.
-  text = text.replace(/,?\s+(?:and|but)\s+(?=(?:only\s+)?(?:(?:a\s+)?part|some|half|most|\d[\d,.]*)\b[^.;,]{0,40}\b(?:arrived|came|delivered|received|turned up)\b)/gi, '\nreceived: ');
-  const cut = text.split(/(?<=[;\n])|(?<=\.)\s+(?=[A-Z])|,?\s+(?=(?:but|while|whereas|against|versus|vs\.?|and (?:the|our|a)|the) (?:the |our |a )?(?:invoice|supplier invoice|vendor invoice|ledger|general ledger|gl|erp|po|purchase order|goods receipt|receipt|receiving|warehouse|delivery note|grn)\b)/i);
+  text = text.replace(/(?:,\s+|(?<!\s)\s+)(?:and|but)\s+(?=(?:only\s+)?(?:(?:a\s+)?part|some|half|most|\d[\d,.]*)\b[^.;,]{0,40}\b(?:arrived|came|delivered|received|turned up)\b)/gi, '\nreceived: ');
+  const cut = text.split(/(?<=[;\n])|(?<=\.)\s+(?=[A-Z])|(?:,\s+|(?<!\s)\s+)(?=(?:but|while|whereas|against|versus|vs\.?|and (?:the|our|a)|the) (?:the |our |a )?(?:invoice|supplier invoice|vendor invoice|ledger|general ledger|gl|erp|po|purchase order|goods receipt|receipt|receiving|warehouse|delivery note|grn)\b)/i);
   for (const c of cut) {
     const hits = ([['ledger', /\b(ledger|gl|erp|accounts payable|ap entry|booked|posted)\b/i], ['received', /\b(goods receipt|receipt|receiving|grn|delivery note|received|delivered|warehouse)\b/i], ['invoice', /\b(invoiced?|inv[-#]?\d[\w-]*|billed)\b/i], ['order', /\b(purchase order|po[-#\s]?\d[\w-]*|po|ordered)\b/i]] as const).flatMap(([k, r]) => { const i = c.search(r); return i < 0 ? [] : [{ k, i }]; }).sort((a, b) => a.i - b.i);
     if (hits[0]) at = hits[0].k;

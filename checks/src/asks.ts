@@ -1,7 +1,7 @@
 import { boundedRefund, cancelledUnits, limitMoved, mixedPeriods, outageLeftOut, partOutage, ratedBills, spfMany, splitOverhead } from './figures.ts';
 import { savedQuote, spfWalk } from './stated-facts.ts';
 import { combinedPue, splitRefund } from './portions.ts';
-import { afterPayments, debtChange, extraHours, feeThenShare, includeTimeout, jobCounts, perInvoice, twoRates, usedThenShare, withAllowance } from './changes.ts';
+import { afterPayments, debtChange, extraHours, feeThenShare, includeTimeout, jobCounts, perInvoice, spfSix, twoRates, usedThenShare, withAllowance } from './changes.ts';
 import { credited, refundClause } from './clauses.ts';
 import { FIAT } from './fx.ts';
 import { unreadMoney } from './money-names.ts';
@@ -171,7 +171,7 @@ export function settle(path: string, s: string, now = Date.now()): Answer | null
     case '/shipment': return landing(s, now) ?? voyage(s, now) ?? workdays(s, now) ?? transit(s, now);
     case '/parcel': case '/delivery': return transit(s, now);
     case '/liveness': return twoLimits(s);
-    case '/mail': return includeTimeout(s) ?? spfWalk(s) ?? spfMany(s) ?? spfPair(s) ?? spfRedirect(s) ?? missingInclude(s) ?? dmarcOf(s);
+    case '/mail': return spfSix(s) ?? includeTimeout(s) ?? spfWalk(s) ?? spfMany(s) ?? spfPair(s) ?? spfRedirect(s) ?? missingInclude(s) ?? dmarcOf(s);
     case '/reserves': return oldest(s, now);
     case '/obligations': return clauseDue(s);
     case '/returns': return coolingOff(s, now);
