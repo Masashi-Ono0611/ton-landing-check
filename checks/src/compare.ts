@@ -43,6 +43,8 @@ function sizes(s: string): number[] {
 /** "don't" is one word, unless the question gives the letters of a word itself, as in [a-z0-9]+. */
 const bag = (t: string, ns: number[], split: boolean) => { const w = t.toLowerCase().replace(/(?<=\p{L})['’](?=\p{L})/gu, split ? ' ' : '').match(/[\p{L}\p{N}]+/gu) ?? [], m = new Map<string, number>(); for (const n of ns) for (let i = 0; i + n <= w.length; i++) { const g = w.slice(i, i + n).join(' '); m.set(g, (m.get(g) ?? 0) + 1); } return m; };
 
+/** "must" in one text and "may" in the other: near in words, and another rule. */
+const force = (a: string[], b: string[]) => { const DUTY = /^(?:must|shall)$/, FREE = /^(?:may|can)$/, NOT = /^(?:not|never|no|cannot)$/; if (a.length > 2 || b.length > 2) return ''; return a.some((w) => DUTY.test(w)) && b.some((w) => FREE.test(w)) || b.some((w) => DUTY.test(w)) && a.some((w) => FREE.test(w)) ? ' The words are near, but "must" and "may" are not the same: as rules, the first is a duty and the second leaves the choice. So one text cannot stand in for the other.' : a.some((w) => NOT.test(w)) !== b.some((w) => NOT.test(w)) ? ' Only one of them has a "not", so they can say the opposite, however near the words are.' : ''; };
 /** Cosine or Jaccard of the counted words, only when the question asks for that. */
 export function counted(question: string, first: string, second: string): Exact | null {
   if (!/\bword[- ]?(?:count|n-?gram|frequenc|vector|overlap)|\bn-?gram|\bbag[- ]of[- ]words|\bterm[- ]frequenc|\bcounts of words|\bjaccard|\b(?:uni|bi|tri)gram|\btoken (?:count|overlap|set)/i.test(question) || /character n-?gram|tf-?idf|char(?:acter)?[- ]level/i.test(question)) return null;
@@ -61,7 +63,7 @@ export function counted(question: string, first: string, second: string): Exact 
     const ac = pair(bags[0]!, bags[2]), s = [round(ab.score, d), round(ac.score, d)];
     return { score: ab.score, others: [ac.score], answer: `${ab.score === ac.score ? 'B and C are equally close to A' : `${ab.score > ac.score ? 'B' : 'C'} is closer to A`}: A and B ${s[0]}, A and C ${s[1]}. This is the ${what}. A-B: ${ab.how}.${show(ab.same)} A-C: ${ac.how}.${show(ac.same)}${rule}` };
   }
-  return { score: ab.score, answer: `${round(ab.score, d)} is the ${what}. ${ab.how} = ${round(ab.score, Math.max(4, d))}.${show(ab.same)}${rule}${/\bB or C\b/.test(question) ? ' This is for A and B. The third text, C, did not reach us, so we cannot say which one is closer.' : ''}` };
+  return { score: ab.score, answer: `${round(ab.score, d)} is the ${what}. ${ab.how} = ${round(ab.score, Math.max(4, d))}.${show(ab.same)}${rule}${jac && ![...bags[0]!.keys(), ...bags[1]!.keys()].filter((w) => /^(?:not|never|no|cannot)$/.test(w) && bags[0]!.has(w) && bags[1]!.has(w)).length ? force([...bags[0]!.keys()].filter((w) => !bags[1]!.has(w)), [...bags[1]!.keys()].filter((w) => !bags[0]!.has(w))) : ''}${/\bB or C\b/.test(question) ? ' This is for A and B. The third text, C, did not reach us, so we cannot say which one is closer.' : ''}` };
 }
 
 /** A vector of word counts over a vocabulary that the question gives: "over the vocabulary [glaze, pot, fire], normalised to unit length". */

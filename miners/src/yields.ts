@@ -136,7 +136,7 @@ async function lending(chain: string, asset: string, which: 'aave' | 'compound' 
   if (/^0x0+$/.test(data.aTokenAddress)) return null; // not listed on Aave
   const [supplied, decimals, label] = await Promise.all([
     client.readContract({ address: data.aTokenAddress, abi: LEND_ABI, functionName: 'totalSupply' }), client.readContract({ address: address, abi: LEND_ABI, functionName: 'decimals' }), client.readContract({ address: address, abi: ABI, functionName: 'symbol' })]);
-  return { protocol: which === 'spark' ? 'SparkLend' : 'Aave V3', pool: label, chain, apy: (Math.exp(Number(data.currentLiquidityRate) / 1e27) - 1) * 100, how: `the supply rate ${moment}, without extra reward tokens`, size: `${Math.round(Number(supplied) / 10 ** decimals).toLocaleString('en-US')} ${label} supplied` };
+  return { protocol: which === 'spark' ? 'SparkLend' : 'Aave V3', pool: label, chain, apy: (Math.exp(Number(data.currentLiquidityRate) / 1e27) - 1) * 100, how: `the supply rate ${moment}, without extra reward tokens (currentLiquidityRate of the pool contract is ${(Number(data.currentLiquidityRate) / 1e25).toFixed(4)}% a year, and compounding each second gives the APY)`, size: `${Math.round(Number(supplied) / 10 ** decimals).toLocaleString('en-US')} ${label} supplied` };
 }
 
 /** Any ERC-4626 vault, such as a Morpho vault, given its address. */

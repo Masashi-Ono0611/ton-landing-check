@@ -168,7 +168,7 @@ export async function facility(q: { facility: string; question: string }, load: 
   if (s.mixed) out.push('Your question mixes power (kW) and energy (kWh). A PUE needs both readings in the same unit, over the same time, so we did not divide them.');
   if (idle) out.push('With an IT load of 0 there is no PUE: nothing can be divided by zero.');
   else if (made !== null) {
-    if (total! < s.it!) { bad.push('pue'); out.push(`These two readings cannot both be right: ${round(total!, 3)} ${u} for the whole site is less than ${round(s.it!, 3)} ${u} for the IT equipment, and a PUE is never below 1.`); pue = null; }
+    if (total! < s.it!) { bad.push('pue'); out.push(`These two readings cannot both be right: ${round(total!, 3)} ${u} for the whole site is less than ${round(s.it!, 3)} ${u} for the IT equipment, and a PUE is never below 1. By these figures it would be ${round(total! / s.it!, 3)}, with ${round(total! - s.it!, 3)} ${u} left for cooling and losses. Check that both meters cover the same hours, the same rooms and the same unit.`); pue = null; }
     else {
       out.push(`The PUE is ${made}: ${round(total!, 3)} ${u} for the whole site${s.total === null ? ' (IT equipment plus the rest that you name)' : ''} divided by ${round(s.it!, 3)} ${u} for the IT equipment. So ${round(total! - s.it!, 3)} ${u}, ${round((1 - s.it! / total!) * 100, 1)}% of the ${s.energy ? 'energy' : 'power'}, goes to ${s.energy ? 'all that is not IT equipment' : 'cooling and losses'}.${s.energy ? ' These are readings of energy (kWh) over one period, not of power at one moment, so this is the PUE of that period.' : ''}`);
       // Only a change of the whole site is one sum: with another IT load, the total changes too, and the question must say how.

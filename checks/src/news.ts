@@ -27,7 +27,7 @@ async function events(from: number, to: number): Promise<Item[]> {
   const r = await grabWiki<{ query?: { pages?: { title: string; revisions?: { slots: { main: { content: string } } }[] }[] } }>(`https://en.wikipedia.org/w/api.php?${new URLSearchParams({ action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main', titles: days.map(title).join('|'), format: 'json', formatversion: '2' })}`, 10);
   return days.flatMap((t) => { const p = r?.query?.pages?.find((x) => x.title === title(t)); return p?.revisions?.[0] ? parse(p.revisions[0].slots.main.content, iso(t)) : []; });
 }
-const SKIP = new Set('the a an of in on for to and or about with from by at is are was were be been has have had do does did what whats which who when where how why me us my our you your please can could give get show find tell list search look looking latest recent recently new news newest current currently today todays yesterday now this that these those last past week weeks month months day days year hour hours top headline headlines article articles coverage covering story stories report reports reporting published press media any some all most important major big biggest breaking between happened happening happen world worldwide global international general just only right updates update industry sector event events topic topics related regarding concerning summary summarize brief briefly'.split(' '));
+const SKIP = new Set('through until till the a an of in on for to and or about with from by at is are was were be been has have had do does did what whats which who when where how why me us my our you your please can could give get show find tell list search look looking latest recent recently new news newest current currently today todays yesterday now this that these those last past week weeks month months day days year hour hours top headline headlines article articles coverage covering story stories report reports reporting published press media any some all most important major big biggest breaking between happened happening happen world worldwide global international general just only right updates update industry sector event events topic topics related regarding concerning summary summarize brief briefly'.split(' '));
 /*
  * The frame of a request is not its subject. "Search your recent news index for the keywords Ukraine and Kyiv. Give the date and the link."
  * asks about Ukraine and Kyiv: with "index", "keywords" and "publisher" as search words nothing is found, and the empty result says nothing.
@@ -79,8 +79,16 @@ export function span(raw: string, now: number, usual: number): { from: number; t
   const d = /\b(20\d\d)-(\d\d)-(\d\d)\b/.exec(q), l = new RegExp(`\\b(${names})\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(20\\d\\d))?`, 'i').exec(q) ?? null, e = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(${names})\\b(?:,?\\s+(20\\d\\d))?`, 'i').exec(q), mo = new RegExp(`\\b(${names})(?:,?\\s+(20\\d\\d))?\\b`, 'i').exec(q);
   const month = (s: string) => MONTHS.findIndex((m) => m.toLowerCase() === s.toLowerCase()), past = (t: number, back: number) => (t > today ? back : t);
   if (d) { const t = Date.UTC(+d[1]!, +d[2]! - 1, +d[3]!); if (iso(t) !== d[0]) throw new InputError(`${d[0]} is not a day of the calendar.`); return cut(t, t); }
+  // "30 December through 1 January" is a range, and not the first day that can be found in it.
+  const day = `(?:(\\d{1,2})(?:st|nd|rd|th)?\\s+(${names})|(${names})\\s+(\\d{1,2})(?:st|nd|rd|th)?)(?:,?\\s+(20\\d\\d))?`, r = new RegExp(`\\b${day}\\s*(?:through|to|until|till|[-–])\\s*${day}\\b`, 'i').exec(q) ?? new RegExp(`\\bbetween\\s+${day}\\s+and\\s+${day}\\b`, 'i').exec(q);
+  if (r) {
+    const b = [month((r[7] ?? r[8])!), +(r[6] ?? r[9])!] as const, a = [month((r[2] ?? r[3])!), +(r[1] ?? r[4])!] as const, end = r[10] ? Date.UTC(+r[10], ...b) : past(Date.UTC(y, ...b), Date.UTC(y - 1, ...b)), ey = new Date(end).getUTCFullYear(), start = r[5] ? Date.UTC(+r[5], ...a) : Date.UTC(ey, ...a) > end ? Date.UTC(ey - 1, ...a) : Date.UTC(ey, ...a);
+    if (start <= end && start <= today) return cut(start, end);
+  }
+  // "the 2014 semifinal ... on 8 July": the only year of the text belongs to the day.
+  const years = [...new Set(q.match(/\b(?:19|20)\d\d\b/g) ?? [])], lone = years.length === 1 ? years[0]! : undefined;
   const x = l ? [month(l[1]!), +l[2]!, l[3]] as const : e ? [month(e[2]!), +e[1]!, e[3]] as const : null;
-  if (x && x[1] >= 1 && x[1] <= 31) { const t = x[2] ? Date.UTC(+x[2], x[0], x[1]) : past(Date.UTC(y, x[0], x[1]), Date.UTC(y - 1, x[0], x[1])); return cut(t, t); }
+  if (x && x[1] >= 1 && x[1] <= 31) { const t = x[2] ? Date.UTC(+x[2], x[0], x[1]) : lone && Date.UTC(+lone, x[0], x[1]) <= today ? Date.UTC(+lone, x[0], x[1]) : past(Date.UTC(y, x[0], x[1]), Date.UTC(y - 1, x[0], x[1])); return cut(t, t); }
   if (mo && (mo[2] || !/^may$/i.test(mo[1]!) || /\b(?:in|of|during) may\b/i.test(q))) { const m = month(mo[1]!), yy = mo[2] ? +mo[2] : Date.UTC(y, m, 1) > today ? y - 1 : y; return cut(Date.UTC(yy, m, 1), Date.UTC(yy, m + 1, 0)); }
   // The list of a day fills up in the hours after it, so "today" holds yesterday as well.
   if (/\b(?:today|tonight|this morning)\b/i.test(q) && !d && !x) return { from: today - DAY, to: today, named: false, today: true };

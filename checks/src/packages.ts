@@ -13,6 +13,7 @@ const NAME = /^@?[a-z0-9_][\w.\-/:]*$/i;
 const nameFirst = (s: string) => s.replace(/\b(?:version|release|v\.?)\s*(\d[\w.+-]*)\s+of\s+(?:the\s+)?((?:(?:npm|pypi|python|cargo|rust|ruby|go|maven|nuget|php|composer)\s+)?(?:package\s+|library\s+|crate\s+|gem\s+|module\s+)?)(@?[a-z0-9][\w@/.:-]*)/i, '$2$3 $1');
 
 export type Target = { home: string | null; name: string; version: string | null };
+const PLAIN = /(?<![\w@/.-])(@?[a-z][\w./-]*)\s+(?:version\s+|v)?(\d+\.\d+(?:\.\d[\w.+-]*)?)\s+(?:from|on|in)\s+(?:the\s+)?(npm|PyPI|crates\.io|NuGet|RubyGems)\b/i;
 /** Reads "npm:lodash@4.17.20", "lodash 4.17.20 (npm)", "django==3.2" and a question about one package. */
 export function target(text: string): Target | null {
   const t = nameFirst(clean(text, 400)).replace(/^["'`]+|["'`?.!]+$/g, '');
@@ -20,6 +21,9 @@ export function target(text: string): Target | null {
   if ((t.match(/\bpkg:/gi)?.length ?? 0) > 1) return null;
   const purl = /\bpkg:([a-z]+)\/([^@\s?]+)(?:@([^\s?#]+))?/i.exec(t);
   if (purl) { const home = WORDS.find(([r]) => r.test(purl[1]))?.[1]; try { const name = decodeURIComponent(purl[2]); return home && NAME.test(name) ? { home, name: home === 'maven' ? name.replace('/', ':') : name, version: purl[3] ? decodeURIComponent(purl[3]) : null } : null; } catch { return null; } }
+  // "TypeScript 5.4.5 from npm": the name of a language can be the name of a package too.
+  const plain = PLAIN.exec(t);
+  if (plain && !/^(?:version|release|package|library|is|was|of)$/i.test(plain[1]!)) return { home: WORDS.find(([r]) => r.test(plain[3]!))![1], name: /^npm$/i.test(plain[3]!) ? plain[1]!.toLowerCase() : plain[1]!, version: plain[2]!.replace(/\.$/, '') };
   let home: string | null = null, version: string | null = null, spare: string | null = null;
   const names: string[] = [];
   // A range such as ~=3.2 is not one version.
@@ -145,7 +149,7 @@ export async function packages(q: { target: string; question?: string }): Promis
   const base = { source: 'OSV.dev for the flaws, deps.dev (CC BY 4.0) for the released versions, Packagist for those of PHP packages', as_of: new Date().toISOString() };
   const none = { package: null as string | null, ecosystem: null as string | null, version: null as string | null, verdict: null, vulnerability_count: null, issues: [] as string[] };
   const sentence = `${q.target} ${q.question ?? ''}`, found0 = clean(q.target).split(/\s+/).length > 4 ? spot(q.target) : null, cve = /\bCVE-\d{4}-\d{4,7}\b/i.exec(sentence)?.[0].toUpperCase() ?? null;
-  const t = found0 ? target(found0) : target(q.target) ?? (spot(sentence) ? target(spot(sentence)!) : null);
+  const t = PLAIN.test(clean(sentence, 400)) ? target(sentence) : found0 ? target(found0) : target(q.target) ?? (spot(sentence) ? target(spot(sentence)!) : null);
   if (!t) {
     const say = 'We review only a published package by name: npm, PyPI, crates.io, Go, Maven, NuGet, RubyGems or Packagist. We did not look at this code, contract or site, so we have no opinion on it. No finding here is not a pass.';
     return { ...base, status: 'not_covered', ...none, summary: say, answer: say };

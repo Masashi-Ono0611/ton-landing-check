@@ -97,7 +97,7 @@ export async function air(q: { location: string }, cities: Cities, now = Date.no
       const others = here.filter((x) => x !== top).map((x) => `${x.kind} ${x.aqi}`);
       return {
         ...base, status: 'measured', ...none, aqi: top.aqi, category: category(top.aqi), main_pollutant: top.kind, by_pollutant: Object.fromEntries(here.map((x) => [x.kind, x.aqi])), area: `${area}, ${state}`, distance_km: d, measured_at: new Date(top.at!).toISOString(), stations: null, source: 'AirNow (US EPA and partner agencies), preliminary data',
-        answer: `The US air quality index for ${area}, ${state} is ${top.aqi} (${category(top.aqi)}), from ${top.kind}, measured at ${top.time}.${others.length ? ` Also: ${list(others)}.` : ''}${others.length || top.kind === 'PM2.5' ? '' : ` Only ${top.kind} was reported, so other pollution can be higher.`}${d > 15 ? ` The middle of this area is ${d} km from ${p.name}.` : ''} This is one value for the whole area, and a street or a place near smoke can be much worse. Data: ${clean(top.by, 80)} through AirNow, not yet checked.${which(p)}`,
+        answer: `The US air quality index for ${area}, ${state} is ${top.aqi} (${category(top.aqi)}), from ${top.kind}, measured at ${top.time} (${new Date(top.at!).toISOString().slice(0, 16).replace('T', ' ')} UTC).${others.length ? ` Also: ${list(others)}.` : ''}${others.length || top.kind === 'PM2.5' ? '' : ` Only ${top.kind} was reported, so other pollution can be higher.`}${d > 15 ? ` The middle of this area is ${d} km from ${p.name}.` : ''} This is one value for the whole area, and a street or a place near smoke can be much worse. Data: ${clean(top.by, 80)} through AirNow, not yet checked.${which(p)}`,
       };
     }
   }

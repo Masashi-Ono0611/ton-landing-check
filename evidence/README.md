@@ -78,6 +78,16 @@ SLA, forecast, past weather, file hash, sanctions and credit numbers went live. 
 
 A check that only looks at its own tests would not have seen this. We saw it because we read what arrived.
 
+## 1 January
+
+After 00:00 UTC we asked 23 of our miners 48 questions. Three of these questions went to our newest miner, which looks up who really said a quote. The client got an answer to each of them. That does not mean that each was good. We read them again and found:
+
+- "Was there an earthquake of magnitude 7.0 or more in Turkey on 6 February 2023?" gave "unresolved". The catalogue names only the town for that earthquake, and not the country. Now we also look if the same catalogue lists another one under "Turkey" within 30 km, and the answer is yes, magnitude 7.8.
+- "An investment in knowledge pays the best interest" came back through the network as "likely authentic" for Benjamin Franklin. Our only source was a school book of 1909, which quotes it second hand. Now the answer is "not proved".
+- The bot check for one account got no data in time, and one picture could not be loaded. Both answers said so, and they helped nobody.
+
+The first answers stay in the log.
+
 ## Gaps that are still open
 
 - **Names** need the type of record next to the name, so a typed question alone is turned away.
