@@ -419,6 +419,9 @@ export async function liquidity(q: { pool: string; chain: string | null }): Prom
   } else {
     const [r0, r1] = await constantProductReserves(client, pool, chain, number);
     held = [amountOf(r0, t0.decimals), amountOf(r1, t1.decimals)]; // coins sent to the pool by mistake are not liquidity
+    // The pool says that both sides are equal at its own rate. The market of the other token says what that side is worth outside, when it is not far away.
+    const i = usd[0] === null && usd[1] !== null ? 0 : usd[1] === null && usd[0] !== null ? 1 : -1;
+    if (i >= 0 && held[0]! > 0 && held[1]! > 0) { const own = (held[1 - i]! * usd[1 - i]!) / held[i]!, out = await marketUsd(client, chain, [t0, t1][i]!, number).catch(() => null); if (out !== null && Math.abs(out / own - 1) < 0.05) usd[i] = out; }
   }
   if (usd[0] === null && usd[1] === null) { // no dollar coin and no ether in the pool: use the market of one of its tokens
     usd[0] = await marketUsd(client, chain, t0, number);

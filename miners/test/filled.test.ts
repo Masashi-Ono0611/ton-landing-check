@@ -18,6 +18,15 @@ describe('fields out of one sentence', () => {
     expect(read('/hashprice', 'BTC per TH/s at block 800000, with the fees of the 144 blocks that end there')).toMatchObject({ block_height: '800000', fees: 'average' });
     expect(read('/hashprice', 'Hashprice at block 800000').fees).toBeUndefined();
   });
+  it('takes the average fees for the income of a farm, and its size from the power', () => {
+    const farm = 'At Bitcoin block 885000, a mining farm had a fixed electrical capacity of 100 kW and machines requiring 25 joules per terahash. What gross daily BTC production would the farm expect, including transaction fees?';
+    expect(read('/hashprice', farm)).toMatchObject({ block_height: '885000', unit: '4000 TH/s', fees: 'average' });
+    expect(read('/hashprice', "A miner at block 830000 allocated 60% of each day's gross rewards to a fund. For a 600 TH/s installation, how many satoshis per day went there?")).toMatchObject({ unit: '600 TH/s', fees: 'average' });
+    for (const q of ['What was the hashprice at block 830000 per day for 1 PH/s?', 'At block 830000, what would 600 TH/s earn per day with the fees of that block?', 'Daily revenue of one TH/s at block 800000?', 'What daily revenue would 100 TH/s earn if every block paid exactly the same transaction fees as block 840000?']) expect(read('/hashprice', q).fees).toBeUndefined();
+    expect(read('/hashprice', 'What is the daily Bitcoin revenue at block 885000 of 10 racks drawing 100 kW per rack at 25 J/TH?').unit).not.toBe('4000 TH/s');
+    expect(read('/hashprice', 'At Bitcoin block 900000, how much BTC per week would my 100 kW farm earn at 25 J/TH?')).toMatchObject({ unit: '4000 TH/s' });
+    expect(read('/hashprice', farm.replace('100 kW', '100 kW with 10% for cooling')).unit).not.toBe('4000 TH/s');
+  });
   it('changes nothing when a field is there, and invents nothing', () => {
     const q = new URLSearchParams({ question: 'Supply of USDC?', token: 'DAI' });
     expect(filled('/supply', q)).toBe(q);
@@ -39,4 +48,10 @@ it('reads a host of any ending, and a text without a line feed', () => {
   expect(one.get('document')).toBe('abc\n');
   const quote = filled('/signed', new URLSearchParams({ question: 'The file contains "abc\'s". SHA-256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad' }));
   expect(quote.get('document')).toBe("abc's");
+});
+it('takes the letters and not the words about them as the text of a file', () => {
+  const sum = '71c480df93d6ae2f1efad1447c66c9525e316218cf51fc8d9ed832f2daf18b73', abc = 'abcdefghijklmnopqrstuvwxyz';
+  for (const q of [`A file contains exactly the lowercase ASCII alphabet ${abc} without a newline. The manifest gives SHA-256 ${sum}. Does the file match?`, `The reference file is containing exactly the lower-case letters ${abc} without a newline. Its SHA-256 is given as ${sum}. Does it match?`]) expect(read('/signed', q)).toMatchObject({ document: abc, checksum: sum });
+  expect(read('/signed', 'Does the text English have MD5 900150983cd24fb0d6963f7d28e17f72?').document).toBe('English');
+  expect(read('/signed', `Does the text ASCII "abc" match SHA-256 ${sum}?`).document).toBe('abc');
 });
