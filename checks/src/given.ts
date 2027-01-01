@@ -1,5 +1,5 @@
 import { clean, type Answer } from './errors.ts';
-import { repeated } from './again.ts';
+import { repeated, units } from './again.ts';
 import { list } from './get.ts';
 import { FENCE, Silent, Spent, places, str, type Ask } from './reader.ts';
 
@@ -62,7 +62,7 @@ Rules: use no knowledge about the company, the ship or the device that is not in
   // "70 dollars plus 45 more is 115": the sum or the difference of two numbers of the text needs no written step.
   const base = (tidy(text).match(/\d+(?:\.\d+)?/g) ?? []).map(Number).slice(0, 80), simple = (n: number) => base.some((x, i) => base.some((y, k) => i !== k && (Math.abs(x + y - n) < 1e-6 || Math.abs(x - y - n) < 1e-6)));
   // A number must stand in the question or in our own finding, or come out of a calculation that we repeated.
-  const known = numbers(`${text} ${a.answer}`); for (const n of between(text)) known.add(n); /* "10% off" is also written as * 0.9, 0.1 or 90% */ for (const m of tidy(text).matchAll(/(\d+(?:\.\d+)?)\s*(?:%|percent)/g)) for (const n of [+m[1]! / 100, 1 - +m[1]! / 100, 100 - +m[1]!, ...(/\b(?:tax|vat|gst|add\w*|plus|increase\w*|rais\w*|rose|higher|more|above|over|mark-?up|surcharge|tip|fee|interest|grow\w*|grew|gain\w*)\b/i.test(text) ? [1 + +m[1]! / 100] : [])]) known.add(Math.round(n * 1e6) / 1e6); const made: number[] = []; for (const s of steps) { const v = worked(s, known, (n) => base.some((x, i) => base.some((y, k) => i !== k && Math.abs(x + y - n) < 1e-6))); if (v !== null) { known.add(v); made.push(v); if (/[*x×]\s*100\b/.test(s)) known.add(100); } }
+  const known = numbers(`${text} ${a.answer}`); for (const n of units(text)) known.add(n); for (const n of between(text)) known.add(n); /* "10% off" is also written as * 0.9, 0.1 or 90% */ for (const m of tidy(text).matchAll(/(\d+(?:\.\d+)?)\s*(?:%|percent)/g)) for (const n of [+m[1]! / 100, 1 - +m[1]! / 100, 100 - +m[1]!, ...(/\b(?:tax|vat|gst|add\w*|plus|increase\w*|rais\w*|rose|higher|more|above|over|mark-?up|surcharge|tip|fee|interest|grow\w*|grew|gain\w*)\b/i.test(text) ? [1 + +m[1]! / 100] : [])]) known.add(Math.round(n * 1e6) / 1e6); const made: number[] = []; for (const s of steps) { const v = worked(s, known, (n) => base.some((x, i) => base.some((y, k) => i !== k && Math.abs(x + y - n) < 1e-6))); if (v !== null) { known.add(v); made.push(v); if (/[*x×]\s*100\b/.test(s)) known.add(100); } }
   const said = `${answer} ${steps.join(' ')}`;
   // "770 - 720 = 25": each number stands in the question, and the sum is still wrong.
   if (steps.some((s) => !repeated(s, known)) || !repeated(answer, known)) return 'unproved';
@@ -140,6 +140,7 @@ export const EXTRA: Record<string, { field: string; want: Want }> = {
   '/authentic': { field: 'question', want: { about: 'whether an item or a collectible is genuine, from what the question says', more: 'If the collection itself gives another address for the same number, the item is not part of it, whatever its picture or title says.', fields: {} } },
   '/at-block': { field: 'question', want: { about: 'the state of an account at an old block, from the figures in the question', more: 'A nonce counts sent transactions and not deposits.', fields: {} } },
   '/balance': { field: 'question', want: { about: 'the balance of an account, from the figures in the question', more: 'A name that leads to no wallet has no known balance, which is not zero.', fields: {} } },
+  '/gas': { field: 'question', want: { about: 'the cost of transactions, from the figures in the question and the gas price that a program read', more: 'Cost in the coin = gas x gwei / 1000000000. Show each calculation in "steps".', cue: /\d.*\d/s, fields: {} } },
   '/hashprice': { field: 'question', want: { about: 'the income and the cost of mining, from the figures in the question', more: 'Power in kW = TH/s * J/TH / 1000. Show each calculation in "steps".', cue: /\d.*\d/s, fields: {} } },
   '/order': { field: 'question', want: { about: 'whether an invoice fits its purchase order and what was received, from the figures and names in the question', more: 'First the total that was agreed, then the total that was billed with ALL its parts (goods, delivery, tax), each as a sum of its own, and only then compare the two totals. Calculate each line and the total. Name every difference in quantity, price, vendor name or terms, and the sum that is supported and the sum that is disputed.', cue: /\d/, fields: {} } },
   '/ledger': { field: 'question', want: { about: 'whether invoices and ledger entries agree', more: 'Match by the number of the invoice and not by the order. Compare each line first, then the totals, and apply a tolerance to each line if the text says so. Say which lines differ and by how much.', cue: /\d/, fields: {} } },

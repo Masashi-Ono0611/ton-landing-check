@@ -173,6 +173,15 @@ const FACTS = new Set(['/invoice', '/route', '/yield', '/crossing', '/verify', '
 type Env = { CHECKS?: { fetch(url: string): Promise<Response> }; READER: { idFromName(name: string): unknown; get(id: unknown): { fetch(req: Request): Promise<Response> } } };
 
 /** Puts the answer that follows from the facts of the question before our own finding. Without such an answer, our finding stays as it is. */
+/** The last step: what the question asks for and our answer does not say, from the values that we read. The answer itself stays. */
+export async function finish(req: Request, res: Response, checks: NonNullable<Env['CHECKS']>): Promise<Response> {
+  const { pathname, searchParams } = new URL(req.url), question = searchParams.get('question')?.trim(); if (!question || question.length > 3000 || !res.ok) return res;
+  const own = await res.clone().json() as Record<string, unknown>; if (typeof own.answer !== 'string') return res; const { answer: _, source: __, ...rest } = own;
+  try {
+    const r = await checks.fetch(`https://checks.local/complete?${new URLSearchParams({ for: pathname, question, status: String(own.status ?? own.verdict ?? 'read'), answer: own.answer.slice(0, 2600), data: JSON.stringify(rest).slice(0, 4500) })}`), a = await r.json() as { added?: unknown };
+    return r.ok && Array.isArray(a.added) && a.added.length ? json({ ...own, added: a.added, answer: `${a.added.join(' ')} ${own.answer}` }) : res;
+  } catch (e) { console.error('finish', String(e)); return res; }
+}
 export async function reply(req: Request, res: Response, checks: NonNullable<Env['CHECKS']>): Promise<Response> {
   const { pathname, searchParams } = new URL(req.url), question = searchParams.get('question')?.trim(); if (!question || question.length > 9000 || res.status >= 500) return res;
   const own = await res.clone().json() as Record<string, unknown>; if (own.status === 'counted' || own.status === 'two_answers') return res;
@@ -225,7 +234,7 @@ export default {
     if (!ROUTES[pathname]) return json({ error: 'Not found.' }, 404);
     try {
       const res = await env.READER.get(env.READER.idFromName(`reader-${Math.floor(Math.random() * READERS)}`)).fetch(req);
-      return await asText(req, !env.CHECKS ? res : pathname === '/signed' ? await citation(req, res, env.CHECKS).then((c) => (c === res ? reply(req, res, env.CHECKS!) : c)) : FACTS.has(pathname) ? await reply(req, res, env.CHECKS) : res);
+      return await asText(req, !env.CHECKS ? res : pathname === '/signed' ? await citation(req, res, env.CHECKS).then((c) => (c === res ? reply(req, res, env.CHECKS!) : c)) : FACTS.has(pathname) ? await reply(req, res, env.CHECKS).then((c) => (c === res ? finish(req, res, env.CHECKS!) : c)) : await finish(req, res, env.CHECKS));
     } catch (e) {
       console.error(pathname, e);
       return json({ error: 'The reader stopped before it had an answer. Try again.' }, 502);

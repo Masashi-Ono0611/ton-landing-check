@@ -207,10 +207,26 @@ export async function signed(q: SignedQuery, keyOf: KeyOf = readKey, byContract:
     // "A file containing zero bytes", said in the document itself and not only asked beside it: the words describe the file, and the value is the one that every empty file has.
     const size = /^\s*(?:an?\s+)?(?:zero|0|no|empty|nothing)(?:[- ]?(?:bytes?|length|file))*\s*$/i.test(q.document), told = size ? (/\b(?:word|words|literal\w*|text|string|characters?|letters?)\b/i.test(q.question ?? '') ? '' : `${/byte|length/i.test(q.document) ? q.document : ''} ${`${q.question ?? ''} ${q.checksum}`.replace(/\b(?:of|as|like|for|to|than)\s+(?:an?|the|any)\s+(?:\w+\s+)?(?:empty|zero-byte|zero-length)\b/gi, ' ')}`) : q.document;
     if (real !== sum && createHash(name).digest('hex') === sum && /\b(?:zero|0|no) bytes?\b|\bzero-(?:byte|length)\b|\b(?:is|was|completely|an?) empty\b/i.test(told) && !/\b(?:not|never|isn['’]t|wasn['’]t) (?:an? )?empty\b|\bnon-?empty\b/i.test(told)) return out('unchanged', null, 'checksum', `Yes, it matches: ${sum} is the ${name.toUpperCase()} of zero bytes, so every empty file has it. If your file really holds zero bytes, it is the file that the value stands for. One space or line end in it would give another value. This shows only that the bytes are the same: it does not show who made the file, or that it was meant to be empty.`, { computed: sum, checksum_matches: true });
+    // "the lowercase ASCII alphabet abc... without a newline" came whole as the text. Equal values are no accident, so the part that has the given value is the text, if the words around it only describe it.
+    const core = real === sum ? null : within(q.document, (t) => createHash(name).update(utf8(t)).digest('hex') === sum);
+    if (core) return out('unchanged', null, 'checksum', `Yes, it matches: the ${name.toUpperCase()} of "${core.length > 120 ? `${core.slice(0, 120)}…` : core}" (${utf8(core).length} bytes, no line end) is ${sum}, the value given.${weak ? ` But ${name.toUpperCase()} is broken: two different texts can share a value.` : ''} This shows only that the bytes are the same, and not who made the file.`, { computed: sum, checksum_matches: true });
     if (real !== sum) return out('altered', false, 'checksum', `Changed: the ${name.toUpperCase()} of this text is ${real}, not the value given. One different space or line end is enough for that.`, { computed: real, checksum_matches: false });
     return out('unchanged', null, 'checksum', `The text is the one that the ${name.toUpperCase()} value was made from.${weak ? ` But ${name.toUpperCase()} is broken: two different texts can share a value.` : ''} A checksum does not show who wrote it. Whoever can change the text can also change a checksum that is kept next to it. So this shows "unchanged", not "genuine".`, { computed: real, checksum_matches: true });
   }
   return out('undetermined', null, 'unknown', `Not checked: ${q.signature ? 'the signature came without a signer that can be checked' : 'there is no signature and no checksum here to test'}. A look, a seal picture or a name in the text proves nothing. Send the exact text with its signature and the signer (a TON or Ethereum address, or an Ed25519 public key), or with its checksum. For a PDF, the signature is inside the file, so open the file itself in a PDF program that checks signatures. This service cannot do that.`);
+}
+
+const KIND = '(?:text|string|words?|letters?|characters?|digits?|alphabet|phrase|sentence|line|message|bytes?)', SORT = '(?:the|an?|of|exactly|only|just|precisely|solely|lower-?case|upper-?case|ascii|utf-?8|plain|literal|english|latin|one|two|three|four|five|six|seven|eight|nine|ten|contain(?:s|ing)?|hold(?:s|ing)?)';
+/** What may stand in front: a description that names a kind of text. What may stand behind: "without a newline", "and nothing else", or a quotation mark. */
+const LEAD = new RegExp(`^\\s*(?:${SORT}\\s+){0,8}${KIND}(?:\\s+(?:is|are|reads?|says?))?\\s*:?\\s*["'“‘\`]?$`, 'i'), TAIL = /^["'”’`]?[\s.,;:!?]*(?:(?:(?:without|with no|and no|and nothing|not followed by)\b)(?:\s+(?:an?|any|else|trailing|final|added|extra|new ?lines?|line (?:breaks?|ends?|endings?|feeds?)|spaces?|quotes?|quotation marks?|or|and)\b)*[\s.]*)?$/i;
+/** The run of words inside a text for which a test holds, when all other words only describe it. */
+export function within(text: string, fits: (part: string) => boolean): string | null {
+  if (text.length > 600) return null; const w = [...text.matchAll(/\S+/g)].slice(0, 60);
+  for (let i = 0; i < w.length; i++) for (let j = w.length - 1; j >= i; j--) {
+    if ((i === 0 ? j === w.length - 1 : !LEAD.test(text.slice(0, w[i]!.index))) || !TAIL.test(text.slice(w[j]!.index + w[j]![0].length))) continue;
+    const part = text.slice(w[i]!.index, w[j]!.index + w[j]![0].length); for (const t of new Set([part, part.replace(/[.,;:!?]+$/, ''), part.replace(/^["'“‘`]+|["'”’`]+[.,;:!?]*$/g, '')])) if (t && fits(t)) return t;
+  }
+  return null;
 }
 
 /** Odd characters become a visible mark. Dropping them would show the name of another site. */
