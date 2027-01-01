@@ -1,0 +1,14 @@
+import { expect, it } from 'vitest';
+import { payToReach } from '../src/changes.ts';
+import { twoLimits } from '../src/limits.ts';
+import { toldEvents } from '../src/parcel.ts';
+
+it('gives the smallest payment for a limit', () => {
+  const q = 'My US credit card has a $6,500 limit and a reported balance of $1,950. A pending interest charge of $65 will post before reporting. With no other transactions, what minimum payment would keep my utilization at or below 20%?';
+  expect(payToReach(q)).toMatchObject({ minimum_payment: 715 }); expect(payToReach(q.replace('at or below 20%', 'below 20%'))).toMatchObject({ minimum_payment: 715.01 }); expect(payToReach(q.replace('20%', '40%'))).toMatchObject({ minimum_payment: 0 }); expect(payToReach('A $1,001 limit and a balance of $400. What minimum payment keeps my utilization below 29.5%?')).toMatchObject({ minimum_payment: 104.71 });
+  for (const x of [q.replace('With no', 'I also bought shoes for $90. With no'), q.replace('of $65', 'of €65'), 'A $5,000 credit limit and a $4,000 available balance. What minimum payment keeps my utilization at or below 20%?', 'My card has a $1,000 limit and a $350 credit balance. What minimum payment keeps utilization at or below 30%?', 'A $1,000 limit and a balance of $100. What minimum payment keeps my utilization below 0%?', 'My card has a $1,000 limit and a balance of $350. A pending charge of $100 will post after the issuer reports my balance. What minimum payment keeps my reported utilization at or below 30%?']) expect(payToReach(x), x).toBeNull();
+});
+it('takes a delivery scan back with the carrier', () => {
+  const q = 'It entered the postal network on 26 December 2026. On 30 December it was mistakenly marked delivered, and on 31 December the carrier explicitly withdrew that scan.'; expect(toldEvents(q)).toMatchObject({ done: false }); expect(toldEvents(`${q} On 2 January it was finally delivered.`)).toMatchObject({ done: true }); expect(toldEvents('It was mistakenly marked delivered on Monday. The carrier withdrew that scan. On Tuesday it was delivered and signed for.')).toMatchObject({ done: true }); expect(toldEvents('My parcel was mistakenly marked delivered. The carrier corrected my address but refused to remove the scan.')!.last).not.toMatch(/took back/);
+});
+it('holds a person after a failed validation', () => { expect(twoLimits('A university residence requires liveness of at least 0.89 and facial similarity of at least 0.92 before issuing room keys. The applicant scored 0.96 and 0.95, but mandatory capture timestamp validation failed. Image quality passed. Is automatic issuance justified?')).toMatchObject({ verdict: 'fail' }); expect(twoLimits('We require only liveness of at least 0.90 and similarity of at least 0.85. She scored 0.94 and 0.95 respectively. An unrelated address validation failed. Does she meet our requirements?')?.verdict ?? 'none').not.toBe('fail'); });
