@@ -1,6 +1,7 @@
 import { noIncome, severalTickets, smallParcel } from './told.ts';
 import { clean, type Answer } from './errors.ts';
 import { dates } from './ontime.ts';
+import { noticeDue, raised, twoLimits } from './limits.ts';
 import { coinsOf } from './pairs.ts';
 import { billed, strays, workHold, yearly, landing, lockEnd, multibuy, scoreMoved, transit, oneCard, cardUse, newLimit, circular, noSuchDay, partPaid, twoVersions, uptimeOf, allowed, arrived, changeFee, monthly, morePct, paidFor, tipped, twoBooks, coolingOff, hourLock, savings, outages, overhead, publicOrNot, statement, twoSellers, variance, voyage, workdays } from './sums.ts';
 
@@ -113,7 +114,7 @@ export function upsSize(s: string): Answer | null {
   return { status: 'too_large', serviceable: false, length_plus_girth_in: r(sum), max_length_plus_girth_in: 165, max_length_in: 108, source: 'https://www.ups.com/us/en/support/shipping-support/shipping-dimensions-weight', as_of: stamp(), answer: `No, not as a package of UPS: ${why}. The published limits for packages in the USA are 108 inches of length, 165 inches of length plus girth and 150 lb. Girth is twice the width plus twice the height. A smaller box can fit; larger goods go as freight. Limits read on 2027-01-01 at https://www.ups.com/us/en/support/shipping-support/shipping-dimensions-weight .` };
 }
 export function settle(path: string, s: string, now = Date.now()): Answer | null {
-  if (path === '/tx-risk') { const a = allowance(s); if (a) return a; }
+  if (path === '/tx-risk') { const a = raised(s) ?? allowance(s); if (a) return a; }
   if (!s || s.length > 2500) return null;
   if (['/delivery', '/shipment', '/returns', '/lock', '/fare', '/recorded', '/forecast', '/storm', '/rates', '/fx', '/price', '/stock', '/event', '/sla'].includes(path)) { const no = noSuchDay(s); if (no) return { status: 'no_such_date', source: 'the calendar', as_of: stamp(), answer: `${no} So nothing can be counted from that day. Ask again with the right date.` }; }
   switch (path) {
@@ -132,6 +133,7 @@ export function settle(path: string, s: string, now = Date.now()): Answer | null
     case '/ip': return publicOrNot(s);
     case '/shipment': return landing(s, now) ?? voyage(s, now) ?? workdays(s, now) ?? transit(s, now);
     case '/parcel': case '/delivery': return transit(s, now);
+    case '/liveness': return twoLimits(s);
     case '/returns': return coolingOff(s, now);
     case '/air': { if (/\b(?:yesterday|last (?:night|week|month|year|summer|winter))\b/i.test(s) && !/\b(?:now|today|current\w*)\b/i.test(s)) return { status: 'not_covered', aqi: null, source: 'none', as_of: stamp(), answer: 'We give no value for a past day: we read only the air of now and keep no history. The value of now is not an answer for it. The agency of the country keeps the daily values.' }; const d = dates(s, now), t = Date.parse(iso(now)); return d.length === 1 && Math.abs(d[0]!.day - t) > DAY ? { status: 'not_covered', aqi: null, source: 'none', as_of: stamp(), answer: `We give no value for ${iso(d[0]!.day)}: ${d[0]!.day > t ? 'that day has not come, so nobody has measured it, and we make no forecast of the air' : 'we read only the air of now and keep no history'}. The value of today is not an answer for it.` } : null; }
     case '/temperature': case '/forecast': return mixed(s);
@@ -170,6 +172,9 @@ export function plainRequest(q: URLSearchParams): URLSearchParams | null {
 /** The figure or the verdict that somebody asks for, in front of the answer of the check. */
 export function after(path: string, s: string, a: Answer): Answer {
   if (!s || s.length > 1500 || typeof a.answer !== 'string') return a; const lead = (x: string, more: Answer | object = {}): Answer => ({ ...a, ...more, answer: `${x} ${a.answer}` } as Answer);
+  if (path === '/obligations') { const n = noticeDue(s); if (n) return lead(n.say, { notice_in_time: n.ok }); }
+  // "Please show the calculation": the three sides of the box stand in the question.
+  if (path === '/carrier' && /length plus girth is \d/.test(a.answer) && !/ x \(/.test(a.answer)) { const m = [...s.matchAll(/(\d+(?:\.\d+)?)\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)[\s-]*(?:inch(?:es)?|in)\b/gi)], d = m.length === 1 ? m[0]!.slice(1, 4).map(Number).sort((x, y) => y - x) : []; if (d.length) { const g = 2 * (d[1]! + d[2]!); a = { ...a, answer: a.answer.replace(/(length plus girth is )(\d+(?:\.\d+)?)( in\b)/, (all: string, x: string, n: string, z: string) => (Math.abs(Number(n) - d[0]! - g) < 1 ? `${x}${d[0]} + 2 x (${d[1]} + ${d[2]}) = ${n}${z}` : all)) }; } }
   if (path === '/quote' && typeof a.difference_percent === 'number') { const m = /\b(?:accept|allow|tolerate|limit(?: is| of)?|maximum(?: is| of)?|max|up to|at most|no more than|within)\b[^.?!\d]{0,20}(\d{1,2}(?:\.\d+)?)\s*(?:%|per ?cent)/i.exec(s); if (m && typeof a.within_limit !== 'boolean') { const ok = Math.abs(a.difference_percent) <= Number(m[1]); return lead(`${ok ? 'Within' : 'Outside'} your limit of ${m[1]}%: the quote is ${Math.abs(a.difference_percent)}% ${a.difference_percent < 0 ? 'under' : 'over'} the middle rate.`, { within_limit: ok }); } }
   const one = path === '/reserves' ? /\b(Ethereum|Base|Arbitrum|Solana)\b(?:\s+(?:token|chain|mainnet|circulating))?\s+supply\b|\bsupply\s+on\s+(Ethereum|Base|Arbitrum|Solana)\b(?!\s*(?:,|and|plus))/i.exec(s) : null, chain = one && Object.entries((a.supply_by_chain ?? {}) as Record<string, string>).find(([k]) => k.toLowerCase() === (one[1] ?? one[2])!.toLowerCase());
   // "Compare the reserve with the Ethereum supply": one chain holds only a part of the coins, so both comparisons stand.
