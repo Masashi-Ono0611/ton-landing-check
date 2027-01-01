@@ -36,12 +36,12 @@ describe('/carrier and /delivery', () => {
   });
   it('gives the published days, and never the slot of one order', () => {
     const at = (c: string, r: string) => delivery({ carrier: c, route: r }, C, now); expect(at('USPS Priority Mail', 'New York to Los Angeles')).toMatchObject({ transit_days_min: 2, transit_days_max: 3, is_estimate: true });
-    expect(at('USPS Priority Mail', '10001 to Unknownville')).toMatchObject({ status: 'place_not_found', transit_days_max: null }); expect(at('Japan Post EMS', 'Tokyo to New York')).toMatchObject({ transit_days_max: 4 }); expect(at('FedEx Ground', 'Dallas to Miami')).toMatchObject({ transit_days_max: null }); expect(at('any', 'delivery window for order #48213')).toMatchObject({ status: 'private_order', transit_days_max: null });
+    expect(at('USPS Priority Mail', '10001 to Unknownville')).toMatchObject({ status: 'place_not_found', transit_days_max: null }); expect(at('Japan Post EMS', 'Tokyo to New York')).toMatchObject({ transit_days_max: 4 }); expect(at('FedEx Ground', 'Dallas to Miami')).toMatchObject({ transit_days_min: 1, transit_days_max: 5 }); expect(at('any', 'delivery window for order #48213')).toMatchObject({ status: 'private_order', transit_days_max: null });
   });
 });
 
 it('reads the days from the name of a service whose pages we could not read', () => {
-  expect(delivery({ carrier: 'FedEx 2Day', route: 'Miami, FL -> Boston, MA' })).toMatchObject({ status: 'by_name', transit_days_max: 2 });
+  expect(delivery({ carrier: 'FedEx 3 Day Freight', route: 'Miami, FL -> Boston, MA' })).toMatchObject({ status: 'by_name', transit_days_max: 3 }); expect(delivery({ carrier: 'FedEx 2Day', route: 'Miami, FL -> Boston, MA' })).toMatchObject({ status: 'published', transit_days_max: 2 });
   expect(delivery({ carrier: 'FedEx', route: 'Miami, FL -> Boston, MA' }).status).toBe('page_not_read');
 });
 it('knows the rules of two railways, and brings no law for flights', () => {

@@ -108,7 +108,7 @@ export async function supply(q: { token: string; chain: string | null }): Promis
   const raw = await client.readContract({ address: t.address, abi: ABI, functionName: 'totalSupply', blockNumber: number });
   const amount = units(raw, t.decimals);
   return { token: t.address, token_symbol: t.symbol, total_supply: Number(amount), total_supply_exact: amount, decimals: t.decimals, ...meta,
-    answer: `The total supply of ${t.symbol ?? 'the token'} (${t.address}) on ${chain} is ${amount} at block ${number}, read at ${new Date().toISOString().slice(0, 16)}Z. This is the supply on ${chain} only.` };
+    answer: `The total supply of ${t.symbol ?? 'the token'} (${t.address}) on ${chain} is ${amount} at block ${number}, read at ${new Date().toISOString().slice(0, 16)}Z. This is the supply on ${chain} only. It is the total and not the circulating supply: tokens that the issuer or a lock holds are in it.` };
 }
 
 // ---------------------------------------------------------------- gas
@@ -459,6 +459,7 @@ async function shared(chain: string, pool: Hex, blockNumber: bigint, meta: objec
     found = list.filter((t) => t !== null);
     dex = 'Curve pool';
   }
+  if (found.length < 2 && !(await client.getCode({ address: pool, blockNumber }).catch(() => '0x01'))) throw new InputError(`There is no contract at ${pool} on ${chain}, so there is no pool and nothing in it. Compare each character of the address with the page of the exchange, and see that the chain is right.`);
   if (found.length < 2) throw new InputError(`${pool} on ${chain} is not a pool type that this service can read. It reads Uniswap v2 and v3 style, Balancer v2 and Curve pools.`);
   const sides = await Promise.all(found.map(async ({ token, raw }): Promise<Side> => {
     const native = token.toLowerCase() === COIN, wrapped = EVM[chain].symbol === 'ETH' ? (TOKENS[chain]?.WETH as Hex | undefined) : undefined; // WETH prices only a native coin that is ether

@@ -31,7 +31,7 @@ export async function geo(q: { ip: string }, file: File, now = Date.now()): Prom
   const [cc = '', region = '', city = '', lat = '', lon = ''] = place ?? [];
   if (!/^[A-Z]{2}$/.test(cc) || cc === 'ZZ') return { ip: plain, status: 'unknown', ...empty, isp, asn, source, as_of, answer: `No place is known for ${plain}. The tables hold no country for this range, which is normal for an address that nobody uses in public.${by}` };
   names ??= new Intl.DisplayNames(['en'], { type: 'region' });
-  const country = names.of(cc) ?? cc, some = EVERYWHERE.get(a.n) ?? (EDGE.some((c) => inside(a, c)) ? 'on the edge network of Cloudflare' : null), spot = [city, region === city ? '' : region, country].filter(Boolean).join(', ');
+  const country = names.of(cc) ?? cc, some = EVERYWHERE.get(a.n) ?? (EDGE.some((c) => inside(a, c)) ? 'on the edge network of Cloudflare' : asn === 54113 ? 'on the delivery network of Fastly' : null), spot = [city, region === city ? '' : region, country].filter(Boolean).join(', ');
   return { ip: plain, status: 'located', country, country_code: cc, region: region || null, city: city || null, latitude: lat ? Number(lat) : null, longitude: lon ? Number(lon) : null, isp, asn, anycast_service: some, source, as_of,
     answer: `${plain} is located in ${spot}${lat ? `, near latitude ${Number(lat)}, longitude ${Number(lon)}` : ''}.${by}${some ? ` It is ${some}, which answers from many cities at once under this one address, so this is only the place that the table gives for its range, and not that of the server that you reach.` : ' The country is usually right. The city is an estimate for the whole range and can be wrong by many kilometres, more so for a phone, a VPN or a cloud server. It is never the address of a person.'}` };
 }

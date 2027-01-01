@@ -43,7 +43,7 @@ export const noIncome = (s: string): Answer | null => (!/\b(?:spouse|husband|wif
 /** The text that a request is about: "Does this comment break a rule? '...' Name the words." Null when the border is not clear. */
 export function passage(s: string): string | null {
   const q = [...s.matchAll(/"([^"]{30,})"|“([^”]{30,})”|(?<![\p{L}\p{N}])'((?:[^']|'(?=\p{L})){30,})'(?![\p{L}\p{N}])/gu)].map((m) => ({ all: m[0], in: (m[1] ?? m[2] ?? m[3])!.trim() }));
-  const WHAT = /\b(?:this|these|that|the following|my|our|a|for)\b[^.?!:]{0,60}\b(?:comment|message|post|review|text|caption|paragraph|passage|sentence|notice|article|letter|e-?mail|announcement|reply|statement|speech|summary|passengers|customers|readers)\b|\b(?:summar\w*|proofread|moderate|correct)\b/i;
+  const WHAT = /\b(?:this|these|that|the following|my|our|a|for)\b[^.?!:]{0,60}\b(?:comment|message|post|review|text|caption|paragraph|passage|sentence|notice|article|letter|e-?mail|announcement|bulletin|memo|report|update|story|press release|reply|statement|speech|summary|passengers|customers|readers)\b|\b(?:summar\w*|proofread|moderate|correct)\b/i;
   if (q.length === 1) { const rest = s.replace(q[0]!.all, ' '); return WHAT.test(rest) && rest.trim().length < 400 ? q[0]!.in : null; }
   if (q.length) return null;
   const m = /^((?:[^.?!:"“]{5,200})\b(?:this|the following)\b[^.?!:"“]{3,160}[?:])\s+([\s\S]{15,})$/i.exec(s.trim()); return m && /\b(?:correct|fix|proofread|check|errors?|mistakes?|grammar|spelling|summar\w*)\b/i.test(m[1]!) && m[2]!.trim().split(/\s+/).length > 3 && !/\?$/.test(m[2]!.trim()) ? m[2]!.trim() : null;

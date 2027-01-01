@@ -248,7 +248,7 @@ export class Reader {
         return json(joined(names, x!, y!, same || (both ? url.pathname === '/hashprice' && x![key!] !== y![key!] && !/\bhashprice\b/i.test(asked) ? `The block subsidy is ${show(x![key!] as number)} BTC at block ${p[0].value} and ${show(y![key!] as number)} BTC at block ${p[1].value}. ` : lead(asked, names, x![key!] as number, y![key!] as number, 'larger', show) : '')));
       }
       const more = p || set.length ? null : several(url.pathname, asked.trim()); if (more) return json(all(more, await Promise.all(more.map((x) => answer(new URLSearchParams(x.params)).catch((e): Answer => { if (e instanceof InputError || e instanceof UpstreamError) return { status: 'not_checked', source: 'none', as_of: new Date().toISOString(), answer: 'Not checked: no usable answer for this one.' }; throw e; }))), url.pathname));
-      const own = first(url.pathname, asked.trim()); if (own) return json(own as Answer);
+      const own = url.pathname === '/crossing' && /0x[0-9a-f]{64}/i.test(url.search) ? null : first(url.pathname, asked.trim()); if (own) return json(own as Answer);
       const last = await answer(filled(url.pathname, url.searchParams)), led = url.pathname === '/gas' ? batch(asked, last) : direct(url.pathname, asked, last); return json((verdictOn(url.pathname, asked, led) as Answer | null) ?? led);
     } catch (e) {
       if (e instanceof InputError) {
