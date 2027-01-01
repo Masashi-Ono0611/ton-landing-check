@@ -30,7 +30,9 @@ export function material(text: string, r: Record<string, unknown>): { body: stri
     const label = m ? null : [...text.matchAll(/[.?!]\s+(\p{Lu}[\p{L}]{2,20}):\s+["“'«]?/gu)], own = label?.length === 1 && label[0]!.index! < 500 && new RegExp(`\\b${label[0]![1]!}\\b`, 'i').test(text.slice(0, label[0]!.index!)) ? label[0]!.index! + label[0]![0].length : 0; if (own && own < text.length - 3) return { body: text.slice(own), from: own };
     return m && m[0].length < text.length - 3 ? { body: text.slice(m[0].length), from: m[0].length } : { body: text, from: 0 };
   }
-  return { body: text.slice(a, z + str(r.last).length), from: a };
+  // "... this clipping. Clipping: Mia Ray mined tin." The label belongs to the request, and it would move every position.
+  const tag = a > 0 ? /^(\p{Lu}\p{L}{2,20}):\s+["“'«]?/u.exec(text.slice(a)) : null, from = tag && tag[0].length < z + str(r.last).length - a && new RegExp(`\\b${tag[1]!}\\b`, 'i').test(text.slice(0, a)) ? a + tag[0].length : a;
+  return { body: text.slice(from, z + str(r.last).length), from };
 }
 
 /** Takes the comment out of a request about it: Does this comment violate the rules: "..."? The words of the comment then belong to its author. */
@@ -66,7 +68,9 @@ export const sentiment = (q: { text: string }, ask: Ask): Promise<Answer> => quo
   const num = (v: unknown) => { const n = typeof v === 'number' ? v : Number.NaN; return n >= -1 && n <= 1 ? Math.round(n * 100) / 100 : null; };
   const parts = rows(r.parts).flatMap((p) => { const words = cited(text, str(p.words)), score = num(p.score); return words && score !== null ? [{ about: clean(str(p.about), 60), words, score }] : []; });
   const lost = broken(r.parts) + rows(r.parts).length - parts.length, good = parts.filter((p) => p.score >= 0.25), bad = parts.filter((p) => p.score <= -0.25);
-  const mean = parts.length ? parts.reduce((a, p) => a + p.score, 0) / parts.length : 0, score = num(r.overall) ?? Math.round(mean * 100) / 100;
+  const mean = parts.length ? parts.reduce((a, p) => a + p.score, 0) / parts.length : 0, whole = num(r.overall) ?? Math.round(mean * 100) / 100,
+    // Two parts praised and one blamed are no "-0.8": then the parts count as much as the one number of the model.
+    score = good.length && bad.length && whole * mean < 0 && Math.abs(mean) > 0.2 && Math.abs(whole - mean) > 0.5 ? Math.round((whole + mean) * 50) / 100 : whole;
   const mixed = good.length > 0 && bad.length > 0 && Math.abs(score) <= 0.35;
   const label = mixed ? 'mixed' : score >= 0.2 ? 'positive' : score <= -0.2 ? 'negative' : 'neutral';
   const show = (p: { about: string; words: string; score: number }) => `${p.about ? `${p.about}: ` : ''}${quoted(p.words, 80)} (${p.score > 0 ? '+' : ''}${p.score})`;
@@ -142,14 +146,16 @@ export const keywords = (q: { text: string }, ask: Ask): Promise<Answer> => quot
   const request = input(q.text, 'text'), text = quotedBody(request) ?? request;
   const r = await ask(`You choose the keywords of a text. ${FENCE} Form: {"first":"","last":"","count":0,"keywords":[{"words":"","why":""}],"topic":""}.
 ${MATERIAL} "count": how many keywords the request asks for, or 0. "keywords": the words and phrases of 1 to 4 words that best say what the material is about, the most important first, copied exactly from the material; give 8 to 12 candidates, fewer if the material is short, or more if more were asked for. Each is one unbroken run of words of the material, never a new combination. Prefer a specific phrase to a general word. Nouns and noun phrases only, no filler. Even one short sentence has at least one: the place, thing or person that it is about. If the material is only a question, take the keywords of the question. "why": at most 8 words. Example: for the material "I love Paris in spring" they are "Paris" and "spring". "topic": the subject in at most 12 words. `, text, 'keywords', 'strong');
-  const { body } = text === request ? material(text, r) : { body: text }, small = low(flat(body)), counted = (toCount(request, text).length ? toCount(request, text) : everyWord(request, text)).map((w) => ({ word: w, times: places(small, low(flat(w))).length })), told = /\b(\d{1,2}|two|three|four|five|six|seven|eight|nine|ten)\s+(?:[a-z]+\s+){0,2}(?:key ?words?|key ?phrases?|tags)\b/i.exec(text === request ? '' : request.replace(text, ' '))?.[1]?.toLowerCase(), wish = told ? Number(told) || ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'].indexOf(told) + 2 : 0, max = wish > 0 ? Math.min(30, wish) : Number(r.count) > 0 ? Math.min(30, Number(r.count)) : 8; let dropped = broken(r.keywords);
+  // "Which recurring phrases ..." has no use for a word that stands there once.
+  const again = /\b(?:recurr(?:ing|ent)|repeat(?:ed|ing)|more than once)\b/i.test(text === request ? request.slice(0, 200) : request.replace(text, ' '));
+  const { body } = text === request ? material(text, r) : { body: text }, small = low(flat(body)), counted = (toCount(request, text).length ? toCount(request, text) : everyWord(request, text)).map((w) => ({ word: w, times: places(small, low(flat(w))).length })).filter((c) => !again || c.times > 1), told = /\b(\d{1,2}|two|three|four|five|six|seven|eight|nine|ten)\s+(?:[a-z]+\s+){0,2}(?:key ?words?|key ?phrases?|tags)\b/i.exec(text === request ? '' : request.replace(text, ' '))?.[1]?.toLowerCase(), wish = told ? Number(told) || ['two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'].indexOf(told) + 2 : 0, max = wish > 0 ? Math.min(30, wish) : Number(r.count) > 0 ? Math.min(30, Number(r.count)) : 8; let dropped = broken(r.keywords);
   const seen = new Set<string>(), all = rows(r.keywords).flatMap((k) => {
     const words = str(k.words), w = low(flat(words)), at = places(small, w);
     if (!at.length || seen.has(w)) { if (!at.length) dropped++; return []; }
     // "love Paris" adds nothing to "Paris". The first one of the two is the more important one.
     if ([...seen].some((v) => places(v, w).length || places(w, v).length)) return [];
     seen.add(w); return [{ keyword: body.slice(at[0], at[0] + words.length), times: at.length, first_at: at[0], why: clean(str(k.why), 60) || null }];
-  }).slice(0, max);
+  }).filter((k, _, l) => !again || k.times > 1 || !l.some((x) => x.times > 1)).slice(0, max);
   if (!all.length) return { status: 'none_found', keywords: [], topic: clean(str(r.topic), 100) || null, dropped, as_of: now(), source: MODEL, answer: 'No keyword was found: the text is too short or has no clear subject.' };
   return {
     status: 'found', keywords: all.map((k) => k.keyword), details: all, counted, topic: clean(str(r.topic), 100) || null, dropped, source: `${MODEL}; code counts how often each phrase stands in the text`, as_of: now(),

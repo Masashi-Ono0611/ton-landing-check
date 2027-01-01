@@ -197,6 +197,8 @@ async function linked(text: string, api: Api): Promise<{ diff: string; what: str
 type File = { filename: string; patch?: string };
 /** One thread runs JavaScript, so code without any await or callback has no race. Models say so again and again. */
 const noRace = (language: string, line: string, problem: string, code: string) => /javascript|typescript|^[jt]sx?$/i.test(language) && /\brac(?:e|es|ing|y)\b/i.test(problem) && /^\s*(?:(?:let|var)\s+\w+\s*(?::\s*\w+)?\s*=\s*[\d'"[{]|[\w.]+\s*(?:\+=|-=)|[\w.]+(?:\+\+|--))/.test(line) && !/\bawait\b|\basync\b|\.then\(|set(?:Timeout|Interval|Immediate)|\.on\(|Worker|Atomics|Promise/.test(code);
+/** The lines where map hands its index to parseInt as the radix. */
+export const radix = (code: string): number[] => code.split('\n').map((l) => l.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""')).flatMap((l, i) => (/\.map\(\s*(?:Number\.|window\.)?parseInt\s*[,)]/.test(l) && !/^\s*(?:-|\/\/|\*)/.test(l) ? [i] : []));
 export const review = (q: { code: string }, ask: Ask, api: Api = github()): Promise<Answer> => quota(async () => {
   const sent = input(q.code, 'code'), link = await linked(sent, api), code = link?.diff ?? sent;
   if (link && !link.diff) return { status: 'not_checked', verdict: 'not_reviewed', findings: [], summary: `Not reviewed: we got no readable diff of the ${link.what}.`, as_of: new Date().toISOString(), answer: `Not reviewed: GitHub gave us no readable diff of the ${link.what}. It is private, does not exist, is too large or has only binary files. Send the code or the diff itself, up to 8000 characters.` };
@@ -216,7 +218,8 @@ Look at correctness first, then security, error handling, edge cases, naming, st
     if (at < 0 || !str(f.problem)) { dropped++; return []; }
     if (noRace(str(r.language), lines[at]!, str(f.problem), code)) return [];
     return [{ line: at + 1, code: clean(lines[at], 160), severity: GRADES.includes(grade) ? grade : 'medium', problem: clean(str(f.problem), 400), fix: clean(str(f.fix), 400) }];
-  }).sort((a, b) => GRADES.indexOf(a.severity) - GRADES.indexOf(b.severity));
+  }).concat(radix(code).map((i) => ({ line: i + 1, code: clean(lines[i]!, 160), severity: 'high', problem: "map calls parseInt(value, index), so the index becomes the radix: ['10', '10', '10'] gives [10, NaN, 2]", fix: 'values.map((v) => parseInt(v, 10)), or map(Number) if the whole text must be a number' }))).filter((f, i, l) => l.findIndex((x) => x.line === f.line && (x === f || /parseInt|radix/i.test(x.problem) && /radix/.test(f.problem))) === i)
+    .sort((a, b) => GRADES.indexOf(a.severity) - GRADES.indexOf(b.severity));
   const worst = all[0]?.severity, verdict = worst === 'high' ? 'request_changes' : worst ? 'approve_with_comments' : dropped ? 'inconclusive' : 'no_problem_found';
   const end = (s: string) => s.replace(/[.\s]+$/, '');
   const say = all.map((f, i) => `${i + 1}. [${f.severity}] line ${f.line}, \`${clean(f.code, 80)}\`: ${end(f.problem)}.${f.fix ? ` Fix: ${end(f.fix)}.` : ''}`);

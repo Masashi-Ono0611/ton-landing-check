@@ -40,7 +40,7 @@ import { carrier, delivery, fare, returns } from './policies.ts';
 import { scan } from './scan.ts';
 import { sensor } from './sensor.ts';
 import { stated, vessel } from './vessel.ts';
-import { basket, charge } from './basket.ts';
+import { basket, charge, waived } from './basket.ts';
 import { paidFor, partPaid } from './sums.ts';
 import { landing } from './landing.ts';
 import { txrisk } from './txrisk.ts';
@@ -242,6 +242,8 @@ const SUBGROUP = /\b(?:youth|young|old|elderly|aged?|wom[ae]n|m[ae]n|female|male
 const groupIn = (s: string): string | null => (/\beuro[ -]?(?:area|zone)\b/i.test(s) ? 'Euro area' : /\bEuropean Union\b|\bEU\b/.test(s) ? 'European Union' : /\bOECD\b/.test(s) ? 'OECD members' : /\b(?:the|whole|entire) world\b(?!\s+bank)|\bworldwide\b|\bglobal\b/i.test(s) ? 'World' : null);
 /** "Which is more severe, CVE-A or CVE-B?" asks for both. */
 const cvesIn = (s: string): string[] => [...new Set((s.match(/\bCVE-\d{4}-\d{4,7}\b/gi) ?? []).map((x) => x.toUpperCase()))];
+/** "CVE-A is resolved, but what about CVE-B? ... the latter": the one that is meant. */
+export const latter = (s: string): string | null => { const all = cvesIn(s), m = [...s.matchAll(/\bthe (latter|former)\b/gi)].map((x) => x[1]!.toLowerCase()); return all.length === 2 && m.length === 1 && !/\b(?:compar\w*|versus|vs|both|than)\b/i.test(s) ? all[m[0] === 'latter' ? 1 : 0]! : null; };
 export const twoCves = (s: string): string[] => { const all = [...new Set((s.match(/\bCVE-\d{4}-\d{4,7}\b/gi) ?? []).map((x) => x.toUpperCase()))]; return all.length === 2 && /\b(?:which|compar\w*|more|less|higher|lower|worse|versus|vs|both|scores|severities|are)\b/i.test(s) ? all : []; };
 /** "Was it warmer in Madrid or in Rome on 15 August 2023?" */
 export const twoTowns = (s: string): { towns: [string, string]; low: boolean } | null => { const N = String.raw`(\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’-]+){0,2})`, m = new RegExp(String.raw`\b(warmer|hotter|colder|cooler)\b[^.?!]{0,30}?(?:\bin\s+|,\s*)${N},?\s+(?:or|than)\s+(?:in\s+)?${N}(?=\s+(?:on|in|during)\b|[?,.])`, 'u').exec(s) ?? (() => { const x = new RegExp(String.raw`(?:^|[Ww]as |[Tt]hat )${N}\s+(?:was |were |is )?(warmer|hotter|colder|cooler)\s+than\s+(?:in\s+)?${N}(?=\s+(?:on|in|during)\b|[?,.])`, 'u').exec(s); return x && !/^(?:Was|Is|Were|Did)$/.test(x[1]!.split(' ')[0]!) ? [x[0], x[2]!, x[1]!, x[3]!] : null; })(); return m ? { towns: [m[2]!, m[3]!], low: /colder|cooler/.test(m[1]!) } : null; };
@@ -552,7 +554,7 @@ export class Checker {
 
   private async found(pathname: string, q: URLSearchParams): Promise<Answer> {
     const name = pathname === '/reply' ? q.get('for') ?? '' : pathname, extra = Object.hasOwn(EXTRA, name) ? EXTRA[name]! : null, question = (q.get('question') ?? '').trim(), subject = extra ? (q.get(extra.field) ?? '').trim() : '';
-    if (pathname === '/reply') { if (!question || !(extra || about(name))) throw new InputError('Give "for" and "question".'); const own: Answer = { status: q.get('status') || 'not_checked', answer: q.get('finding') ?? '' }, sum = name === '/invoice' ? ((p) => (p ? { ...p, check: p.status, status: 'from_your_facts' } : null))(paidFor(question) ?? partPaid(question)) ?? basket(question) ?? charge(question) : name === '/verify' ? baseUnits(question) : name === '/tx' ? operatorSet(question) : name === '/crossing' ? nonces(question) : null; if (sum) return { ...sum, as_of: new Date().toISOString() }; const sure = extra && /^(?:not_checked|undetermined)$/.test(own.status) && story(question) ? await again(own, question, extra.want, this.ask) : null; if (sure) return sure; const a = extra ? await given(own, question, extra.want, this.ask) : own; if (a.status === 'from_your_facts' || !/^(?:not_checked|nothing_to_check|undetermined|no_input)$/.test(own.status)) return a === own ? { status: 'not_checked', answer: 'No answer follows from the question alone.' } : a;
+    if (pathname === '/reply') { if (!question || !(extra || about(name))) throw new InputError('Give "for" and "question".'); const own: Answer = { status: q.get('status') || 'not_checked', answer: q.get('finding') ?? '' }, sum = name === '/invoice' ? ((p) => (p ? { ...p, check: p.status, status: 'from_your_facts' } : null))(paidFor(question) ?? partPaid(question)) ?? waived(question) ?? basket(question) ?? charge(question) : name === '/verify' ? baseUnits(question) : name === '/tx' ? operatorSet(question) : name === '/crossing' ? nonces(question) : null; if (sum) return { ...sum, as_of: new Date().toISOString() }; const sure = extra && /^(?:not_checked|undetermined)$/.test(own.status) && story(question) ? await again(own, question, extra.want, this.ask) : null; if (sure) return sure; const a = extra ? await given(own, question, extra.want, this.ask) : own; if (a.status === 'from_your_facts' || !/^(?:not_checked|nothing_to_check|undetermined|no_input)$/.test(own.status)) return a === own ? { status: 'not_checked', answer: 'No answer follows from the question alone.' } : a;
       const b = about(name) ? await plain(name, question, own, this.ask) : own; return b === own ? a === own ? { status: 'not_checked', answer: 'No answer follows from the question alone.' } : a : b; }
     if (!extra || !question) return this.look(pathname, q);
     if (pathname === '/original') { const c = compared(question); if (c) return c; }
@@ -598,7 +600,7 @@ export class Checker {
     // The full question holds the rules and the dates that the one field leaves out.
     const full = (k: string) => { const v = get(k), w = get('question'); return !w || v.includes(w) ? v : w.toLowerCase().includes(v.toLowerCase()) ? w : `${v}. ${w}`; };
     let a: Answer;
-    if (pathname === '/health') a = await health({ url: siteIn(get('url')), expect: get('expect') || wishIn(get('question')) });
+    if (pathname === '/health') a = await health({ url: siteIn(get('url')), expect: get('expect') || wishIn(get('question')), question: get('question') });
     else if (pathname === '/mail') {
       a = await mail({ domain: siteIn(get('domain')), message: q.get('message') ?? '', record_type: get('record_type') }); a = mailParts(get('question'), dmarcSaid(get('question'), a));
       if (/\b(?:real|exists?|existing|valid|active|deliverable|working)\b[^?]{0,30}\b(?:mailbox|inbox|e-?mail address|address|e-?mail)\b|\b(?:mailbox|address|e-?mail)\b[^?]{0,30}\b(?:exists?|real|valid|active|deliverable)\b/i.test(get('question')) && /\S@\S/.test(get('question'))) a = { ...a, mailbox: 'not_checked', answer: `Nobody outside can prove from the DNS that this one mailbox exists, and we send no mail to test it. What the domain shows: ${a.answer}` };
@@ -612,14 +614,14 @@ export class Checker {
       // "Is this IBAN valid? And that one?": each number gets its own line.
       const all = accountsIn(get('question')), same = (x: string) => x.replace(/[\s-]/g, '').toUpperCase(); if (all.length > 1 && all.length < 5 && all.some((x) => same(x) === same(number))) { const each = all.map((x) => (same(x) === same(number) ? { x, r: a } : { x, r: tried(x) })).filter((z) => z.r); if (each.length > 1) a = { ...a, numbers: each.map((z) => ({ number: masked(z.x), valid_format: z.r!.valid_format ?? null })), answer: each.map((z, i) => `${i + 1}. ${masked(z.x)}: ${z.r!.answer}`).join(' ') }; } }
     else if (pathname === '/reserves') a = await reserves({ asset: get('asset'), question: get('question') });
-    else if (pathname === '/cve' && twoCves(get('question')).length === 2) {
+    else if (pathname === '/cve' && !latter(get('question')) && twoCves(get('question')).length === 2) {
       const ids = twoCves(get('question')) as [string, string], [x, y] = await Promise.all(ids.map((id) => quiet(cve({ cve: id, version: '' }))));
       // Scores of two versions of CVSS are two scales.
       const both = x && y && String(x.cvss_version)[0] === String(y.cvss_version)[0] ? versus(x, y, ids, 'cvss_score', (r) => `CVSS ${Number(r.cvss_score).toFixed(1)}`, ['more severe', ''], get('question')) : null;
       a = both ?? { ...(x ?? y ?? await cve({ cve: ids[0], version: '' })), answer: [x, y].map((r, i) => r?.answer ?? `${ids[i]} could not be read.`).join(' ') };
     }
     else if (pathname === '/cve' && cvesIn(get('question')).length > 2) a = byPolicy(await triage({ cves: get('question') }), get('question'));
-    else if (pathname === '/cve') a = await fixed(scoreSaid(get('question'), nickname(get('question') || get('cve'), await cve({ cve: cveIn(get('cve')), what: /\b(?:what(?:'s| is| does)|describe|explain|tell me about|about|(?:flaw|bug|hole|vulnerability) (?:behind|in|of|that))\b/i.test(get('question')), version: get('version') || /\b(?:cvss|version|v)\s*(?:base\s+score\s+)?(?:version\s*|v\s*)?([234]\.[01])\b/i.exec(get('question'))?.[1] || '' }))), get('question'));
+    else if (pathname === '/cve') a = await fixed(scoreSaid(get('question'), nickname(get('question') || get('cve'), await cve({ cve: latter(get('question')) ?? cveIn(get('cve')), what: /\b(?:what(?:'s| is| does)|describe|explain|tell me about|about|(?:flaw|bug|hole|vulnerability) (?:behind|in|of|that))\b/i.test(get('question')), version: get('version') || /\b(?:cvss|version|v)\s*(?:base\s+score\s+)?(?:version\s*|v\s*)?([234]\.[01])\b/i.exec(get('question'))?.[1] || '' }))), get('question'));
     else if (pathname === '/triage') a = urgent(await triage({ cves: get('cves') }), get('question') || get('cves'));
     else if (pathname === '/price') {
       a = await price({ symbol: get('symbol') }, readFeed(this.open)); a = against(get('question'), a, a.price_usd, ' dollars');

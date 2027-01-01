@@ -1,7 +1,7 @@
 import { joined, lead, pair } from './pairs';
 import { all, atLeast, batch, several } from './several';
 import { atBlock } from './atblock';
-import { filled } from './filled';
+import { filled, native } from './filled';
 import { authentic, codeIn, unproven } from './authentic';
 import { InputError, UpstreamError } from './errors';
 import { fleets, hashprice } from './hashprice';
@@ -88,7 +88,7 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
   '/balance': async (q) => {
     const off = q.get('address')?.trim() ? null : shortAddress(q.get('question') ?? ''); if (off) return off;
     const pair = await twoHolders(q); if (pair) return pair;
-    const token = q.get('token') ?? '', s = q.get('question') ?? '', coinless = s.replace(/(?<!\b(?:on|and|or|the)\s)\b(?:ETH|POL|BNB|AVAX)\b(?!\s+(?:chain|mainnet|network))/g, ' ').replace(/\bETH(?=\s+and\b)|(?<=\b(?:USDC|USDT|DAI|WETH)\s+(?:and|or)\s+)ETH\b/g, ' '), places = chainsIn(coinless), address = q.get('address') ?? '', evm = /^0x[0-9a-f]{40}$/i.test(address.trim()), other = evm && places.length < 2 && places[0] !== 'ton' ? [...new Set((s.match(/\b(?:USDC|USDT|DAI|WETH|ETH)\b/g) ?? []))] : [];
+    const s = q.get('question') ?? '', own = native(s, q.get('token')), token = own ? '' : q.get('token') ?? '', coinless = s.replace(/\bbase(?=[\s-]+(?:registrar|implementation|contract)\b)/gi, ' ').replace(/(?<!\b(?:on|and|or|the)\s)\b(?:ETH|POL|BNB|AVAX)\b(?!\s+(?:chain|mainnet|network))/g, ' ').replace(/\bETH(?=\s+and\b)|(?<=\b(?:USDC|USDT|DAI|WETH)\s+(?:and|or)\s+)ETH\b/g, ' '), places = chainsIn(coinless), address = q.get('address') ?? '', evm = /^0x[0-9a-f]{40}$/i.test(address.trim()), other = evm && !own && places.length < 2 && places[0] !== 'ton' ? [...new Set((s.match(/\b(?:USDC|USDT|DAI|WETH|ETH)\b/g) ?? []))] : [];
     // "How much USDC, and how much DAI?" asks for two balances.
     const asked = resolveChain(q.get('chain'), address), home = q.get('chain')?.trim() ? asked : places[0] ?? asked;
     if (other.length > 1 && other.length < 6 && (!token || other.includes(token))) { const all = await Promise.all(other.map((t) => balance({ address, chain: home, token: t !== 'ETH' ? t : EVM[home]?.symbol === 'ETH' ? '' : 'WETH' }).then((a) => ({ t, a }), (e) => { if (e instanceof InputError || e instanceof UpstreamError) return { t, a: null }; throw e; }))), got = all.filter((x) => x.a), miss = all.filter((x) => !x.a).map((x) => x.t); const two = got.length === 2 && typeof got[0]!.a!.balance === 'number' && typeof got[1]!.a!.balance === 'number' ? lead(s, [got[0]!.t, got[1]!.t], got[0]!.a!.balance as number, got[1]!.a!.balance as number, 'the larger number of coins', (n) => n.toLocaleString('en-US', { maximumFractionDigits: 4 })) : ''; if (got.length) return { ...got[0]!.a!, ...(got.length > 1 ? { balances: got.map((x) => ({ token: x.t === 'ETH' && EVM[home]?.symbol !== 'ETH' ? 'WETH' : x.t, balance: x.a!.balance ?? null })) } : {}), answer: `${two}${got.map((x) => x.a!.answer).join(' ')}${miss.length ? ` For ${miss.join(' and ')} we have no answer now.` : ''}` }; }
