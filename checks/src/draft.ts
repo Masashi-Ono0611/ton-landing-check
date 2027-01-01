@@ -40,7 +40,7 @@ const miles = (all: Kept[]) => all.reduce((s, k) => s + (k.met ? 0 : 1000 + Math
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
 export function measure(t: string, demands: Demand[]): Kept[] {
   return demands.flatMap((d): Kept[] => {
-    if (d.what === 'include' || d.what === 'avoid') { if (!d.words) return []; const has = places(t.toLowerCase(), d.words.toLowerCase()).length > 0; return [{ demand: `${d.what === 'include' ? 'has' : 'does not have'} "${clean(d.words, 60)}"`, found: has ? 'it is there' : 'it is not there', met: has === (d.what === 'include') }]; }
+    if (d.what === 'include' || d.what === 'avoid') { if (!d.words) return []; const n = places(t.toLowerCase(), d.words.toLowerCase()).length, has = n > 0; return [{ demand: `${d.what === 'include' ? 'has' : 'does not have'} "${clean(d.words, 60)}"`, found: has ? d.what === 'include' ? n === 1 ? '1 time' : `${n} times` : 'it is there' : d.what === 'avoid' ? '0 times' : 'it is not there', met: has === (d.what === 'include') }]; }
     if (d.what === 'without_letter') { const l = d.words.trim().toLowerCase(); if (!/^\p{L}$/u.test(l)) return []; const bad = [...new Set((t.match(/[\p{L}\p{N}'’-]+/gu) ?? []).filter((w) => w.toLowerCase().includes(l)))]; return [{ demand: `no letter "${l}"`, found: bad.length ? `it is in: ${bad.slice(0, 12).join(', ')}` : 'it is not there', met: !bad.length }]; }
     if (!Object.hasOwn(COUNT, d.what) || (d.min === null && d.max === null)) return [];
     const n = COUNT[d.what]!(t), limit = d.min === d.max ? `exactly ${d.min}` : d.min === null ? `at most ${d.max}` : d.max === null ? `at least ${d.min}` : `${d.min} to ${d.max}`;

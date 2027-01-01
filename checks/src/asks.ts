@@ -1,7 +1,7 @@
 import { noIncome, severalTickets, smallParcel } from './told.ts';
 import { clean, type Answer } from './errors.ts';
 import { dates } from './ontime.ts';
-import { disruptions, dmarcOf, freeUnits, noticeDue, overdueDays, paydays, raised, twoLimits } from './limits.ts';
+import { disruptions, dmarcOf, freeUnits, lineByLine, noticeDue, overdueDays, paydays, raised, twoLimits } from './limits.ts';
 import { coinsOf } from './pairs.ts';
 import { billed, strays, workHold, yearly, landing, lockEnd, multibuy, scoreMoved, transit, oneCard, cardUse, newLimit, circular, noSuchDay, partPaid, twoVersions, uptimeOf, allowed, arrived, changeFee, monthly, morePct, paidFor, tipped, twoBooks, coolingOff, hourLock, savings, outages, overhead, publicOrNot, statement, twoSellers, variance, voyage, workdays } from './sums.ts';
 
@@ -128,7 +128,7 @@ export function settle(path: string, s: string, now = Date.now()): Answer | null
     case '/lock': return workHold(s, now) ?? lockDays(s, now) ?? lockEnd(s, now) ?? hourLock(s, now);
     case '/fare': return severalTickets(s) ?? changeFee(s, now);
     case '/fx': return /\b(?:kilograms?|kilos?|kg|grams?|pounds? weight|tonn?es?|tons?|lit(?:re|er)s?|met(?:re|er)s?)\s+of\s+(?:US |U\.S\. |Canadian |Australian )?(?:dollars?|euros?|pounds?|yen|francs?|bank ?notes?|cash|money|USD|EUR|GBP)\b/i.test(s) ? { status: 'no_amount', converted_amount: null, source: 'none', as_of: stamp(), answer: 'Not converted: a weight is no amount of money. How much a kilogram of notes is worth depends on which notes they are. Give the amount, for example "5,000 USD in EUR". If the money lies on a scale, count the notes of each kind: one US note weighs about 1 gram, so a kilogram is about 1,000 notes.' } : null;
-    case '/ledger': return strays(s) ?? gaps(s) ?? statement(s) ?? twoBooks(s);
+    case '/ledger': return lineByLine(s) ?? strays(s) ?? gaps(s) ?? statement(s) ?? twoBooks(s);
     case '/satellite': return /\b(?:ISS|space station|Starlink|Hubble)\b/.test(s) && /\b(?:pass\w*|over|visible|see|overhead|when)\b/i.test(s) ? { status: 'not_covered', source: 'none', as_of: stamp(), answer: 'We do not calculate when a satellite passes over a place: this check reads pictures of the ground from space. For the space station, NASA has the times for each city: https://spotthestation.nasa.gov/ .' } : null;
     case '/hash': return /\b(?:SHA-?256|MD5|SHA-?1)\b[^.?!]{0,20}\b(?:of|for)\s+(?:an?\s+|the\s+)?(?:empty|zero-byte|0-byte)\s+(?:string|file|text|input)\b/i.test(s) ? ((k) => ({ status: 'empty_file', source: 'calculation', as_of: stamp(), answer: `The ${k === 'md5' ? 'MD5' : k === 'sha1' ? 'SHA-1' : 'SHA-256'} of an empty string is ${{ md5: 'd41d8cd98f00b204e9800998ecf8427e', sha1: 'da39a3ee5e6b4b0d3255bfef95601890afd80709', sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' }[k]}. An empty file has the same value, so it says nothing about the content that you meant to check.` }))((/MD5/i.test(s) ? 'md5' : /SHA-?1\b/i.test(s) ? 'sha1' : 'sha256') as 'md5' | 'sha1' | 'sha256') : null;
     case '/facility': return yearly(s) ?? overhead(s) ?? savings(s);

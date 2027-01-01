@@ -181,7 +181,8 @@ export const worth = (s: string, symbol: string, share = false): { amount: numbe
 };
 const COUNT = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 /** "over the next six hours" in a question gives the window. */
-export const hoursIn = (s: string): string => { const m = /\b(?:next|coming|following|within)\s+(\d{1,3}|[a-z]+)[\s-]+(hours?|days?)\b/i.exec(s), n = m ? Number(m[1]) || COUNT.indexOf(m[1]!.toLowerCase()) + 1 : 0; return n ? String(/^d/i.test(m![2]!) ? n * 24 : n) : ''; };
+const TEENS = ['thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'], MORE: Record<string, number> = { eleven: 11, twelve: 12, 'twenty-four': 24, 'thirty-six': 36, 'forty-eight': 48, ...Object.fromEntries(TEENS.map((w, i) => [w, i + 13])) };
+export const hoursIn = (s: string): string => { const m = /\b(?:next|coming|following|within)\s+(?:the\s+)?(\d{1,3}|[a-z]+(?:-(?:four|six|eight)(?=[\s-]))?)[\s-]+(hours?|days?)\b/i.exec(s) ?? /(?<![\w-])(\d{1,2}|(?:twenty-four|thirty-six|forty-eight)|[a-z]+)-(hour)\b[^.?!]{0,40}\b(?:shift|window|period|event|job|trip|hike|rehearsal|session)\b/i.exec(s), w = m?.[1]!.toLowerCase(), n = m ? Number(w) || MORE[w!] || COUNT.indexOf(w!) + 1 : 0; return n ? String(/^d/i.test(m![2]!) ? n * 24 : n) : ''; };
 /** What a client needs from an address, by the question: JSON, or one field in it. */
 /** "I bought it yesterday. What is it worth now?" asks for the price of this moment. */
 const NOW_WORTH = /\b(?:since|than|compared|versus|vs|now|today|currently|current)\b/i;
@@ -404,6 +405,11 @@ export async function subject(question: string, ask: Ask): Promise<string[]> {
 export const titled = (said: string, terms: string[]): string[] => {
   const names = namesIn(said).filter((n) => /\s/.test(n) && !/\b(?:Wikipedia|Google|Wikidata|Internet)\b/i.test(n) && !/^(?:Could|Would|Please|My|Our|We|In|For)\b/.test(n)); if (!terms.length || names.length !== 1 || terms.some((t) => t.toLowerCase().includes(names[0]!.toLowerCase()) || names[0]!.toLowerCase().includes(t.toLowerCase()) && /\s/.test(t))) return terms;
   return [names[0]!, ...terms].slice(0, 4);
+};
+/** "Nepal's national flag": the one name of the question says what the page is about. Without it, each flag would do. */
+export const nameFirst = (said: string, terms: string[]): string[] => {
+  const one = [...new Set([...said.matchAll(/(?<=\p{Ll}[,;]?\s)(\p{Lu}\p{Ll}{2,})(?:['’]s)?(?!\s+\p{Lu})/gu)].map((m) => m[1]!))].filter((n) => !/^(?:Wikipedia|Google|Wikidata|Internet|English|Could|Would|Please)$/.test(n)); if (!terms.length || one.length !== 1 || terms.some((t) => t.toLowerCase().includes(one[0]!.toLowerCase()))) return terms;
+  return [one[0]!, ...terms].slice(0, 4);
 };
 
 /** A rule on top of the score, such as a spread, needs more than the score. */
@@ -771,7 +777,7 @@ export class Checker {
     else if (pathname === '/code') a = await code({ question: q.get('question') ?? '' }, asker(this.env.AI));
     else if (pathname === '/task') a = await task({ task: q.get('task') ?? '' }, asker(this.env.AI));
     else if (pathname === '/evidence') a = await evidence({ question: q.get('question') ?? '', terms: await subject(q.get('question') ?? '', this.ask) });
-    else if (pathname === '/search') { const said = q.get('query') ?? q.get('question') ?? '', t = !q.get('query')?.trim() && said.trim().split(/\s+/).length > 14 ? titled(said, await subject(said, this.ask)) : []; a = await search({ query: said, terms: t }); }
+    else if (pathname === '/search') { const said = q.get('query') ?? q.get('question') ?? '', t = said.trim().split(/\s+/).length > 14 && (!q.get('query')?.trim() || /\?|\b(?:please|could you|can you|I am|I'm|I need|for a|for my)\b/i.test(said)) ? nameFirst(said, titled(said, await subject(said, this.ask))) : []; a = await search({ query: said, terms: t }, undefined, undefined, undefined, this.ask); }
     else if (pathname === '/lock') a = lock({ question: q.get('question') ?? '', booking: get('booking') });
     else if (pathname === '/liveness') a = liveness({ question: q.get('question') ?? '', session: get('session') });
     else if (pathname === '/voice') { const w = get('question'); a = voice({ text: q.get('text') ?? '', question: q.get('question') ?? '' }); if (!get('text') && asksAboutVoice(w)) a = await plain(pathname, w, a, this.ask); }

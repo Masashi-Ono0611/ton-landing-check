@@ -28,6 +28,12 @@ async function cloud(page: Page, region: string | null): Promise<Cloud> {
 export const siteOf = (t: string) => { const m = /\bhttps?:\/\/[^\s"'`<>)]+/i.exec(t)?.[0] ?? /(?<![\w.@+-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|org|net|io|dev|ai|app|co|gov|edu|info|cloud|xyz|me|tv|uk|de|fr|jp|eu|ca|au|in|us|ch|nl|se|no|it|es|br)(?:\/[^\s"'`<>)]*)?(?![\w-]|\.\w|[\w.-]*@)/i.exec(t)?.[0] ?? null; return m && m.replace(/[.,;:!?]+$/, ''); };
 /** "Is Slack down?" names no address. The name with ".com" is a guess, and the answer says which address was asked. */
 export const guessed = (t: string) => { const m = /^\W*(?:is|are|check (?:if|whether)|has|can you check (?:if|whether))\s+(?:the\s+)?([a-z][a-z0-9]{2,20})(?:'s)?(?:\s+(?:website|site|app|service|api|servers?|platform))?\s+(?:is\s+)?(?:currently\s+|really\s+|still\s+)?(?:down|up|online|offline|working|available|reachable|operational|running|having|experiencing|back)\b/i.exec(t)?.[1]?.toLowerCase(); return m && !/^(?:my|our|your|this|that|the|there|any|server|website|site|service|internet|network|system|app|api|host|database|everything|anything|email|wifi|production|staging|all|it|its)$/.test(m) ? `${m}.com` : null; };
+const BOARD = /(?:^|\.)(?:status\.[a-z0-9-]+\.[a-z]+|[a-z0-9-]*status\.(?:com|io|net|org))$/i, MOVED: Record<string, string> = { 'status.zoom.us': 'www.zoomstatus.com' };
+/** "Load https://vimeo.com/ and check https://www.vimeostatus.com/": a status page that is not on our list. Many of them have the same open summary. */
+export const boardIn = (t: string): (Page & { named: true }) | null => {
+  const all = [...new Set((t.match(/\bhttps?:\/\/[^\s"'<>)]+/gi) ?? []).flatMap((u) => { const h = URL.parse(u.replace(/[.,;:!?]+$/, ''))?.hostname; return h ? [h] : []; }))], hosts = all.filter((h) => BOARD.test(h)); if (hosts.length !== 1 || all.length < 2) return null;
+  const h = hosts[0]!, word = h.replace(/^www\./, '').replace(/^status\./, '').split('.')[0]!.replace(/-?status$/, ''); return word ? { names: [], label: word[0]!.toUpperCase() + word.slice(1), host: MOVED[h] ?? h, named: true } : null;
+};
 /** Statuspage writes times with the offset of the company. */
 const utc = (s: string) => { const t = Date.parse(s); return Number.isFinite(t) ? new Date(t).toISOString() : s; };
 /** Numbers that can be readings: no part of a date or a clock time, and not how many samples there are. */
@@ -52,7 +58,7 @@ export async function down(q: { question: string }, open: Open = new Map(), now 
   const text = clean(q.question, 1200); if (!text) throw new InputError('Give "question": the service or the address, for example "Is GitHub down?" or "Is https://example.com up?".');
   const region = /\b[a-z]{2}(?:-gov)?-(?:north|south|east|west|central)[a-z]*-\d\b/i.exec(text)?.[0]?.toLowerCase() ?? null;
   // "app.vercel.app" is a site of a customer and no question about Vercel, so an address names a service only when it is the front page of that service.
-  const bare = text.replace(/\bhttps?:\/\/\S+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/\S*)?/gi, (w) => ` ${(/^(?:https?:\/\/)?(?:www\.)?([a-z0-9-]+\.[a-z]{2,})\/?[?.,!]*$/i.exec(w)?.[1] ?? '').replace(/\.com$/i, '').replace('.', 'dot')} `), page = findPage(bare.replace(/\b(?:down|up|right now|currently|having|experiencing|issues?|problems?|outages?|working|operational|running|online|offline|live|status|check|whether|if|please|there|any|today|servers?|cloud services)\b/gi, ' ')), told = siteOf(text), hunch = !told && !page ? guessed(text) : null, site = told ?? hunch, base = { as_of: new Date(now).toISOString() };
+  const bare = text.replace(/\bhttps?:\/\/\S+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/\S*)?/gi, (w) => ` ${(/^(?:https?:\/\/)?(?:www\.)?([a-z0-9-]+\.[a-z]{2,})\/?[?.,!]*$/i.exec(w)?.[1] ?? '').replace(/\.com$/i, '').replace('.', 'dot')} `), page = findPage(bare.replace(/\b(?:down|up|right now|currently|having|experiencing|issues?|problems?|outages?|working|operational|running|online|offline|live|status|check|whether|if|please|there|any|today|servers?|cloud services)\b/gi, ' ')) ?? boardIn(text), told = siteOf(text), hunch = !told && !page ? guessed(text) : null, site = told ?? hunch, base = { as_of: new Date(now).toISOString() };
   // "From these paired samples, compute the mean": the samples did not come with the question, so the result is what is missing and how it is worked out.
   if (/\b(?:compute|calculate|work out|average|median|percentile|(?:the|a|their) (?:\w+ )?mean)\b/i.test(bare) && /\b(?:these|this|the|following|given|paired|above|below)\b[^.?!]{0,40}\b(?:samples?|readings?|measurements?|data ?points?|timings?|figures|values|pairs)\b/i.test(bare) && !hasReadings(bare)) {
     const pairs = /\bpair(?:s|ed)?\b/i.test(bare), median = /\bmedian\b/i.test(bare), centile = /\bpercentile\b/i.test(bare), mean = /\b(?:mean|average)\b/i.test(bare);
@@ -100,7 +106,7 @@ export async function down(q: { question: string }, open: Open = new Map(), now 
     if (affected.length) parts.push(`Not normal now: ${list(affected.slice(0, 5).map((c) => `${c.name} (${WORD[c.state] ?? clean(c.state, 30)})`))}${affected.length > 5 ? `, and ${affected.length - 5} more of ${all.length} parts` : ''}.`);
     parts.push(incidents.length ? `Open incidents: ${incidents.slice(0, 3).map((i) => `"${i.name}", ${i.stage}, since ${i.since.slice(0, 16).replace('T', ' ')} UTC${Date.parse(i.since) < now ? ` (${ago((now - Date.parse(i.since)) / 1000)})` : ''}`).join('; ')}${incidents.length > 3 ? `, and ${incidents.length - 3} more` : ''}.` : 'There is no open incident on the page.');
     }
-  } else if (page) parts.push(`The status page of ${page.label} gave no usable answer now.`);
+  } else if (page) parts.push('named' in page ? `We could not read ${page.host}: it gave us no open summary. So look there for notices yourself.` : `The status page of ${page.label} gave no usable answer now.`);
   // Some sites drop requests from the networks of cloud providers. Silence towards us is no proof that the site is down for people.
   const silent = !!seen && seen.status === 'unhealthy' && seen.reachable !== true && (places.length > 0 || SILENT.test(String(seen.answer)));
   if (seen) {

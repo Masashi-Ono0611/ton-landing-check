@@ -33,7 +33,7 @@ export const PAGES: Page[] = [
   { names: ['jira', 'jira cloud', 'jira software', 'atlassian', 'atlassian jira'], label: 'Jira', host: 'jira-software.status.atlassian.com', sla: { pct: 99.9, who: 'for the Premium plan, over a month; 99.95% for Enterprise', url: 'https://support.atlassian.com/subscriptions-and-billing/docs/service-level-agreement-for-atlassian-cloud-products/', other: [{ when: /\benterprise\b/i, pct: 99.95, who: 'for the Enterprise plan, over a month' }] } },
   { names: ['confluence', 'atlassian confluence'], label: 'Confluence', host: 'confluence.status.atlassian.com', sla: { pct: 99.9, who: 'for the Premium plan, over a month; 99.95% for Enterprise', url: 'https://support.atlassian.com/subscriptions-and-billing/docs/service-level-agreement-for-atlassian-cloud-products/', other: [{ when: /\benterprise\b/i, pct: 99.95, who: 'for the Enterprise plan, over a month' }] } },
   { names: ['bitbucket'], label: 'Bitbucket', host: 'bitbucket.status.atlassian.com' },
-  { names: ['trello'], label: 'Trello', host: 'status.trello.com' },
+  { names: ['trello'], label: 'Trello', host: 'trello.status.atlassian.com' },
   { names: ['npm', 'npm registry', 'npmjs'], label: 'npm', host: 'status.npmjs.org' },
   { names: ['pypi', 'python package index', 'pypi org'], label: 'Python', host: 'status.python.org', main: /pypi/i },
   { names: ['mongodb', 'mongodb atlas', 'mongo atlas'], label: 'MongoDB', host: 'status.mongodb.com', sla: { pct: 99.995, who: 'for larger Atlas clusters, over a month', url: 'https://mongodb.com/cloud/atlas/sla' } },
