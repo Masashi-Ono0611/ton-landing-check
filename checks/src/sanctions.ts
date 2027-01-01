@@ -213,7 +213,7 @@ export function nameIn(text: string, lists: Lists): string | null {
 }
 
 /** "Viktor Yanukovych’s former prime minister, Mykola Azarov" is a question about Azarov. Both names must be whole. */
-export const withoutKin = (t: string): string => t.replace(/(?:\p{Lu}[\p{L}-]+\s+){1,3}\p{Lu}[\p{L}-]+['’]s\s+(?:(?:former|late|close|longtime|one-time)\s+)?(?:prime minister|foreign minister|defen[cs]e minister|minister|associate|aide|deputy|partner|assistant|adviser|advisor|successor|predecessor|spokesman|spokeswoman|lawyer|brother|sister|son|daughter|wife|husband),?\s+(?=\p{Lu}[\p{L}-]+\s+\p{Lu}[\p{L}-]+)/gu, '');
+export const withoutKin = (t: string): string => t.replace(/(?:\p{Lu}[\p{L}-]+\s+){1,3}\p{Lu}[\p{L}-]+['’]s\s+(?:(?:former|late|close|longtime|one-time)\s+)?(?:prime minister|foreign minister|defen[cs]e minister|minister|associate|aide|deputy|partner|assistant|adviser|advisor|successor|predecessor|spokesman|spokeswoman|lawyer|brother|sister|son|daughter|wife|husband|father|mother|cousin|uncle|aunt|nephew|niece|relative|compatriot|colleague|countryman|countrywoman|namesake|neighbour|neighbor|friend|rival|ally|boss|employer|employee|business partner),?\s+(?=\p{Lu}[\p{L}-]+\s+\p{Lu}[\p{L}-]+)/gu, '');
 export function sanctions(q: { name: string; list: string; question?: string }, lists: Lists, now: number): Answer {
   q = { ...q, name: withoutKin(q.name), ...(q.question && { question: withoutKin(q.question) }) };
   const sent = q.name.trim(), picked = nameIn(sent, lists), text = picked ?? sent;
