@@ -32,7 +32,7 @@ it('an empty file has one checksum', async () => {
 });
 it('the fee of a transaction from its gas and price', () => {
   const q = 'My Ethereum wallet registered a validator by sending 32 ETH to the staking deposit contract. The transaction used 70,000 gas at an effective price of 15 gwei. How should I separate the deposit from the transaction fee?', r = first('/tx', q)!;
-  expect(r.fee_eth).toBe(0.00105); expect(r.total_eth).toBe(32.00105); expect(r.answer).toMatch(/^The fee is 0\.00105 ETH: 70,000 gas x 15 gwei\. The 32 ETH are the deposit/);
+  expect(r.fee_eth).toBe(0.00105); expect(r.total_eth).toBe(32.00105); expect(r.answer).toMatch(/^The fee is 0\.00105 ETH: 70,000 gas x 15 gwei = 1,050,000 gwei\. The 32 ETH are the deposit/);
   expect(first('/tx', q.replace('32 ETH', '32 ETH and 1 ETH'))).toBeNull(); expect(first('/tx', `${q} 0x${'ab'.repeat(32)}`)).toBeNull();
   const held = first('/tx', 'My wallet holds 10 ETH. I used 21,000 gas at 20 gwei. What was the fee?')!; expect(held.fee_eth).toBe(0.00042); expect(held.total_eth).toBeUndefined(); expect(first('/tx', 'I used 21,000 gas with a priority fee of 2 gwei. What was my total transaction fee?')).toBeNull();
 });

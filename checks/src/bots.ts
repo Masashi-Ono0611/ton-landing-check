@@ -46,6 +46,8 @@ export function measure(f: Pick<Facts, 'posts' | 'made' | 'total' | 'followers' 
   const p = [...f.posts].filter((x) => Number.isFinite(x.at)).sort((a, b) => b.at - a.at), out: Signal[] = []; if (p.length < 2) return out;
   const days = Math.max((p[0]!.at - p.at(-1)!.at) / DAY, 1 / 24), rate = p.length / Math.max(days, 1), gaps = p.slice(1).map((x, i) => (p[i]!.at - x.at) / 1000);
   out.push({ name: 'posts per day', value: `${round(rate, 1)} over the last ${p.length} posts`, points: rate > 150 ? 0.3 : rate > 60 ? 0.2 : rate > 25 ? 0.08 : 0 });
+  // A person sleeps: the hours of the day in which nothing was written, over at least three days.
+  if (p.length >= 30 && days >= 2.5) { const by = Array.from({ length: 24 }, (_, h) => p.filter((x) => new Date(x.at).getUTCHours() === h).length); let best = 0, from = 0; for (let h = 0; h < 24; h++) { let n = 0; while (n < 24 && by[(h + n) % 24] === 0) n++; if (n > best) { best = n; from = h; } } out.push({ name: 'quiet hours', value: best ? `${best} hour${best === 1 ? '' : 's'} in a row of each day without a post (from ${String(from).padStart(2, '0')}:00 UTC)` : 'none: each hour of the day has a post', points: 0 }); }
   // Regular pauses: how many gaps are nearly the same as the usual gap, or lie on a full number of five minutes.
   const mid = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)]!, same = mid > 50 ? gaps.filter((g) => Math.abs(g - mid) <= Math.max(5, mid * 0.03)).length / gaps.length : 0;
   if (p.length >= 15) { out.push({ name: 'equal pauses', value: `${Math.round(same * 100)}% of the pauses are nearly the same`, points: same > 0.6 ? 0.35 : same > 0.35 ? 0.2 : same > 0.2 ? 0.08 : 0 });

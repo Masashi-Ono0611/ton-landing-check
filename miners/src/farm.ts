@@ -86,3 +86,26 @@ export function direct<T extends object>(path: string, s: string, a: T): T {
   if (path === '/crossing' && /\b(?:native|issued by|official)\b/i.test(s) && /\bUSDC\b/.test(s)) { const at = [...new Set((s.match(/0x[0-9a-f]{40}/gi) ?? []).map((y) => y.toLowerCase()))], on = at.length === 1 ? Object.entries(TOKENS).filter(([c, t]) => c !== 'bsc' && t.USDC?.toLowerCase() === at[0]).map(([c]) => c) : []; if (on.length === 1) return lead(`This address is the native USDC of Circle on ${on[0]}, by our table of the addresses that Circle publishes.${TOKENS.ethereum?.USDC && on[0] !== 'ethereum' && /\bethereum\b/i.test(s) ? ` USDC on ethereum has another address: ${TOKENS.ethereum.USDC}.` : ''}`); }
   return a;
 }
+
+const COUNT = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+/** "165,000 gas each. How many POL would processing ten claims consume?": the cost of one, times the count. */
+export function manyCalls<T extends object>(s: string, a: T): T {
+  const x = a as Record<string, unknown>, one = Number(x.transaction_cost_native), coin = typeof x.answer === 'string' ? /costs about [\d.]+ ([A-Z]{2,6})\b/.exec(x.answer)?.[1] : undefined; if (!(one > 0) || !coin || typeof x.answer !== 'string') return a;
+  const WHAT = '(?:claims?|transactions?|transfers?|swaps?|mints?|calls?|payments?|orders?|trades?|deposits?|withdrawals?|votes?|updates?|registrations?)', m = [...s.matchAll(new RegExp(`(?<![\\w.,])(\\d{1,3}(?:,\\d{3})+|\\d{1,6}|${COUNT.slice(2).join('|')})\\s+(?:such\\s+|of these\\s+|identical\\s+|separate\\s+)?${WHAT}\\b`, 'gi'))];
+  // The gas must be that of one: "165,000 gas each". Two counts, or gas for all of them, are not read.
+  if (m.length !== 1 || !/\bgas\s+(?:each|apiece|per\b)|\b(?:each|every|per)\b[^.?!]{0,50}\bgas\b/i.test(s) || /\b(?:in total|altogether|batch\w*|bundled?)\b/i.test(s)) return a;
+  const n = COUNT.indexOf(m[0]![1]!.toLowerCase()) > 0 ? COUNT.indexOf(m[0]![1]!.toLowerCase()) : Number(m[0]![1]!.replace(/,/g, '')); if (!(n > 1)) return a;
+  const sum = Number((one * n).toPrecision(6)), usd = typeof x.transaction_cost_usd === 'number' ? Number((x.transaction_cost_usd * n).toPrecision(3)) : null;
+  return { ...a, count: n, total_cost_native: sum, answer: `All ${n.toLocaleString('en-US')} together cost about ${sum} ${coin}${usd === null ? '' : ` ($${usd})`}: ${n.toLocaleString('en-US')} x ${one} ${coin}. ${x.answer}` };
+}
+/** "discarded 3% of submitted work": the part of the income that was lost. "A fixed 2,500 satoshis daily": the charge as a share of the income. */
+export function portion<T extends object>(s: string, a: T): T {
+  const x = a as Record<string, unknown>, day = x.your_income_btc_per_day; if (typeof day !== 'number' || !(day > 0) || typeof x.answer !== 'string' || /\b(?:net|profit|electricity|power cost|kwh)\b/i.test(s)) return a;
+  const pct = [...s.matchAll(/(?<![\d.,])(\d{1,2}(?:\.\d+)?)\s?(?:%|percent\b)/gi)], sats = (v: number) => Math.round(v * 1e8).toLocaleString('en-US'), coins = (v: number) => v.toFixed(8);
+  // Only the plain forms, with the word right next to the percentage: "discarded 3% of ...", "3% stale shares", "3% of the shares were rejected", "a stale share rate of 3%".
+  const LOST = '(?:stale|rejected|discarded|invalid|wasted|lost)', i = pct[0]?.index ?? 0, close = pct.length === 1 && (new RegExp(`^\\s+(?:of\\s+(?:\\w+\\s+){1,3}(?:was|were|is|are|got)\\s+)?${LOST}\\b`, 'i').test(s.slice(i + pct[0]![0].length)) || new RegExp(`\\b(?:${LOST}|discards?|rejects?)\\s+(?:(?:shares?|work)\\s+)?(?:rate\\s+)?(?:(?:of|was|is)\\s+)?(?:about\\s+)?$`, 'i').test(s.slice(0, i)));
+  if (close && /\b(?:stale|rejected|discard\w*|invalid|wasted|lost)\b/i.test(s) && /\b(?:lost|lose|loss|forgone|forwent|missed|wasted)\b/i.test(s)) { const p = Number(pct[0]![1]) / 100, gone = day * p; return { ...a, lost_btc_per_day: Number(gone.toFixed(8)), answer: `${pct[0]![1]}% of the work is lost, and with it about ${coins(gone)} BTC (${sats(gone)} satoshis) of the expected income per day: ${coins(day)} BTC x ${p}. What stays is ${coins(day - gone)} BTC per day. ${x.answer}` }; }
+  const fee = [...s.matchAll(/(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)\s*(?:satoshis?|sats?)\b(?:\s+(?:daily|per day|a day|each day|every day))/gi)];
+  if (fee.length === 1 && !pct.length && /\b(?:charg\w*|fee|cost|rent|hosting)\b/i.test(s) && /\b(?:percent\w*|share|proportion|fraction)\b/i.test(s)) { const f = Number(fee[0]![1]!.replace(/,/g, '')), share = (f / (day * 1e8)) * 100; return { ...a, charge_percent_of_income: Number(share.toFixed(2)), answer: `The charge takes about ${share.toFixed(2)}% of the expected gross income: ${f.toLocaleString('en-US')} of ${sats(day)} satoshis per day. ${x.answer}` }; }
+  return a;
+}
