@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { afterTransfer, groupRebate, jobCounts, shareThenUnits } from '../src/changes.ts';
+import { afterTransfer, averagedDebt, groupRebate, jobCounts, shareThenUnits, withDeposit } from '../src/changes.ts';
 
 it('adds a transfer and its fee', () => {
   const q = 'My US credit card carries a $1,260 balance on a $4,200 line. A balance transfer adds $700 plus a fee equal to 3% of the transferred amount. Assuming no other activity, what utilization will the issuer report?';
@@ -16,4 +16,13 @@ it('counts complete groups only', () => {
 it('passes a run in which no job failed', () => {
   const q = 'Our public GitHub Actions workflow for generating weather forecasts finished with nine successful jobs and two skipped optional visualizations. No jobs failed, were cancelled or remain outstanding. Does this qualify as a genuine CI pass, and what counts support it?';
   expect(jobCounts(q)).toMatchObject({ passed: true, jobs: 11 }); for (const x of [q.replace('No jobs failed, were cancelled or remain outstanding', 'No jobs failed'), q.replace('No jobs failed,', 'One job is pending. No jobs failed,'), q.replace('No jobs failed', 'No jobs failed yet'), 'Did my CI run pass? 5 passed. No jobs failed or are running. A job is awaiting approval.', 'Our CI run had nine successful jobs and one failed deployment job. No jobs failed in the test stage. All jobs completed. Did the run pass?']) expect(jobCounts(x), x).toBeNull();
+});
+it('averages a quarterly payment', () => {
+  const q = 'My US payment schedule lists a quarterly equipment loan installment of $900 and monthly mortgage payments of $1,620. With gross monthly income of $6,000 and no other debts, what debt-to-income ratio results when the quarterly obligation is averaged monthly?';
+  expect(averagedDebt(q)).toMatchObject({ dti_pct: 32, monthly_debt: 1920 }); expect(averagedDebt(q.replace('a quarterly equipment', 'an annual equipment').replace('the quarterly', 'the annual'))).toMatchObject({ monthly_debt: 1695 });
+  for (const x of [q.replace('and no other debts', 'and a car loan of $200'), q.replace('gross monthly', 'net monthly'), q.replace('of $900', 'of at least $900'), 'I receive quarterly dividend payments of $900 and make monthly mortgage payments of $1,620. Gross monthly income is $6,000. No other debts. What is my DTI?']) expect(averagedDebt(x), x).toBeNull();
+});
+it('keeps the deposit of what was not returned', () => {
+  const q = 'A private order for bottled water authorizes 75 crates at USD 12 each, with a refundable USD 3 charge per crate. We immediately returned 50 empty crates for full deposit credit. The supplier billed USD 1,125 without tax. What balance is supported?';
+  expect(withDeposit(q)).toMatchObject({ expected_total: 975, difference: 150, deposit_still_held: 75 }); for (const x of [q.replace('returned 50 empty crates', 'returned 50 empty bottles'), q.replace('returned 50', 'returned 90'), q.replace('50 empty crates', '50 damaged crates'), '10 bottles at USD 12 each, with a refundable USD 3 deposit per bottle. We returned 5 bottles for full refund. Billed USD 75. Is that correct?']) expect(withDeposit(x), x).toBeNull();
 });
