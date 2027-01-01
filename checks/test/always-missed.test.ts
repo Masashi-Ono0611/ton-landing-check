@@ -170,3 +170,37 @@ it('a parcel that came back and was then signed for is not called undelivered', 
   const { toldEvents } = await import('../src/parcel.ts');
   expect(toldEvents('It was returned to sender, then signed for by the recipient.')?.done).toBe(true); expect(toldEvents('It was not picked up by the courier.')?.last ?? '').not.toContain('receiver');
 });
+it('each calendar month is measured alone', async () => {
+  const { monthsApart, missingInclude } = await import('../src/apart.ts');
+  const a = monthsApart('A contract requires 99.9% for each calendar month. February 2026 had 41 minutes of downtime and March had 42 minutes. Did each month meet it?')!;
+  expect(a.status).toBe('missed'); expect(a.answer).toMatch(/^Not each month: February 2026 missed/); expect(a.answer).toContain('allows 44.64 minutes');
+  expect(monthsApart('We need 99.9%. February 2026 had 41 minutes of downtime in total.')).toBeNull(); expect(monthsApart('We need 99.9%. In May 2026 we had 10 minutes and 5 minutes of maintenance.')).toBeNull();
+  const q = "Our SPF policy is 'v=spf1 include:example.org -all'. The DNS query for example.org returns no SPF record. Should the receiver go on to -all?";
+  expect(missingInclude(q)).toMatchObject({ status: 'permerror', include: 'example.org' }); expect(missingInclude("Is 'v=spf1 include:example.org -all' right?")).toBeNull();
+});
+it('reads the days before a named day, and the hour of a town', async () => {
+  const { span } = await import('../src/news.ts'), now = Date.parse('2027-01-01T05:00:00Z'), iso = (n: number) => new Date(n).toISOString().slice(0, 10);
+  const s = span('On 1 January 2027, decisions over the preceding three calendar days including today', now, 3); expect([iso(s.from), iso(s.to)]).toEqual(['2026-12-30', '2027-01-01']);
+  const one = span('What happened on 30 December 2026?', now, 3); expect([iso(one.from), iso(one.to)]).toEqual(['2026-12-30', '2026-12-30']);
+});
+it('a logbook is the original of a line in a documentary', async () => {
+  const { compared } = await import('../src/twins.ts');
+  expect(compared("A film attributes this line to a pilot's logbook. Logbook: 'We crossed the narrow valley at sunrise in light rain.' Documentary: 'We crossed the valley safely at sunrise in heavy rain.' Is it exact?")?.original_text).toContain('narrow valley');
+});
+it('does not answer for uptime, for months together or for another domain', async () => {
+  const { monthsApart, missingInclude } = await import('../src/apart.ts'), { span } = await import('../src/news.ts');
+  expect(monthsApart('In 2026, February had 10 minutes of uptime and March had 20 minutes of uptime. Did each meet 99.9% availability and not go down?')).toBeNull();
+  expect(monthsApart('In 2026, February had 60 minutes of downtime and March had 10 minutes of downtime. Did we meet 99.9% uptime measured over both months combined?')).toBeNull();
+  expect(monthsApart('In 2026, February had 60 minutes of downtime and March had 10 minutes of downtime. Did we meet 99.9%?')).toBeNull();
+  expect(missingInclude('Our record is `v=spf1 include:vendor.example -all`. vendor.example publishes `v=spf1 +all`. Another domain, legacy.example, has no SPF record. What is our SPF result?')).toBeNull();
+  const now = Date.parse('2027-01-01T05:00:00Z'), iso = (n: number) => new Date(n).toISOString().slice(0, 10);
+  for (const t of ['the preceding three days before January 10, 2026', 'the three days preceding January 10, 2026', 'the 3 days before January 10, 2026']) { const s = span(`What happened in ${t}?`, now, 3); expect([iso(s.from), iso(s.to)]).toEqual(['2026-01-07', '2026-01-09']); }
+});
+it('reads the kind of time, the half of the day and the side of the original', async () => {
+  const { monthsApart } = await import('../src/apart.ts'), { inUtc } = await import('../src/lock.ts'), { compared } = await import('../src/twins.ts');
+  expect(monthsApart('In 2025, February had 30 minutes of downtime per day and March had 20 minutes of downtime per day. Did each month meet 99.9% uptime?')).toBeNull();
+  expect(monthsApart('In 2025, February had 2 hours of slow responses but zero downtime and March had 10 minutes of downtime. Did each month meet 99.9% uptime?')).toBeNull();
+  expect(monthsApart('In 2025, February had 2 hours of errors and March had 10 minutes of downtime. Did each month meet 99.9% uptime?')).toBeNull();
+  const t = inUtc('It is now 11:00 local time on 5 January 2026 in London. My fare hold expires at 2:00 that afternoon.'); expect(t).toContain('14:00'); expect(t).not.toMatch(/(?<!1)2:00/);
+  expect(compared('Does the museum guide reproduce the plaque accurately? Plaque: "Visitors must not feed animals." Guide: "Visitors must feed animals."')?.answer ?? '').not.toMatch(/"not" was added/);
+});

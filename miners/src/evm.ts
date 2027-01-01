@@ -112,5 +112,5 @@ export async function readErc20(client: PublicClient, address: Hex, blockNumber:
 
 /** True when the contract itself rejected the call, false for transport failures. */
 export function isRevert(e: unknown): boolean {
-  return e instanceof Error && /reverted|returned no data|out of bounds|Position .* is out/i.test(e.message);
+  return e instanceof Error && /reverted|EVM error: \w|invalid jump|out of gas|returned no data|out of bounds|Position .* is out/i.test(e.message);
 }

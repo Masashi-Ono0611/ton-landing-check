@@ -35,7 +35,7 @@ async function items(domain: string | null, name: string | null): Promise<{ id: 
   // "shop.acme.com" or a page with a language in its address is not found by the exact address, so the name of the domain is tried and its site compared.
   if (!ids.length) ids = ((await get<{ search?: { id: string }[] }>({ action: 'wbsearchentities', search: name ?? domain!.split('.')[0]!, language: 'en', type: 'item', limit: '10' }))?.search ?? []).map((x) => x.id);
   // Wikidata has "Atlas Air", and the question "Atlas Air Inc.".
-  const short = name?.replace(/[,\s]+(?:inc(?:orporated)?|corp(?:oration)?|llc|ltd|limited|plc|gmbh|ag|s\.?a\.?|n\.?v\.?|co(?:mpany)?)\.?$/i, '');
+  const short = name?.replace(/[,\s]+(?:inc(?:orporated)?|corp(?:oration)?|llc|ltd|limited|plc|gmbh|ag|se|ab|asa|oyj|s\.?p\.?a\.?|s\.?a\.?|n\.?v\.?|co(?:mpany)?)\.?$/i, '');
   if (!ids.length && short && short !== name) ids = ((await get<{ search?: { id: string }[] }>({ action: 'wbsearchentities', search: short, language: 'en', type: 'item', limit: '10' }))?.search ?? []).map((x) => x.id);
   if (!ids.length) return [];
   const got = (await get<{ entities?: Record<string, Item> }>({ action: 'wbgetentities', ids: ids.join('|'), props: 'claims|labels|aliases|sitelinks|descriptions', languages: 'en|mul' }))?.entities ?? {};

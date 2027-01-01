@@ -88,12 +88,13 @@ export function span(raw: string, now: number, usual: number): { from: number; t
   // "the 2014 semifinal ... on 8 July": the only year of the text belongs to the day.
   const years = [...new Set(q.match(/\b(?:19|20)\d\d\b/g) ?? [])], lone = years.length === 1 ? years[0]! : undefined;
   const x = l ? [month(l[1]!), +l[2]!, l[3]] as const : e ? [month(e[2]!), +e[1]!, e[3]] as const : null;
-  if (x && x[1] >= 1 && x[1] <= 31) { const t = x[2] ? Date.UTC(+x[2], x[0], x[1]) : lone && Date.UTC(+lone, x[0], x[1]) <= today ? Date.UTC(+lone, x[0], x[1]) : past(Date.UTC(y, x[0], x[1]), Date.UTC(y - 1, x[0], x[1])); return cut(t, t); }
+  const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'], n = new RegExp(`\\b(?:last|past|preceding|previous)\\s+(\\d{1,2}|${WORDS.join('|')})\\s+(?:calendar\\s+|full\\s+)?days?\\b`, 'i').exec(q), many = n ? Math.min(31, WORDS.indexOf(n[1]!.toLowerCase()) < 0 ? +n[1]! : WORDS.indexOf(n[1]!.toLowerCase())) : 0;
+  if (x && x[1] >= 1 && x[1] <= 31) { const t = x[2] ? Date.UTC(+x[2], x[0], x[1]) : lone && Date.UTC(+lone, x[0], x[1]) <= today ? Date.UTC(+lone, x[0], x[1]) : past(Date.UTC(y, x[0], x[1]), Date.UTC(y - 1, x[0], x[1])); const ahead = new RegExp(`\\b(?:\\d{1,2}|${WORDS.join('|')})\\s+(?:calendar\\s+|full\\s+)?days?\\s+(?:before|prior to|preceding|leading up to)\\b`, 'i').exec(q), left = ahead ? (many || Math.min(31, WORDS.indexOf(ahead[0].split(/\s/)[0]!.toLowerCase()) < 0 ? parseInt(ahead[0], 10) : WORDS.indexOf(ahead[0].split(/\s/)[0]!.toLowerCase()))) : 0; return left ? cut(t - left * DAY, t - DAY) : cut(many ? t - (many - 1) * DAY : t, t); }
   if (mo && (mo[2] || !/^may$/i.test(mo[1]!) || /\b(?:in|of|during) may\b/i.test(q))) { const m = month(mo[1]!), yy = mo[2] ? +mo[2] : Date.UTC(y, m, 1) > today ? y - 1 : y; return cut(Date.UTC(yy, m, 1), Date.UTC(yy, m + 1, 0)); }
   // The list of a day fills up in the hours after it, so "today" holds yesterday as well.
   if (/\b(?:today|tonight|this morning)\b/i.test(q) && !d && !x) return { from: today - DAY, to: today, named: false, today: true };
   if (/\byesterday\b/i.test(q)) return cut(today - DAY, today - DAY);
-  const n = /\b(?:last|past)\s+(\d{1,2})\s+days?\b/i.exec(q), k = n ? Math.min(31, +n[1]!) : /\b(?:last|past|this)\s+week\b/i.test(q) ? 7 : /\b(?:last|past|this)\s+month\b/i.test(q) ? 31 : 0;
+  const k = many ? many : /\b(?:last|past|this)\s+week\b/i.test(q) ? 7 : /\b(?:last|past|this)\s+month\b/i.test(q) ? 31 : 0;
   return { from: today - ((k || usual) - 1) * DAY, to: today, named: k > 0 };
 }
 type Gdelt = { articles?: { url: string; title: string; seendate: string; domain: string; language: string }[] };

@@ -42,6 +42,8 @@ const MONTH = 'January|February|March|April|May|June|July|August|September|Octob
 /** Links become their target and text, so that "[[2026–27 Houston Rockets season|Houston]]" still names the Rockets. */
 const cell = (s: string) => s.replace(/\{\{dow tooltip\|([^{}|]*)[^{}]*\}\}/gi, '$1').replace(/\[\[([^\]|]*)\|([^\]]*)\]\]/g, (_, a: string, b: string) => (/season$/.test(a) ? `${a.replace(/^[\d–-]+\s*/, '').replace(/\s*season$/, '')}` : b)).replace(/\[\[([^\]]*)\]\]/g, '$1').replace(/\{\{nbsp\}\}|&nbsp;/g, ' ').replace(/\{\{[^{}]*\}\}|'{2,}|<br\s*\/?>/g, ' ').replace(/\s+/g, ' ').trim();
 /** Is this short name from a table ("Houston", "NY Islanders") the team? */
+/** The same club before it moved: the page of an old game has the old name. */
+const MOVED: [string, string][] = [['oakland raiders', 'raiders'], ['los angeles raiders', 'raiders'], ['st louis rams', 'rams'], ['san diego chargers', 'chargers'], ['washington redskins', 'commanders'], ['baltimore colts', 'colts'], ['houston oilers', 'titans'], ['boston patriots', 'patriots']];
 export const isTeam = (short: string, t: Team) => { const f = plain(`${t.name} ${t.page}`).split(' '), w = plain(short).replace(/\b(?:fc|f c|afc|a f c|cf)\b/g, ' ').split(' ').filter((x) => x && !['ny', 'la', 'n', 'y', 'l', 'a'].includes(x)); return w.length > 0 && w.every((x) => f.includes(x)); };
 
 /** The finished games in the table of a season of a US team. */
@@ -121,7 +123,7 @@ export function more(text: string, g: Game, league: League | null): string {
   return out.length ? `${out.join(' ')} ` : '';
 }
 const margin = (text: string, g: { hs: number; as: number }, unit: string): string[] => {
-  if (!(unit === 'point' && g.hs !== g.as) && !/\b(?:margin|by how (?:much|many)|(?:goal|point|run)s? difference)\b/i.test(text)) return [];
+  if (!(unit === 'point' && g.hs !== g.as) && !/\b(?:margin|by how (?:much|many)|(?:points?|goals?|runs?) separated|(?:goal|point|run)s? difference)\b/i.test(text)) return [];
   const n = Math.abs(g.hs - g.as); return [n ? `The margin was ${n}${unit ? ` ${unit}${n === 1 ? '' : 's'}` : ''}.` : 'The score itself was level, so there is no margin.'];
 };
 
@@ -173,7 +175,7 @@ export async function game(q: { game: string }, now = Date.now(), files: Files =
   const bowl = /\bsuper bowl\s+([IVXL]{1,8}|\d{1,2})\b/i.exec(text)?.[1];
   if (bowl) {
     const p = (await texts({ titles: `Super Bowl ${/^\d/.test(bowl) && bowl !== '50' ? roman(Number(bowl)) : bowl.toUpperCase()}`, redirects: '1' }))[0], f = p && final(p.title, p.text);
-    if (f && f.day <= today && t.every((x) => isTeam(f.home, x) || isTeam(f.away, x))) return give(f, [wikiUrl(p!.title)], `${p!.title}: `, 'One page holds this result.');
+    if (f && f.day <= today && t.every((x) => isTeam(f.home, x) || isTeam(f.away, x) || MOVED.some(([old, now]) => plain(x.name).includes(now) && plain(`${f.home} ${f.away}`).includes(old)))) return give(f, [wikiUrl(p!.title)], `${p!.title}: `, 'One page holds this result.');
     // The number names one game. Another meeting of the two teams, or last year's final, is no answer to it.
     if (f && f.day <= today) return give(f, [wikiUrl(p!.title)], `No: ${t.filter((x) => !isTeam(f.home, x) && !isTeam(f.away, x)).map((x) => x.name).join(' and ')} did not play in ${p!.title}. `, 'One page holds this result.');
     if (p && /\bsuper bowl [IVXL]+\b/i.test(p.title) && !f) return { ...none, status: 'not_played', source: FROM, sources: [wikiUrl(p.title)], as_of, answer: `${p.title} has no final score on its page, so it is not finished yet as far as we can see: ${wikiUrl(p.title)} . We do not give the score of an earlier one in its place.` };
