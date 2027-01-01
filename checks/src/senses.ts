@@ -13,6 +13,12 @@ async function run<T>(ai: Ai | undefined, model: string, body: unknown, seconds:
   try { return await until(Date.now() + seconds * 1000, model, ai.run(model, body)) as T; }
   catch (e) { if (/neurons|4006|daily free allocation/i.test(String(e))) throw new Spent(); throw e instanceof UpstreamError ? e : new UpstreamError(`${model}: ${String(e)}`); }
 }
+/** The length of a WAV file by its header, also when only its first part was read. */
+export function wavSeconds(b: Uint8Array): number | null {
+  const d = new DataView(b.buffer, b.byteOffset, b.byteLength), tag = (i: number) => String.fromCharCode(...b.subarray(i, i + 4)); if (b.length < 44 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return null;
+  let rate = 0; for (let i = 12; i + 8 <= b.length; ) { const size = d.getUint32(i + 4, true); if (tag(i) === 'fmt ' && i + 20 <= b.length) rate = d.getUint32(i + 16, true); if (tag(i) === 'data') return rate > 0 && size > 0 && size < 0xffff0000 ? size / rate : null; i += 8 + size + (size % 2); }
+  return null;
+}
 type Got = { bytes: Uint8Array; type: string; cut: boolean; url: string };
 /** The file behind the link in a question. Text means that there is none, and says why. */
 async function file(text: string, get: Load, what: string): Promise<Got | string> {
@@ -36,8 +42,9 @@ export const speech = (q: { audio: string }, ai: Ai | undefined, get: Load = loa
   const seconds = r.transcription_info?.duration ?? parts.at(-1)?.end ?? null, language = r.transcription_info?.language ?? null, base = { language, duration_seconds: seconds === null ? null : round(seconds), as_of, source: EARS };
   if (!said) return { ...base, status: got.cut ? 'no_speech_in_first_part' : 'no_speech', transcript: '', segments: [], answer: `No speech was found in the ${got.cut ? 'first 3 MB of the file, and we did not read the rest' : 'file'}${seconds ? ` of ${round(seconds)} seconds` : ''}. It can be music, noise or silence.` };
   const unsure = parts.filter((s) => (s.avg_logprob ?? 0) < -0.7).length;
+  const full = wavSeconds(got.bytes);
   return { ...base, status: got.cut ? 'partly_transcribed' : 'transcribed', transcript: said, segments: parts.map((s) => ({ start: round(s.start ?? 0), end: round(s.end ?? 0), text: s.text!.trim() })), word_count: said.split(' ').length, speakers: null,
-    answer: `${parts.length > 1 ? parts.map((s) => `[${clock(s.start ?? 0)}] ${s.text!.trim()}`).join(' ').slice(0, 6000) : said} (${language ? `Language: ${language}. ` : ''}${seconds ? `Length: ${clock(seconds)}. ` : ''}${got.cut ? 'We read only the first 3 MB of the file. ' : ''}${unsure ? `${unsure} part${unsure === 1 ? ' is' : 's are'} hard to hear, so check ${unsure === 1 ? 'it' : 'them'}. ` : ''}A model wrote this down, and names and numbers can be wrong. We do not tell the speakers apart.)` };
+    answer: `${parts.length > 1 ? parts.map((s) => `[${clock(s.start ?? 0)}] ${s.text!.trim()}`).join(' ').slice(0, 6000) : said} (${language ? `Language: ${language}. ` : ''}${seconds ? `Length${got.cut && full ? ' that we heard' : ''}: ${clock(seconds)}. ` : ''}${got.cut ? `We read only the first 3 MB of the file${full ? `, which is ${round(full, 1)} seconds long by its header` : ''}. ` : ''}${unsure ? `${unsure} part${unsure === 1 ? ' is' : 's are'} hard to hear, so check ${unsure === 1 ? 'it' : 'them'}. ` : ''}A model wrote this down, and names and numbers can be wrong. We do not tell the speakers apart.)` };
 }, { transcript: null, segments: null, language: null });
 
 const EYES = '@cf/meta/llama-4-scout-17b-16e-instruct';

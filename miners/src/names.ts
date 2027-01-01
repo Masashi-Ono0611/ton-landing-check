@@ -239,12 +239,13 @@ async function web(name: string, wanted: string): Promise<{ text: string; exists
   const missing = rows.filter((r) => r.main.status === 3);
   if (missing.length === rows.length) return { text: `${rows[0].name} does not exist in the public DNS (NXDOMAIN).`, exists: false, records: [], signed: missing[0].main.signed, differ: [] };
   const parts = rows.filter((r) => r.list.length).map((r) => `${r.label ?? r.type}${r.name === name ? '' : ` at ${r.name}`}: ${r.list.slice(0, 12).map((x) => x.data).join(', ')}${r.list.length > 12 ? ` and ${r.list.length - 12} more` : ''} (TTL ${r.list[0].ttl} s)${r.type === 'MX' && r.list.length === 1 && /^0 \.?$/.test(r.list[0].data.trim()) ? '. This is a "null MX": the domain says that it takes no mail (RFC 7505)' : ''}${r.type === 'MX' && r.list.length > 1 ? '. A sender tries the lowest number first and the next one only if that server fails' : ''}`);
+  const start = rows.find((r) => r.type === 'SOA' && r.list.length === 1)?.list[0]!.data.trim().split(/\s+/), soa = start?.length === 7 && start.slice(2).every((x) => /^\d+$/.test(x)) ? ` In the SOA record the primary name server is ${start[0]}, the mailbox field is ${start[1]} (the first dot without a backslash stands for "@"), the serial number is ${start[2]}, and the times are refresh ${start[3]} s, retry ${start[4]} s, expire ${start[5]} s and minimum ${start[6]} s (how long a "no such name" is kept).` : '';
   const empty = rows.filter((r) => !r.list.length && !bad.includes(r)).map((r) => (r.label ?? r.type));
   const alias = rows.find((r) => r.alias && r.type !== 'CNAME')?.alias;
   const differ = rows.filter((r) => r.differ).map((r) => r.type);
   const signed = rows.every((r) => r.main.signed);
   return { exists: true, signed, differ, records: rows.flatMap((r) => r.list.map((x) => ({ type: r.type, name: r.name, value: x.data, ttl: x.ttl }))),
-    text: `${name} ${parts.length ? `has these DNS records. ${parts.join('. ')}.` : 'exists in the public DNS.'}${alias ? ` The name is an alias (CNAME) of ${alias.data}.` : ''}${empty.length ? ` It has no ${empty.join(', ')} record.` : ''}`
+    text: `${name} ${parts.length ? `has these DNS records. ${parts.join('. ')}.${soa}` : 'exists in the public DNS.'}${alias ? ` The name is an alias (CNAME) of ${alias.data}.` : ''}${empty.length ? ` It has no ${empty.join(', ')} record.` : ''}`
       + (differ.length ? ` Cloudflare and Google returned different ${differ.join(', ')} records, which is normal for sites that answer by location; the ones shown are from the first that answered.` : rows.some((r) => r.alone) ? ' Only one public resolver answered.' : ' Cloudflare and Google returned the same records.')
       + (signed ? ' The answer is signed and was checked with DNSSEC.' : ' The answer is not protected by DNSSEC.') };
 }

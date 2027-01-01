@@ -20,6 +20,8 @@ type Finding = { kind: string; code: string; verdict: Verdict; source: string; t
 const digits = (t: string) => [...t].map(Number);
 
 /** The sum behind the check digit: from the right, the digits count three times and once in turn. */
+/** The weighted sum of an ISBN-10. X stands for 10, and only the last place can hold it. */
+export const tenSum = (code: string) => [...code].reduce((n, d, i) => n + (d === 'X' ? 10 : Number(d)) * (10 - i), 0);
 export const weighed = (code: string) => [...code.slice(0, -1)].reverse().reduce((n, d, i) => n + Number(d) * (i % 2 ? 1 : 3), 0);
 /** GTIN-8, UPC-A (12), EAN-13 and GTIN-14 share one rule: weights 3 and 1 from the right. */
 export function gtinCheck(code: string): number {
@@ -90,7 +92,7 @@ async function isbn(code: string): Promise<Finding> {
   const b = q.found, o = second?.found, flat = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   if (b && o && !flat(b.title).startsWith(flat(o.title).slice(0, 12)) && !flat(o.title).startsWith(flat(b.title).slice(0, 12))) return { ...base, verdict: 'valid_number', product: null, brand: null, text: `${base.kind} ${code} is well formed. Open Library holds more than one book under it: "${o.title}"${o.publisher ? ` (${o.publisher})` : ''} and "${b.title}"${b.publisher ? ` (${b.publisher})` : ''}. So the number alone does not tell which book it is: compare the publisher in the book. ${NO_PROOF}` };
   return { ...base, verdict: 'valid_number', product: b?.title ?? null, brand: b?.publisher ?? null,
-    text: `${base.kind} ${code} is well formed. ${/^978\d{10}$/.test(code) ? `Its ISBN-10 form is ${tenOf(code)}. ` : ''}${b ? `Open Library lists it as "${b.title}"${b.by ? ` by ${b.by}` : ''}${b.publisher ? `, ${b.publisher}` : ''}${b.date ? `, ${b.date}` : ''}.` : q.down ? 'Open Library could not be read.' : 'Open Library has no entry for it.'} ${NO_PROOF}` };
+    text: `${base.kind} ${code} is well formed. ${/^978\d{10}$/.test(code) ? `Its ISBN-10 form is ${tenOf(code)}. ` : /^\d{9}[\dX]$/.test(code) ? `Its checksum is right: the ten positions times 10 down to 1${code.endsWith('X') ? ', where X in the last place stands for 10,' : ''} add up to ${tenSum(code)}, which is 11 × ${tenSum(code) / 11}. ` : ''}${b ? `Open Library lists it as "${b.title}"${b.by ? ` by ${b.by}` : ''}${b.publisher ? `, ${b.publisher}` : ''}${b.date ? `, ${b.date}` : ''}.` : q.down ? 'Open Library could not be read.' : 'Open Library has no entry for it.'} ${NO_PROOF}` };
 }
 
 async function vin(code: string): Promise<Finding> {

@@ -10,6 +10,7 @@ import { invoice } from './invoice';
 import { dns } from './names';
 import { lookupTx } from './lookup';
 import { route } from './route';
+import { gasMore } from './gasmore';
 import { signed } from './signed';
 import { validator } from './validator';
 import { front } from '../../checks/src/front';
@@ -19,7 +20,7 @@ import { satoshis, small, wrongLength, shortAddress, emptySaid, noSwap, rateSaid
 import { profit } from './profit';
 import { direct, farm, machines, overLine } from './farm';
 import { conflicts, verify } from './verify';
-import { chainsIn, EVM, farChain, findTonAddress, resolveChain } from './chains';
+import { chainsIn, EVM, farOnly, findTonAddress, resolveChain } from './chains';
 import { parseTonAddress } from './ton';
 import { yields } from './yields';
 import { balance, gas, liquidity, supply, type Answer } from './services';
@@ -236,7 +237,8 @@ export class Reader {
     const answer = ROUTES[url.pathname];
     try {
       // "The supply of USDT on Tron" must not get the supply on Ethereum.
-      const asked = url.searchParams.get('question') ?? '', far = ONE_CHAIN.has(url.pathname) && !url.searchParams.get('chain')?.trim() && !chainsIn(asked).length ? farChain(asked) : null;
+      const asked = url.searchParams.get('question') ?? '', far = ONE_CHAIN.has(url.pathname) && (!url.searchParams.get('chain')?.trim() || !/\b(?:ethereum|eth)\b/i.test(asked)) ? farOnly(asked) : null;
+      if (far && url.pathname === '/gas') { const more = await gasMore(far, asked); if (more) return json(more); }
       if (far) return json({ status: 'chain_not_covered', checked: false, chain: far, source: 'none', as_of: new Date().toISOString(), answer: `Not checked: we do not read ${far}, and a figure of another chain would be a wrong answer. We read Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain, Avalanche and TON.` });
       const p = pair(url.pathname, asked.trim()), set = [...url.searchParams].filter(([k, v]) => !['question', 'format', 'chain', 'network', 'record_type', 'metric', 'unit'].includes(k) && v.trim());
       if (p && !set.some(([k, v]) => k !== p[0].field || !asked.toLowerCase().includes(v.trim().toLowerCase()))) {
