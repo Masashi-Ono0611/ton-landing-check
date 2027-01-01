@@ -49,7 +49,7 @@ export const isTeam = (short: string, t: Team) => { const f = plain(`${t.name} $
 
 /** The finished games in the table of a season of a US team. */
 export function table(text: string, team: Team, year: number): Game[] {
-  const out: Game[] = [], w = text.replace(/<!--[\s\S]*?-->/g, '').replace(/<ref[^>]*\/>|<ref[\s\S]*?<\/ref>/g, '').replace(/\{\{NBA game\|([^{}]*)\}\}/g, (_, p: string) => `${/\bpf=(\d+)/.exec(p)?.[1] ?? ''}–${/\bpa=(\d+)/.exec(p)?.[1] ?? ''}${/\bot=(\d*)/.exec(p) ? ' OT' : ''}`);
+  const out: Game[] = [], w = text.replace(/<!--[\s\S]*?-->/g, '').replace(/<ref[^>]*\/>|<ref[\s\S]*?<\/ref>/g, '').replace(/\{\{NBA game(?: br)?\|([^{}]*)\}\}/gi, (_, p: string) => `${/\bpf=(\d+)/.exec(p)?.[1] ?? ''}–${/\bpa=(\d+)/.exec(p)?.[1] ?? ''}${/\bot=(\d*)/.exec(p) ? ' OT' : ''}`);
   // Games before the season do not count, and they have the same teams.
   const marks = [...w.matchAll(/\n={2,5}[^=\n]+={2,5}|[^\n]*game log[^\n]*/gi)].map((m) => ({ at: m.index, pre: /pre-?season|spring training|exhibition/i.test(m[0]) })), pre = (at: number) => marks.filter((m) => m.at < at).at(-1)?.pre ?? false;
   let turned = false;
@@ -64,6 +64,8 @@ export function table(text: string, team: Team, year: number): Game[] {
     // Hockey tables hold visitor, score, home. The others hold the opponent, with "@" or "at" for a game away.
     const left = c[si - 1] ?? '', right = c[si + 1] ?? ''; if (mid) { out.push({ day, away: left, home: right, as: a, hs: b, extra: more }); continue; }
     const opp = c[oi]!;
+    // "Game 6 | June 14 | Utah | 86-87 | Chicago" is a list of a series: the place, the score of the place first, and the winner. It is not the score of this team first.
+    if (team.league === 'NBA' && right && (isTeam(side(right), team) || TEAMS.some((o) => o.league === 'NBA' && isTeam(side(opp), o) && isTeam(side(right), o)))) continue;
     const won = s[1] || (/won/i.test(m[1]!) || /#?bbffbb|#?cfc\b/i.test(m[1]!) ? 'W' : /lost/i.test(m[1]!) || /#?ffbbbb|#?fcc\b/i.test(m[1]!) ? 'L' : ''), mine = team.league === 'NBA' || !won ? a : won === 'W' ? Math.max(a, b) : won === 'L' ? Math.min(a, b) : a, theirs = mine === a ? b : a, away = /^(?:@|at\b)/i.test(opp), o = side(opp);
     out.push(away ? { day, away: team.name, home: o, as: mine, hs: theirs, extra: more } : { day, away: o, home: team.name, as: theirs, hs: mine, extra: more });
   }
