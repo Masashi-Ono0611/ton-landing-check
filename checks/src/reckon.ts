@@ -33,6 +33,8 @@ export function wall(day: number, minutes: number, zone: string): number {
   const all = [...new Set([want - DAY, want, want + DAY].map((t) => want - (seen(t) - t)))].filter((t) => seen(t) === want); return all.length === 1 ? all[0]! : NaN;
 }
 /** The one time zone of a named place. An island group can be in no list of cities, and its zone carries its name. */
+/** The country of a town by its two letters, or null when the name is not known. */
+const homeOf = (town: string, cities: Cities): string | null => { try { return resolve(town, cities).country; } catch { return null; } };
 export function zoneIn(place: string, cities: Cities, at: number): string | null {
   const isle = /^(.+?)\s+islands?$/i.exec(place)?.[1];
   if (isle) { let all: string[] = []; try { all = Intl.supportedValuesOf('timeZone'); } catch { /* an old runtime */ } const hit = all.filter((z) => z.split('/').at(-1)!.replace(/_/g, ' ').toLowerCase() === isle.toLowerCase()); if (hit.length === 1) return hit[0]!; }
@@ -60,6 +62,9 @@ export function twoEnds(s: string, cities: Cities, now: number): Answer | null {
     if (name === long) s = s.replaceAll(long, 'local time'); else if (z && FIX[long]) { fixed = `Etc/GMT+${FIX[long]}`; written = long; s = s.replaceAll(long, 'local time'); } }
   // "In Tbilisi ... 18:35 Georgia time": the name of the country behind a clock time is the local time of its town. The US state of the same name has no Tbilisi.
   if (/\bTbilisi\b|\bBatumi\b|\bKutaisi\b/.test(s) && !/\bAtlanta\b/.test(s)) s = s.replace(/(\d{1,2}:\d{2}) Georgian? time\b/g, '$1 local time');
+  // "A trek in Jordan ... until 17:45 Amman time": the town of the clock counts, when it lies in the country that is named.
+  const clock = /\d{1,2}:\d{2}\s+(\p{Lu}\p{Ll}{2,}(?:\s\p{Lu}\p{Ll}+)?)\s+time\b/u.exec(s)?.[1], land = /\bin\s+(\p{Lu}\p{Ll}{2,}(?:\s\p{Lu}\p{Ll}+)?)\b/u.exec(s)?.[1];
+  if (clock && land && clock !== land && !countryOf(clock) && countryOf(land) && homeOf(clock, cities) === countryOf(land)) s = s.replaceAll(`${clock} time`, 'local time').replace(new RegExp(`\\bin\\s+${land}\\b`, 'u'), `in ${clock}`);
   // "How long can I wait without losing either guarantee?" asks for both ends, and offers no choice.
   s = s.replace(/\bwithout losing either\b(?:\s+(?:guarantee|commitment|hold|one|of them))?/gi, 'before they expire');
   // A zone without summer time that carries the name of its country is the local time of a town there.
