@@ -7,6 +7,7 @@ test('a quoted text that has the given value is the one that is meant', async ()
   const q = "A greeting card designer delivered a text asset containing exactly the ASCII characters 'Hello, World!' without quotation marks or a trailing newline. The delivery record gives SHA-256 dffd6021bb2bd5b0af676290809ec3a53191dd81c7f70a4b28688a362182986f. Does the asset pass verification?";
   expect(await signed({ ...blank, question: q, document: 'without quotation marks', checksum: sum })).toMatchObject({ status: 'unchanged' });
   expect(await signed({ ...blank, question: q.replace('Hello, World!', 'Hello World!'), document: 'Hello World!', checksum: sum })).toMatchObject({ status: 'altered' });
+  expect(await signed({ ...blank, question: 'Does "abd" match the checksum for "abc"?', document: 'abd', checksum: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad' })).toMatchObject({ status: 'altered' });
   expect(await signed({ ...blank, question: 'The original was "abc". Does my current document still match?', document: 'abd', checksum: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad' })).toMatchObject({ status: 'altered' });
   expect(await signed({ ...blank, question: 'Does "abc" without a trailing newline match this checksum?', document: 'abc', checksum: 'edeaaff3f1774ad2888673770c6d64097e391bc362d7d6fb34982ddf0efd18cb' })).toMatchObject({ status: 'altered' });
 });

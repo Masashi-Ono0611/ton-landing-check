@@ -5,6 +5,8 @@ const DAY = 86_400_000, stamp = () => new Date().toISOString();
 /** "Liveness of 0.90 or above and similarity strictly greater than 0.85. A visitor scored 0.94 and 0.85 respectively." */
 const val0 = (x: string) => (/%/.test(x) ? parseFloat(x) / 100 : Number(x));
 export function twoLimits(s: string): Answer | null {
+  // "Scored 0.96 for liveness and 0.94 for facial matching against respective minimums of 0.91 and 0.89": each number with its own name.
+  s = s.replace(/\bscored\s+(0?\.\d+)\s+for\s+liveness\s+and\s+(0?\.\d+)\s+for\s+((?:facial|face)\s+(?:matching|match|similarity))\s+against\s+(?:the\s+)?respective\s+minimums?\s+of\s+(0?\.\d+)\s+and\s+(0?\.\d+)\b/i, 'needs liveness of at least $4 and similarity of at least $5. They scored $1 and $2 respectively');
   // "Minimum liveness and face-match scores of 0.92 and 0.89 respectively": the two limits stand together.
   s = s.replace(/\bminimum\s+liveness\s+and\s+(?:face[- ]?match|facial similarity|face similarity|similarity|facial match)(?:ing)?\s+(?:scores?|values?|limits?|thresholds?)\s+(?:of|at|are|is)\s+((?:0?\.\d+|1\.0+|\d{1,3}(?:\.\d+)?\s?%))\s+and\s+((?:0?\.\d+|1\.0+|\d{1,3}(?:\.\d+)?\s?%))(?:,?\s+respectively)?/i, 'liveness of at least $1 and similarity of at least $2');
   s = s.replace(/\bminimum\s+scores?\s+(?:of|are|is)\s+(0?\.\d+|1\.0+|\d{1,3}(?:\.\d+)?\s?%)\s+for\s+liveness\s+and\s+(0?\.\d+|1\.0+|\d{1,3}(?:\.\d+)?\s?%)\s+for\s+(?:face|facial)\s+(?:match(?:ing)?|similarity)\b/i, 'liveness of at least $1 and similarity of at least $2');

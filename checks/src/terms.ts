@@ -79,7 +79,18 @@ export function creditOnly(t: string): { applies: boolean | null; what: string; 
   return null;
 }
 /** "Refunds incur a 12% restocking fee with a minimum charge of $18. My unused $100 pen": the days come from the rule below, and the sum from here. */
+/** "A 10% restocking fee, halved when the original packaging is intact." */
+const TURNS = /\b(an?\s+)?(\d{1,2}(?:\.\d+)?)\s?%\s+(restocking|handling|return)\s+(fee|charge),?\s+(?:which is\s+|that is\s+)?(halved|doubled|waived)\s+(?:when|if)\s+the\s+([^.;?!]{3,60}?)\s+is\s+(intact|unopened|complete|undamaged|included|sealed)\b/i;
+/** The same text with the fee that counts, or both fees when the text does not say if the condition is met. */
+function turned(asked: string): { text: string } | { full: string; other: string; when: string } | null {
+  const m = TURNS.exec(asked); if (!m) return null;
+  const n = Number(m[2]), how = m[5]!.toLowerCase(), noun = m[6]!.trim().split(/\s+/).at(-1)!.replace(/[^\p{L}\p{N}-]/gu, '') || 'packaging', state = m[7]!, rest = asked.replace(m[0], ' '), no = new RegExp(`\\b${noun}\\b[^.?!]{0,25}\\b(?:not|isn['’]t|missing|lost|damaged|torn|opened|broken|incomplete)\\b|\\bwithout\\b[^.?!]{0,20}\\b${noun}\\b`, 'i').test(rest), yes = !no && new RegExp(`\\b${noun}\\b[^.?!]{0,20}\\b${state}\\b|\\b${state}\\b[^.?!]{0,20}\\b${noun}\\b`, 'i').test(rest) && !/\b(?:if|whether|unsure|not sure)\b/i.test(rest) && !new RegExp(`\\b(?:replacement|new|another|other|different|substitute)\\s+(?:\\w+\\s+)?${noun}\\b`, 'i').test(rest);
+  const put = (p: number) => asked.replace(m[0], p ? `a ${Number(p.toFixed(3))}% ${m[3]} ${m[4]}` : 'no fee'), full = put(n), other = put(how === 'waived' ? 0 : how === 'halved' ? n / 2 : n * 2);
+  return no ? { text: full } : yes ? { text: other } : { full, other, when: `the ${m[6]} is ${state}` };
+}
 export function returnTerms(asked: string, now = Date.now()): Answer | null {
+  const t_ = turned(asked); if (t_ && 'text' in t_) asked = t_.text;
+  else if (t_) { const x = returnTerms(t_.full, now), y = returnTerms(t_.other, now); if (!x || !y || typeof x.refund_amount !== 'number' || typeof y.refund_amount !== 'number') return null; const c = /[$€£]/.exec(asked)?.[0] ?? '', { refund_amount: _, ...base } = x; return { ...base, status: 'depends', refund_if: [y.refund_amount, x.refund_amount], answer: `It depends, and your text does not say it: if ${t_.when}, you get ${c}${y.refund_amount.toFixed(2)}, and otherwise ${c}${x.refund_amount.toFixed(2)}. ${x.answer}` }; }
   asked = asked.replace(/(?<=\b(?:reduced by|reduce by|less|minus|deducts?|deducting|withholds?|keeps?|retains?|charges?|costs?|take off|takes off)\s(?:an?\s)?)(\d{1,2}(?:\.\d+)?)\s?%\s+of\s+(?:the\s+|its\s+)?((?:purchase\s+|original\s+|item\s+)?(?:price|cost|value))\s+(?:plus|and)\s+([$€£]\s?\d+(?:\.\d{1,2})?)\s+(?:for\s+)?(?:return\s+shipping|return\s+postage|(?:a\s+|the\s+)?return\s+label|processing|handling)\b(?:\s+(?:fee|charge|costs?))?/i, '$3 handling fee plus $1% of the $2');
   // "The label costs $11, waived for orders worth at least $150": the price decides if the cost counts at all.
   const free = /(?<=\b(?:label|shipping|postage|return|fee)\s(?:costs?|is|of)\s)([$€£])\s?(\d+(?:\.\d{1,2})?),?\s+(?:but\s+|and\s+)?(?:is\s+)?waived\s+(?:for|on)\s+(?:orders|purchases|items)\s+(?:originally\s+)?(?:worth\s+|of\s+|costing\s+)?(at least|over|above|from|more than)\s+([$€£])\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(asked);

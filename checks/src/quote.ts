@@ -79,7 +79,7 @@ export async function withFee(text: string, src: Sources, now: number): Promise<
 }
 
 export async function quote(q: { question: string; currency?: string; quoted_rate?: string }, src: Sources = sources(), now = Date.now()): Promise<Answer> {
-  q = { ...q, question: q.question.replace(/\bkr(?:ó|o\u0301)n(?=ur?\b|a\b)/gi, 'kron').replace(/ł/g, 'l').replace(/Ł/g, 'L').replace(/\bzl\b/gi, 'PLN') };
+  q = { ...q, question: q.question.replace(/\bkr(?:ó|o\u0301)n(?=ur?\b|a\b)/gi, 'kron').replace(/ł/g, 'l').replace(/Ł/g, 'L').replace(/\bzl\b/gi, 'PLN').replace(/(\d)\s+(?:South\s+)?(?:Korean\s+)?won\b/g, '$1 KRW') };
   // The numbers of a date are no rates.
   const text = clean(q.question, 1500).replace(/\b(?:on\s+)?(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)|(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?),?\s+(?:19|20)\d\d\b|\b(?:in|of|since)\s+(?:19|20)\d\d\b/gi, ' then '), said = clean(q.currency ?? '', 300), codes = codesIn(said).filter((c) => c !== 'USD'), all = codes.length === 1 ? codes : codesIn(text).filter((c) => c !== 'USD');
   if (!text && !said) throw new InputError('Give "question": the rate that you were offered, for example "My bank gave me 9.10 SEK for 1 USD".');
