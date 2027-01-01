@@ -20,8 +20,10 @@ const rangeSaid = (s: string) => { try { return !!rangeIn(s); } catch { return t
 const MAIN: Record<string, string[]> = { '/balance': ['address'], '/at-block': ['address', 'block'], '/gas': ['block'], '/verify': ['tx_hash'], '/tx': ['tx_hash'], '/supply': ['token'], '/liquidity': ['pool'], '/dns': ['name'], '/validator': ['validator'], '/hashprice': ['block_height'], '/crossing': ['reference'], '/yield': ['protocol', 'asset', 'project', 'symbol'] };
 /** "What native ETH balance does the ENS registrar hold?" ENS is the owner here, not the coin. */
 export const native = (s: string, token: string | null | undefined): boolean => /\bnative\s+(?:ETH|ether|POL|BNB|AVAX|coins?|token|balance)\b/i.test(s) && !/\b(?:excluding|without|except|besides|ignoring|apart from|in addition to|on top of|not(?: \w+)?)\s+(?:my |the |any |its |their |this |that )?native\b/i.test(s)
+  // "Resolving this ENS name" speaks of a kind of name. A token that is asked for with "how much" stays.
+  && !(/^ENS$/i.test(token?.trim() ?? '') === false && !!token?.trim() && /\bhow (?:much|many)\b/i.test(s) && new RegExp(`\\bhow (?:much|many) ${token!.trim().replace(/[^\w]/g, '\\$&')}\\b`, 'i').test(s))
   // "USDC and native ETH" asks for the USDC too. In "the ENS Base Registrar contract" the token is only a part of a name.
-  && (!token?.trim() || /^0x/i.test(token.trim()) === false && !new RegExp(`(?<![\\w.])${token.trim().replace(/[^\w]/g, '\\$&')}(?![\\w])(?!(?:\\s+[A-Z]\\w+){0,2}\\s+(?:contract|name\\s+wrapper|registrar|registry|resolver|controller|vault|treasury|timelock|governor)\\b)`, 'i').test(s));
+  && (!token?.trim() || /^ENS$/.test(token.trim()) && /\bENS (?:name|domain)\b/.test(s) && !/\bENS tokens?\b/.test(s) || /^0x/i.test(token.trim()) === false && !new RegExp(`(?<![\\w.])${token.trim().replace(/[^\w]/g, '\\$&')}(?![\\w])(?!(?:\\s+[A-Z]\\w+){0,2}\\s+(?:contract|name\\s+wrapper|registrar|registry|resolver|controller|vault|treasury|timelock|governor)\\b)`, 'i').test(s));
 const SIDE = new Set(['question', 'format', 'chain', 'chains', 'network', 'record_type', 'unit', 'metric', 'fees']);
 
 /** "What does the protocol MoonBankFi pay?" names a protocol that no list of ours has. Its name goes on, so that the answer can say so. */

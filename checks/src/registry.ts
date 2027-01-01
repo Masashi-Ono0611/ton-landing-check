@@ -26,7 +26,7 @@ const SPELL: [RegExp, string][] = [[/\bag\b\.?$/i, 'Aktiengesellschaft'], [/\bgm
 /** One search finds only the spelling that it gets, so this asks for the short form, the long form and the bare name. */
 export async function companies(name: string, country: string | null): Promise<{ rows: Lei[]; cut: boolean }> {
   const long = SPELL.find(([r]) => r.test(name));
-  const asks = new Set([`entity.names|${name}`, `entity.legalName|${name}`, `entity.names|${core(name)}`, ...(long ? [`entity.legalName|${name.replace(long[0], long[1])}`] : [])]);
+  const asks = new Set([`entity.names|${name}`, `entity.legalName|${name}`, `entity.names|${core(name)}`, ...(long ? [`entity.legalName|${core(name)}`] : []), ...(long ? [`entity.legalName|${name.replace(long[0], long[1])}`] : [])]);
   let cut = false;
   const lists = await Promise.all([...asks].map(async (a) => {
     const [field, value] = [a.slice(0, a.indexOf('|')), a.slice(a.indexOf('|') + 1)];
@@ -111,7 +111,9 @@ export async function registry(q: { company: string; jurisdiction: string }): Pr
   const inside = (x: Lei) => { const j = x.attributes.entity.jurisdiction ?? ''; return (!country || j.slice(0, 2) === country || (both && j === `US-${both}`)) && (!state || j === `US-${state}` || j === 'US'); };
   elsewhere = hits.filter((x) => !inside(x)).map((x) => `${clean(x.attributes.entity.legalName.name)} (${x.attributes.entity.jurisdiction}, LEI ${x.attributes.lei})`);
   hits = hits.filter(inside);
-  const exact = code ? [] : hits.filter((x) => whole(x.attributes.entity.legalName.name) === whole(name));
+  let exact = code ? [] : hits.filter((x) => whole(x.attributes.entity.legalName.name) === whole(name));
+  // "BNP PARIBAS S.A." is the name of a branch abroad, and the company itself is "BNP PARIBAS": a branch does not stand for its company.
+  const office = (x: Lei) => (x.attributes.entity as { category?: string }).category === 'BRANCH'; if (exact.length && exact.every(office) && !/\bbranch\b/i.test(q.company)) { const own = hits.filter((x) => !office(x) && core(x.attributes.entity.legalName.name) === core(name)); if (own.length) exact = own; }
   let alike = exact.length ? hits.length - exact.length : 0;
   if (exact.length) hits = exact;
   const none = { legal_name: null, registration_id: null, lei: null, active: null, jurisdiction: null, registered_address: null, incorporated: null };
