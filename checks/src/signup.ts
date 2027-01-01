@@ -18,6 +18,8 @@ const RULES: [string, number, RegExp][] = [
   ['many accounts or attempts from one source', 0.45, new RegExp([
     // "six accounts from one device", "5 sign-ups in 10 minutes"; "one in London" is no source
     `\\b${MANY} (?:other |new )?(?:accounts?|sign-?ups?|registrations?|profiles|log-?ins?|cards?|attempts?)\\b[^.;\\n]{0,40}\\b(?:(?:same|this|one|single) (?:\\w+[ -]){0,2}(?:ip|address|device|phone|browser|fingerprint|machine|computer|person|user|source|network|household|card|e-?mail|number|location)|per (?:ip|device|minute|hour|day)|in (?:the )?(?:last |past )?(?:\\d+ )?(?:minutes?|hours?|min|h)|within)\\b`,
+    // "the same payment card was linked to eight existing accounts"
+    `\\b(?:same|this|that|one|single) (?:\\w+[ -]){0,2}(?:ip|address|device|phone|number|browser|fingerprint|card|account|e-?mail)\\b[^.;\\n]{0,20}\\b(?:linked|tied|attached|connected|assigned|registered) (?:to|with|on)\\s+(?:\\w+ )?${MANY} (?:\\w+ )?(?:accounts?|sign-?ups?|registrations?|profiles|users|customers)\\b`,
     // "the same device created 14 accounts in five minutes"
     `\\b(?:same|this|that|one|single) (?:\\w+[ -])?(?:ip|address|device|phone|browser|fingerprint|machine|computer|person|network|card)\\b[^.;\\n]{0,20}\\b(?:created|opened|made|registered|started|set up|used (?:for|by|in|on))\\s+(?:\\w+ )?${MANY} (?:other |new |different )?(?:accounts?|sign-?ups?|registrations?|profiles|users)\\b`,
     // "the 25th signup from that IP"

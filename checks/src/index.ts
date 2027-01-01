@@ -327,7 +327,7 @@ export async function filled(pathname: string, q: URLSearchParams, ask: Ask): Pr
   if (question && [...q].every(([k, v]) => k === 'question' || k === 'format' || !v.trim())) {
     const all = (q.get('question') ?? '').trim();
     if (pathname === '/fulfilled') { const p = PAIR.exec(all), next = new URLSearchParams(q); next.set('task', p?.[1] ?? all); next.set('result', p?.[2] ?? all); return next; }
-    const two_ = pathname === '/overlap' ? pairIn(all) : null; if (two_) { const next = new URLSearchParams(q); next.set('source', two_.source); next.set('text', two_.text); return next; }
+    const two_ = pathname === '/overlap' ? pairIn(all) : null; if (two_) { const next = new URLSearchParams(q); next.set('source', two_.source); next.set('text', two_.text); const by = /\b(?:source|original|article|essay|text|book|passage)\s+(?:written\s+)?by\s+(\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}.'’-]*){0,2})/iu.exec(all)?.[1]; if (by) next.set('author', by.replace(/[.,]$/, '')); return next; }
     if (['/grammar', '/entities', '/sentiment', '/ai-text'].includes(pathname)) { const next = new URLSearchParams(q); next.set('text', quotedBody(all) ?? bodyIn(all)); return next; }
     if (Object.hasOwn(WHOLE, pathname) && !names.length) { const next = new URLSearchParams(q); for (const k of WHOLE[pathname]!) next.set(k, k === 'number' ? numberIn(all) : all); return next; }
   }
@@ -782,7 +782,7 @@ export class Checker {
       const { loose, ...own } = a; a = own as Answer;
       if (loose) { const f = await factcheck({ claim: q.get('content') ?? '' }, asker(this.env.AI)).catch(() => null); if (f?.status === 'checked') a = { ...own, ...f, compared_with: null, differences: [], original: null, equal_share: null }; }
     }
-    else if (pathname === '/overlap') a = await overlap({ text: q.get('text') ?? '', source: q.get('source') ?? '' }, asker(this.env.AI));
+    else if (pathname === '/overlap') a = await overlap({ text: q.get('text') ?? '', source: q.get('source') ?? '', author: q.get('author') ?? '' }, asker(this.env.AI));
     else if (pathname === '/regression') a = await regression({ change: q.get('change') ?? '' }, asker(this.env.AI), github(this.env.GITHUB_READ_KEY));
     else if (pathname === '/factcheck') a = await factcheck({ claim: q.get('claim') ?? '' }, asker(this.env.AI));
     else if (pathname === '/answer') a = await answer({ question: q.get('question') ?? '' }, asker(this.env.AI));

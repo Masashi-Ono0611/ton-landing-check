@@ -541,6 +541,12 @@ const ACTIVE = parseAbi(['function liquidity() view returns (uint128)']);
 const THIN = 100_000;
 async function marketUsd(client: PublicClient, chain: string, t: Erc20, blockNumber: bigint): Promise<number | null> {
   if (isStable(chain, t.address)) return 1;
+  // BNB Chain has no Uniswap factory here: BNB gets its price from the WBNB/USDT pair of PancakeSwap v2. Both coins have 18 decimals.
+  if (chain === 'bsc') {
+    const { WBNB, USDT } = TOKENS.bsc!; if (t.address.toLowerCase() !== WBNB!.toLowerCase()) return null;
+    const held = (token: string) => client.readContract({ address: token as Hex, abi: ABI, functionName: 'balanceOf', args: ['0x16b9a82891338f9bA80E2D6970FddA79D1eb0daE'], blockNumber }), [usd, bnb] = await Promise.all([held(USDT!), held(WBNB!)]), depth = amountOf(usd, 18);
+    return depth >= THIN && bnb > 0n ? depth / amountOf(bnb, 18) : null;
+  }
   const { WETH, USDC } = TOKENS[chain] ?? {};
   if (!WETH || !USDC) return null;
   const ether = t.address.toLowerCase() === WETH.toLowerCase();
