@@ -73,6 +73,9 @@ export function turned(a: string, b: string): string {
   const w = (t: string) => (t.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' '), x = w(a), y = w(b); if (x === y) return '';
   const way = (t: string) => /\bfrom ((?:\p{L}+ ){1,3}?)to (\p{L}+(?: \p{L}+)?)$/u.exec(t), p = way(x), q = way(y);
   if (p && q && p[1]!.trim() === q[2] && q[1]!.trim() === p[2]) return ` But the direction is the other way round: one goes from ${p[1]!.trim()} to ${p[2]}, the other from ${q[1]!.trim()} to ${q[2]}. So they do not stand for the same journey, and one cannot replace the other. The score does not see the order of the words.`;
+  // "Children must accompany adults" and "Adults must accompany children": the two ends have changed places around the same duty. Words such as "and" or "meet" have no side.
+  const A = x.split(' '), B = y.split(' '), MODAL = /^(?:must|shall|should|may|can|cannot|will|would|could)$/, k = A.findIndex((z) => MODAL.test(z)), j = B.findIndex((z) => MODAL.test(z)), one = A.slice(0, k).join(' '), two = B.slice(0, j).join(' ');
+  if (k > 0 && j > 0 && k < 5 && j < 5 && one !== two && A.slice(k).join(' ').endsWith(` ${two}`) && B.slice(j).join(' ').endsWith(` ${one}`)) { const mid = A.slice(k, A.length - j).join(' '); if (mid && mid === B.slice(j, B.length - k).join(' ') && mid.split(' ').length > 1 && !/\b(?:meet|marry|match|equal|resemble|be|and|or|with|each|other|join|face)\b/.test(mid.replace(/\bbe (?=\w+ed by$)/, ''))) return ` But they do not say the same: who acts and who is acted on have changed places. In the first, "${one}" ${mid} "${two}"; in the second, "${two}" ${mid} "${one}". So the duty or the right lies with the other side, and one text cannot replace the other. The score does not see the order of the words.`; }
   return ' The texts are not the same: the words stand in another order, which this score does not see. Read who does what in each of them before you take them for equal.';
 }
 

@@ -1,3 +1,4 @@
+import { shareClaim } from './reckon.ts';
 import { lowerPue } from './briefs.ts';
 import { InputError, clean, type Answer } from './errors.ts';
 import { list, plain, round } from './get.ts';
@@ -174,6 +175,8 @@ export async function facility(q: { facility: string; question: string }, load: 
     if (total! < s.it!) { bad.push('pue'); out.push(`These two readings cannot both be right: ${round(total!, 3)} ${u} for the whole site is less than ${round(s.it!, 3)} ${u} for the IT equipment, and a PUE is never below 1. By these figures it would be ${round(total! / s.it!, 3)}, with ${round(total! - s.it!, 3)} ${u} left for cooling and losses. Check that both meters cover the same hours, the same rooms and the same unit.`); pue = null; }
     else {
       out.push(`The PUE is ${made}: ${round(total!, 3)} ${u} for the whole site${s.total === null ? ' (IT equipment plus the rest that you name)' : ''} divided by ${round(s.it!, 3)} ${u} for the IT equipment. So ${round(total! - s.it!, 3)} ${u}, ${round((1 - s.it! / total!) * 100, 1)}% of the ${s.energy ? 'energy' : 'power'}, goes to ${s.energy ? 'all that is not IT equipment' : 'cooling and losses'}.${s.cooling.length + s.other.length > 1 && s.total !== null && Math.abs(s.it! + [...s.cooling, ...s.other].reduce((x, y) => x + y, 0) - s.total) < 1e-6 ? ` The parts add up: ${[s.it!, ...s.cooling, ...s.other].map((x) => round(x, 3)).join(' + ')} = ${round(s.total, 3)} ${u}, so the imbalance is 0 and no load is missing. The other way round, the IT equipment gets ${round((s.it! / s.total) * 100, 1)}% of the ${s.energy ? 'energy' : 'power'} (DCiE).` : ''}${s.energy ? ' These are readings of energy (kWh) over one period, not of power at one moment, so this is the PUE of that period.' : ''}`);
+      // A share in the question can stand on the wrong base: 25% of the IT load is 20% of the whole site.
+      const share = shareClaim(text, total, s.it); if (share) { out.unshift(share.line); if (!share.ok) bad.push('share'); }
       // Only a change of the whole site is one sum: with another IT load, the total changes too, and the question must say how.
       const what = /\bif\b[^.?!\d]{0,20}\b(?:total|(?:whole )?site)\b[^.?!\d]{0,20}\b(fell|falls|dropped|drops|decreased|went down|rose|rises|increased|grew|went up)\s+by\s+(\d+(?:,\d{3})*(?:\.\d+)?)\s*(kW|MW|%)(?!h)/i.exec(text);
       if (what && !s.energy && !/\bIT\b/.test(what[0])) { const n = Number(what[2]!.replace(/,/g, '')), way = /fell|fall|drop|decreas|down/i.test(what[1]!) ? -1 : 1, next = what[3] === '%' ? total! * (1 + (way * n) / 100) : total! + way * n * (/^m/i.test(what[3]!) ? 1000 : 1); if (next >= s.it!) out.push(`With ${round(next, 3)} kW for the whole site and the same IT load it would be ${round(next / s.it!, 3)}.`); }

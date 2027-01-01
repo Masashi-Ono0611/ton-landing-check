@@ -17,13 +17,16 @@ export function twins(s: string): { original: string; copy: string } | null {
   return i < 0 ? null : { original: all[i]!.t, copy: all[1 - i]!.t };
 }
 
+const OPPOSITE = [['after', 'before'], ['above', 'below'], ['over', 'under'], ['north', 'south'], ['northern', 'southern'], ['east', 'west'], ['eastern', 'western'], ['always', 'never'], ['all', 'none'], ['more', 'less', 'fewer'], ['first', 'last'], ['with', 'without'], ['up', 'down'], ['inside', 'outside'], ['early', 'late'], ['earlier', 'later'], ['minimum', 'maximum'], ['increase', 'decrease'], ['increased', 'decreased']];
 type Change = { kind: 'changed' | 'left_out' | 'added'; original: string; copy: string };
 /** The longest common run of words decides what was changed. */
 export function changes(original: string, copy: string): { list: Change[]; same: number; of: number } {
   const a = words(original), b = words(copy), eq = (x: string, y: string) => x.toLowerCase() === y.toLowerCase(), n = a.length, m = b.length, t = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
   for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) t[i]![j] = eq(a[i]!, b[j]!) ? t[i + 1]![j + 1]! + 1 : Math.max(t[i + 1]![j]!, t[i]![j + 1]!);
   const list: Change[] = []; let i = 0, j = 0, out: string[] = [], put: string[] = [];
-  const flush = () => { if (out.length || put.length) list.push({ kind: out.length && put.length ? 'changed' : out.length ? 'left_out' : 'added', original: out.join(' '), copy: put.join(' ') }); out = []; put = []; };
+  // "shortly after" became "before": one word was left out and the other turned to its opposite. Those are two changes.
+  const split = (x: string[], y: string[]): Change[] | null => { const [long, short] = x.length > y.length ? [x, y] : [y, x], k = short.length === 1 && long.length > 1 && long.length < 4 ? long.findIndex((w) => OPPOSITE.some((p) => p.includes(w.toLowerCase()) && p.includes(short[0]!.toLowerCase()) && w.toLowerCase() !== short[0]!.toLowerCase())) : -1; if (k < 0) return null; const gone = long === x, rest = (l: string[]): Change[] => (l.length ? [{ kind: gone ? 'left_out' : 'added', original: gone ? l.join(' ') : '', copy: gone ? '' : l.join(' ') }] : []); return [...rest(long.slice(0, k)), { kind: 'changed', original: gone ? long[k]! : short[0]!, copy: gone ? short[0]! : long[k]! }, ...rest(long.slice(k + 1))]; };
+  const flush = () => { const two = out.length && put.length ? split(out, put) : null; if (two) list.push(...two); else if (out.length || put.length) list.push({ kind: out.length && put.length ? 'changed' : out.length ? 'left_out' : 'added', original: out.join(' '), copy: put.join(' ') }); out = []; put = []; };
   while (i < n || j < m) {
     if (i < n && j < m && eq(a[i]!, b[j]!)) { flush(); i++; j++; }
     else if (j >= m || (i < n && t[i + 1]![j]! >= t[i]![j + 1]!)) out.push(a[i++]!);

@@ -6,7 +6,7 @@ const silent = async () => { throw new Error('no model'); };
 const ask = async (path: string, question: string) => Object.fromEntries((await filled(path, new URLSearchParams({ question }), silent as never)).entries());
 it('finds the one coin of a question', () => {
   for (const [q, c] of [['How much is one bitcoin right now?', 'BTC'], ['What is the price of ether?', 'ETH'], ['price of bitcoin cash', 'BCH'], ['BTC price', 'BTC'], ['What is $SOL at?', 'SOL'], ['What is the price of UNI in USDC?', 'UNI'], ['Is USDC at one dollar?', 'USDC'], ['Price of TON today?', 'TON']] as const) expect(coinIn(q), q).toBe(c);
-  for (const q of ['What is the price of a coin near me?', 'BTC or ETH?', 'I weigh 5 gram more', 'How much is a link to my site?', 'Which one goes up?', 'What is the price of Wrapped Bitcoin?', 'How much is one Peruvian sol worth in USD?', 'What is the price of btc in ETH?']) expect(coinIn(q), q).toBeNull();
+  for (const q of ['What is the price of a coin near me?', 'BTC or ETH?', 'I weigh 5 gram more', 'How much is a link to my site?', 'Which one goes up?', 'What is the price of Wrapped Ether?', 'How much is one Peruvian sol worth in USD?', 'What is the price of btc in ETH?']) expect(coinIn(q), q).toBeNull();
 });
 it('fills the fields without a model', async () => {
   expect(await ask('/macro', 'What was inflation in Japan in 2024?')).toMatchObject({ indicator: 'inflation rate', country: 'Japan', year: '2024' });

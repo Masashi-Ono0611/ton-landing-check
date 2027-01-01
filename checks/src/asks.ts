@@ -1,5 +1,7 @@
 import { savedQuote, spfWalk } from './stated-facts.ts';
 import { combinedPue, splitRefund } from './portions.ts';
+import { leastIncome } from './reckon.ts';
+import { compared } from './twins.ts';
 import { noIncome, severalTickets, smallParcel } from './told.ts';
 import { clean, type Answer } from './errors.ts';
 import { dates } from './ontime.ts';
@@ -144,9 +146,10 @@ export function settle(path: string, s: string, now = Date.now()): Answer | null
   if (!s || s.length > 2500) return null;
   if (['/delivery', '/shipment', '/returns', '/lock', '/fare', '/recorded', '/forecast', '/storm', '/rates', '/fx', '/price', '/stock', '/event', '/sla'].includes(path)) { const no = noSuchDay(s); if (no) return { status: 'no_such_date', source: 'the calendar', as_of: stamp(), answer: `${no} So nothing can be counted from that day. Ask again with the right date.` }; }
   switch (path) {
-    case '/credit': return paydays(s) ?? moved(s) ?? noIncome(s) ?? newLimit(s) ?? cardUse(s) ?? oneCard(s) ?? scoreMoved(s);
+    case '/credit': return leastIncome(s) ?? paydays(s) ?? moved(s) ?? noIncome(s) ?? newLimit(s) ?? cardUse(s) ?? oneCard(s) ?? scoreMoved(s);
     case '/wash': return circular(s);
-    case '/original': return twoVersions(s);
+    // A quotation beside its source runs from the source to the copy. Two drafts run from the first to the second.
+    case '/original': return (/\b(?:quot(?:e|es|ed|ing|ation\w*)|attribut\w*|cit(?:e|es|ed|ing)|excerpt\w*|reproduc\w*|reprint\w*)\b/i.test(s) ? compared(s) : null) ?? twoVersions(s);
     case '/storm': { const l = dates(s, now), t = Date.parse(iso(now)); return l.length === 1 && (l[0]!.day > t + DAY || l[0]!.day < t - DAY) && !/\b(?:now|today|tonight|tomorrow|next \d+|hurricane [A-Z]\w+)\b/.test(s) ? { status: 'out_of_range', risk_level: null, risk_score: null, source: 'none', as_of: stamp(), answer: `No storm risk for ${iso(l[0]!.day)}: ${l[0]!.day > t ? l[0]!.day > t + 7 * DAY ? 'no forecast reaches so far. A storm can be seen some days before it, so ask again in the week of that day' : 'this check reads the next 24 hours, and that day is later. Ask again the day before, or ask our weather forecast for the rain and the wind of that day' : 'we read only the risk from now on, and no past days. The check for the weather of a past day has the measured rain and temperature'}. We do not give the risk of today in its place.` } : null; }
     case '/sla': return monthsApart(s) ?? disruptions(s) ?? weighted(s) ?? tickets(s) ?? crossed(s) ?? outages(s) ?? allowed(s);
     case '/lock': return workHold(s, now) ?? lockDays(s, now) ?? lockEnd(s, now) ?? hourLock(s, now);
