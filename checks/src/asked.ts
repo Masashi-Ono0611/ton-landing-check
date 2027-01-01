@@ -32,6 +32,15 @@ export function nickname(text: string, a: Answer): Answer {
   return a;
 }
 
+/** Words that stand before a legal form without being a name: "a German AG", "the company Ltd". */
+const NO_NAME = new Set('the a an and or of for to in on at by as is are was were be any our my your his her its their this that these those with from about into than not no new old big small large private public listed unlisted german swiss french dutch british english italian spanish danish swedish austrian belgian european american foreign local parent holding group company companies firm firms entity entities business supplier suppliers vendor vendors client customer counterparty issuer subsidiary identify find check verify confirm register registered called named versus every each some one two which what whose typical standard'.split(' '));
+/** "adidas AG", "easyJet plc", "bet365 Group Limited": a name that its owner writes with a small first letter, in front of a legal form. Null when there is none, or more than one. */
+export function lowerFirm(text: string): string | null {
+  const hits = [...text.matchAll(/(?<![\p{L}\d.@/-])(\p{Ll}[\p{L}\d&'’-]{1,30}(?:\s+\p{Lu}[\p{L}\d&'’-]{1,30}){0,3}),?\s+(AG|SE|S\.A\.|SA|SpA|S\.p\.A\.|N\.V\.|NV|B\.V\.|BV|PLC|plc|Inc\.?|Corp\.?|Corporation|Ltd\.?|Limited|LLC|LLP|GmbH|KGaA|AB|ASA|A\/S|Oyj)(?![\p{L}\d])/gu)]
+    // A capital behind a word of plain small letters starts the name itself: "identify Siemens AG". Only "bet365 Group" and "easyJet Airline" go on.
+    .filter((m) => !NO_NAME.has(m[1]!.split(/\s/)[0]!.toLowerCase()) && (!/\s/.test(m[1]!) || /^\p{Ll}+[\p{Lu}\d]/u.test(m[1]!) || /^\S+(?:\s+(?:Group|Holdings?|International))+$/.test(m[1]!)));
+  const names = [...new Set(hits.map((m) => `${m[1]} ${m[2]!.replace(/(?<=\b(?:Inc|Corp|Ltd))\.$/, '')}`))]; return names.length === 1 ? names[0]! : null;
+}
 /** "Is Siemens AG an active company in Germany?" asks about Siemens AG. */
 export function companyIn(text: string): { name: string; where: string } {
   const t = clean(text, 400).replace(/[?.!\s]+$/, ''), none = { name: text, where: '' };
@@ -48,6 +57,7 @@ export function companyIn(text: string): { name: string; where: string } {
   const who = /^who\s+(?:founded|started|created|runs|leads|owns|chairs)\s+(.+?)(?:,?\s+and\s+(?:when|where|in what year)\b.*)?$/i.exec(t) ?? /^(?:what year|when) (?:was|did)\s+(.+?)\s+(?:founded|started|start|begin)(?:,?\s+and\s+.*)?$/i.exec(t); if (who) return { name: who[1]!, where: '' };
   // "Our file for a new counterparty, Airbus SE, needs the LEI": the one name with a legal form is the company.
   const legal = [...new Set([...clean(text, 800).matchAll(/(?<![\p{L}\d])((?:\p{Lu}[\p{L}\d&.'’-]*\s+(?:(?:of|de|du|la|&)\s+)?){0,4}\p{Lu}[\p{L}\d&.'’-]*,?\s+(?:AG|SE|S\.?A\.?|SpA|S\.p\.A\.|N\.?V\.?|B\.?V\.?|PLC|plc|Inc\.?|Corp\.?|Corporation|Ltd\.?|Limited|LLC|LLP|GmbH|KGaA|AB|ASA|A\/S|Oyj))(?![\p{L}\d])/gu)].map((x) => x[1]!.replace(/^(?:(?:Is|Are|Was|Does|Did|Has|Can|Please|Check|Verify|For|Our|The|We|Give|Find|Look|On|In|Before|Whether|That|LEI|KYC)\s+)+/, '').replace(/(?<=\p{L}{2})\.$/u, (d, at: number, s: string) => (/\b(?:Inc|Corp|Ltd)\.$/.test(s) ? d : ''))))];
+  const low = lowerFirm(clean(text, 800)); if (low && text.split(/\s+/).length > 5 && (!legal.length || legal.length === 1 && low.endsWith(legal[0]!))) return { name: low, where: '' };
   return text.split(/\s+/).length > 5 && legal.length === 1 && /\s/.test(legal[0]!) ? { name: legal[0]!, where: '' } : none;
 }
 

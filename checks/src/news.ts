@@ -9,7 +9,7 @@ export type Item = { day: string; category: string; story: string; text: string;
 const DAY = 86_400_000, iso = (ms: number) => new Date(ms).toISOString().slice(0, 10), MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const title = (ms: number) => { const d = new Date(ms); return `Portal:Current events/${d.getUTCFullYear()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`; };
 /** Wikitext to plain words. */
-const words = (s: string) => clean(s.replace(/<ref[\s\S]*?(?:<\/ref>|\/>)|<!--[\s\S]*?-->|\{\{[^{}]*\}\}/g, '').replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/'{2,}|<[^>]+>/g, ''), 700);
+const words = (s: string) => clean(s.replace(/<ref[\s\S]*?(?:<\/ref>|\/>)|<!--[\s\S]*?-->|\{\{[^{}]*\}\}/g, '').replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/'{2,}|<[^<>]+>/g, ''), 700);
 export function parse(text: string, day: string): Item[] {
   const out: Item[] = [], path: string[] = []; let category = '';
   for (const line of text.split('\n')) {
@@ -27,7 +27,7 @@ async function events(from: number, to: number): Promise<Item[]> {
   const r = await grabWiki<{ query?: { pages?: { title: string; revisions?: { slots: { main: { content: string } } }[] }[] } }>(`https://en.wikipedia.org/w/api.php?${new URLSearchParams({ action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main', titles: days.map(title).join('|'), format: 'json', formatversion: '2' })}`, 10);
   return days.flatMap((t) => { const p = r?.query?.pages?.find((x) => x.title === title(t)); return p?.revisions?.[0] ? parse(p.revisions[0].slots.main.content, iso(t)) : []; });
 }
-const SKIP = new Set('through until till the a an of in on for to and or about with from by at is are was were be been has have had do does did what whats which who when where how why me us my our you your please can could give get show find tell list search look looking latest recent recently new news newest current currently today todays yesterday now this that these those last past week weeks month months day days year hour hours top headline headlines article articles coverage covering story stories report reports reporting reported published press media any some all most important major big biggest breaking between happened happening happen world worldwide global international general same just only right updates update industry sector event events topic topics related regarding concerning summary summarize brief briefly'.split(' '));
+const SKIP = new Set('since through until till the a an of in on for to and or about with from by at is are was were be been has have had do does did what whats which who when where how why me us my our you your please can could give get show find tell list search look looking latest recent recently new news newest current currently today todays yesterday now this that these those last past week weeks month months day days year hour hours top headline headlines article articles coverage covering story stories report reports reporting reported published press media any some all most important major big biggest breaking between happened happening happen world worldwide global international general same just only right updates update industry sector event events topic topics related regarding concerning summary summarize brief briefly'.split(' '));
 /*
  * The frame of a request is not its subject. "Search your recent news index for the keywords Ukraine and Kyiv. Give the date and the link."
  * asks about Ukraine and Kyiv: with "index", "keywords" and "publisher" as search words nothing is found, and the empty result says nothing.
@@ -86,6 +86,8 @@ export function span(raw: string, now: number, usual: number): { from: number; t
     if (start <= end && start <= today) return cut(start, end);
   }
   // "the 2014 semifinal ... on 8 July": the only year of the text belongs to the day.
+  // "since 30 December 2026" runs to today.
+  const s = new RegExp(`\\bsince\\s+(?:the\\s+)?${day}\\b`, 'i').exec(q); if (s) { const at = [month((s[2] ?? s[3])!), +(s[1] ?? s[4])!] as const, t = s[5] ? Date.UTC(+s[5], ...at) : past(Date.UTC(y, ...at), Date.UTC(y - 1, ...at)); if (t <= today) return cut(t, today); }
   const years = [...new Set(q.match(/\b(?:19|20)\d\d\b/g) ?? [])], lone = years.length === 1 ? years[0]! : undefined;
   const x = l ? [month(l[1]!), +l[2]!, l[3]] as const : e ? [month(e[2]!), +e[1]!, e[3]] as const : null;
   const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'], n = new RegExp(`\\b(?:last|past|preceding|previous)\\s+(\\d{1,2}|${WORDS.join('|')})\\s+(?:calendar\\s+|full\\s+)?days?\\b`, 'i').exec(q), many = n ? Math.min(31, WORDS.indexOf(n[1]!.toLowerCase()) < 0 ? +n[1]! : WORDS.indexOf(n[1]!.toLowerCase())) : 0;
@@ -114,9 +116,14 @@ export function pick(all: Item[], k: string[], names: string[] = []): Item[] {
   if (!k.length) return all;
   const wide = k.map((w) => ALIAS[w] ?? w), re = k.map(test), must = k.map((w, n) => names.includes(w) && !WIDE[wide[n]!]);
   // "Strikes vehicles" and "air strikes" are no walkout.
-  const labour = k.some((w) => /^strikes?$/.test(w)) && !k.some((w) => /^(?:air|drone|missile|israel\w*|russia\w*|iran\w*|ukrain\w*|gaza|military|army|lightning|earthquake)/.test(w)), blow = (s: string) => /\b(?:air|drone|missile|rocket|military|artillery)[ -]?strikes?\b|\bstrikes?\s+(?:a|an|the|on|near|off|by|at|vehicles?|several|\w+ (?:near|off))\b|\bstruck\b|\bmissiles?\b/i.test(s) && !/\b(?:workers?|unions?|staff|employees|pilots|drivers|walkout|wages?|labou?r)\b/i.test(s);
-  const has = (i: Item, n: number) => { if (labour && /^strikes?$/.test(k[n]!) && blow(`${i.text} ${i.story}`)) return 0; const h = HEAD[wide[n]!], line = `${i.text} ${i.story}`; if (h && h.test(i.category)) return 2; if (wide[n] === 'sport') return 0; return re[n]!.test(line) ? (h ? 1 : 2) : 0; };
-  /* "strikes at European ports": a line without the event is about something else. */ const act = k.map((w) => ACT.test(w)); const need = k.length < 3 ? k.length : Math.ceil(k.length * 0.6), hit = all.map((i) => { const g = k.map((_, n) => has(i, n)); return { i, n: g.filter(Boolean).length, sum: g.reduce<number>((a, b) => a + b, 0), ok: g.every((x, n) => x || !must[n] && !(act[n] && act.filter(Boolean).length === 1)) }; }).filter((h) => h.ok && h.n >= need);
+  const labour = k.some((w) => /^strikes?$/.test(w)) && !k.some((w) => /^(?:air|drone|missile|israel\w*|russia\w*|iran\w*|ukrain\w*|gaza|military|army|lightning|earthquake)/.test(w)), blow = (s: string) => {
+    // The side of the work: "begins a strike over wages", "teachers' strike", "on strike". Workers who are only hit by a strike are no such side.
+    const work = /\bon strike\b|\b(?:general|hunger|rail|train|transport|teachers?|nurses?|doctors?|drivers?|miners?|dock\w*|postal|school|labou?r|wage|warning|solidarity|indefinite|nationwide|national|\d+-(?:day|hour))['’]?s?\s+strikes?\b|\bstrikes?\s+(?:action|over|for|ballot|vote)\b|\b(?:workers?|unions?|staff|employees|pilots|drivers|teachers|nurses|doctors|miners|farmers|students)\b['’]?[^.;]{0,40}\b(?:begin|began|start|stage|call|announce|end|continue|join|hold|suspend|go|vote|plan)\w*\b[^.;]{0,30}\bstrikes?\b|\b(?:industrial action|walk(?:ed|s)? ?out|unions?|wages?|pay (?:rise|dispute|deal))\b/i.test(s);
+    return !work && (/\b(?:air|drone|missile|rocket|military|artillery)[ -]?strikes?\b|\bstrikes?\s+(?:a|an|the|on|near|off|by|at|vehicles?|several|\w+ (?:near|off))\b|\bstruck\b|\bmissiles?\b/i.test(s) && !/\b(?:workers?|unions?|staff|employees|pilots|drivers|walkout|wages?|labou?r)\b/i.test(s) || /\b(?:deaths?|kill(?:s|ed|ing)?|injur\w+|wounded|casualt\w+|attacks?|attacked|bomb\w*|missiles?|drones?)\b/i.test(s));
+  };
+  const has = (i: Item, n: number) => { if (labour && /^strikes?$/.test(k[n]!) && blow(`${i.text} ${i.story}`)) return 0; const h = HEAD[wide[n]!], line = `${i.text} ${i.story}`; if (h && h.test(i.category)) return 2; if (wide[n] === 'sport') return 0; if (/^(?:deadly|fatal)$/.test(k[n]!)) return lethal(line) ? 1 : 0; return re[n]!.test(line) ? (h ? 1 : 2) : 0; };
+  const fatal = k.findIndex((w) => /^(?:deadly|fatal)$/.test(w));
+  /* "strikes at European ports": a line without the event is about something else. */ const act = k.map((w) => ACT.test(w)); const need = k.length < 3 ? k.length : Math.ceil(k.length * 0.6), hit = all.map((i) => { const g = k.map((_, n) => has(i, n)); return { i, n: g.filter(Boolean).length, sum: g.reduce<number>((a, b) => a + b, 0), ok: (fatal < 0 || g[fatal]! > 0) && g.every((x, n) => x || !must[n] && !(act[n] && act.filter(Boolean).length === 1)) }; }).filter((h) => h.ok && h.n >= need);
   return hit.sort((a, b) => b.sum - a.sum || b.i.day.localeCompare(a.i.day)).map((h) => h.i);
 }
 /** Words that start with a capital inside the question: "OpenAI", "Cuba". */
@@ -146,22 +153,47 @@ export function load(from: number, to: number, now: number): Promise<Item[]> {
 }
 const FROM = 'Wikipedia, Portal: Current events (CC BY-SA 4.0), with the paper that each line links', headline = (t: string) => { const s = /^.{25,}?(?<!\b[A-Z]|\b(?:Mr|Mrs|Ms|Dr|St|Sen|Gov|Gen|No|vs))[.!?](?=\s+[A-Z])/.exec(t)?.[0] ?? t; return s.length > 220 ? `${s.slice(0, s.lastIndexOf(' ', 215))} ...` : s; };
 
+/** "Landslides or mudslides": a line with one of them is enough. A place ("in Japan"), a name and "deadly" hold for each side. Gives the search words of each side, or null without an "or" that we can read. */
+export const eitherOf = (q: string): string[][] | null => {
+  const t = q.replace(/\s+(?:since|between|from|on|in|during|for)\s+(?:the\s+)?(?:\d|January|February|March|April|May|June|July|August|September|October|November|December|last|past)[^]*$/i, ''); if (!/\bor\b/i.test(t) || /\b(?:both|either side|not|except|excluding|without|outside)\b/i.test(t)) return null;
+  const cut = t.split(/\s*,\s*(?:or\s+)?|\s+or\s+/i).map((x) => { const at = x.search(/\b(?:in|at|near|across|off|outside|from|within|around|throughout)\s+(?=(?:the\s+)?\p{L})/iu); return at < 0 ? { head: x, place: '' } : { head: x.slice(0, at), place: x.slice(at) }; });
+  const names = named(t, keys(t)), isName = (x: string) => { const k = keys(x); return k.length > 0 && k.every((w) => names.includes(w)); }; let last = '', head = '';
+  // "Earthquakes in Chile or Japan": the second side is only a place, so it takes the event of the first.
+  let inPlace = false; const sides = cut.map((c, i) => { if (c.place) inPlace = true; if (i && !c.place && isName(c.head) && inPlace) return { head, place: `in ${c.head}` }; if (!c.place) inPlace = false; head = c.head; return c; });
+  for (let i = sides.length - 1; i >= 0; i--) if (sides[i]!.place) last = sides[i]!.place; else if (last) sides[i] = { head: sides[i]!.head, place: last };
+  const first = sides[0]!.head, lone = sides.every((x) => isName(x.head)), share = lone ? [] : keys(first).slice(0, -1).filter((w) => names.includes(w) || w === 'deadly' || w === 'fatal');
+  const l = sides.map((x) => [...new Set([...share, ...keys(`${x.head} ${x.place}`)])]); return l.length > 1 && l.length < 5 && sides.every((x) => keys(x.head).length > 0) && l.every((k) => k.length > 0 && k.length < 7) ? l : null;
+};
+/** How large an event was, in the opinion of the asker: no line says it, so these words are no search words, and the answer says that we did not judge it. */
+const SIZE = /^(?:(?:significant|major|notable|large|larger|big|serious|important|recent|new|latest|key|top|any|other|the|of)\s+)+/i;
+/** "Which significant landslides or mudslides were covered by the portal between ...?" is about landslides or mudslides. Null when the sentence names no event, or leaves something out. */
+export function newsTopic(question: string): string | null {
+  const m = /\b(?:which|what|any)\s+([^.,;:?!]{3,90}?)\s+(?:(?:were|was|are|is|have been|has been|had been)\s+(?:[a-z]+ly\s+)?(?:covered|listed|reported|recorded|included|mentioned|featured|noted|documented|published)|appear(?:ed|s)?|occurred|happened|took place|made (?:the )?(?:news|headlines))\b([^.;:?!]{0,120})/i.exec(question); if (!m || /\b(?:not|no|never|except|excluding|without|outside|other than|apart from|besides)\b|n['’]t\b/i.test(m[0])) return null;
+  const said_ = m[1]!.replace(/^.*\b(?:about|on|regarding|concerning)\s+/i, '').split(/\s+or\s+/i).map((x) => x.replace(SIZE, '').trim()).filter((x) => keys(x).length > 0), t = said_.join(' or ');
+  if (!t || /\b(?:countr(?:y|ies)|papers?|newspapers?|outlets?|publishers?|sources?|days?|dates?|people|websites?|languages?|news|headlines?|stor(?:y|ies)|articles?|reports?|events?|items?)$/i.test(t)) return null;
+  // "... were reported in Japan": the place behind the verb belongs to the subject.
+  const where = /\b(?:in|near|across|off|from|within)\s+(?:the\s+)?(?!Wikipedia|January|February|March|April|May\b|June|July|August|September|October|November|December|Portal|Current)(\p{Lu}[\p{L}'’-]+(?:\s+(?:(?:and|or|of|the)\s+)*\p{Lu}[\p{L}-]+){0,3})(?!['’]s\b)/u.exec(m[2]!)?.[1]; return where && !/['’]s$/.test(where) && !/\bWikipedia\b/.test(where) ? `${t} in ${where}` : t;
+}
+/** "Deadly": a line that tells of deaths, and not one that says that nobody died. */
+const DEADLY = /\b(?:deadly|fatal\w*|kill(?:s|ed|ing)?|dead|deaths?|died|dies|(?:claim\w*|cost\w*|took|lost)\s+(?:\w+\s+){0,3}lives)\b/i, lethal = (s: string) => DEADLY.test(s.replace(/\b(?:no|not|nobody|none|without|zero|never|n['’]t)\b[^.;,]{0,50}?\b(?:deadly|fatal\w*|kill\w*|dead|deaths?|died|dies)\b/gi, ' '));
 async function read(q: string, usual: number, now: number, deep = true) {
   const two = /\b(?:includ\w+|mention\w*|contain\w*|cover\w*|featur\w+|with|combin\w+|about)\s+both\s+(?:the (?:words|terms)\s+)?["'“‘]?([\p{L}][\p{L}-]{2,})["'”’]?\s+and\s+["'“‘]?([\p{L}][\p{L}-]{2,})/iu.exec(q), s = span(q, now, usual), k = two ? [two[1]!.toLowerCase(), two[2]!.toLowerCase()] : keys(q); if (s.from > s.to) throw new InputError('This day is in the future, so there is no news of it.');
-  const must = named(q, k), all = await load(s.from, s.to, now); let hits = pick(all, k, must), extra: Item[] = [], past = false, down = false;
+  const must = named(q, k), all = await load(s.from, s.to, now), ways = eitherOf(q); let hits = ways ? all.filter((i) => ways.some((w) => pick([i], w, named(q, w)).length)) : pick(all, k, must), extra: Item[] = [], past = false, down = false;
   if (hits.length < 3 && k.length && !s.named && !s.today && deep) { const old = pick(await older(k), k, must).filter((x) => !hits.some((h) => h.url === x.url)).sort((a, b) => b.day.localeCompare(a.day)); past = old.length > 0; hits = [...hits, ...old]; }
   if (hits.length < 2 && k.length && deep) { const g = await gdelt(k, s.from, s.to, now, hits.length > 0); down = DOWN.has(g); extra = g.filter((x) => !hits.some((h) => h.url === x.url)); hits = [...hits, ...extra]; }
   const first = past ? hits.map((h) => h.day).sort()[0]! : iso(s.from); return { s, k, all, hits, extra, down, window: first === iso(s.to) ? first : `${first} to ${iso(s.to)}` };
 }
 const note = (r: Awaited<ReturnType<typeof read>>) => `${r.extra.length ? ' Lines with only a title come from the GDELT index of articles or from Hacker News, and we did not read those articles.' : ''} This list is written by volunteers from press reports. It is not complete, and it can change.`;
 
-export async function headlines(q: { topic: string }, now = Date.now()): Promise<Answer> {
+export async function headlines(q: { topic: string; /** The whole question, when there is one. */ question?: string }, now = Date.now()): Promise<Answer> {
   const topic = clean(q.topic, 400); if (!topic) throw new InputError('Give "topic": a subject or a region.');
   if (/^\s*(?:id\s*[:#]?\s*|#)?\d{7,9}\s*$/i.test(topic)) {
     const id = topic.replace(/\D/g, ''), one = await numbered(id), h = one[0], about = `https://news.ycombinator.com/item?id=${id}`, base = { as_of: new Date(now).toISOString(), source: 'Hacker News, through its public search', topic: id, window: h?.day ?? null };
     return h ? { ...base, status: 'found', headlines: [h.text], urls: [h.url], dates: [h.day], papers: [h.paper], top_headline: h.text, answer: `Story ${id} on Hacker News: "${h.text}" (${h.paper}, ${h.day}) ${h.url} . The talk about it: ${about} . A bare number can also be something else. Send a topic for headlines about it.` } : { ...base, status: 'none_found', headlines: [], urls: [], top_headline: null, answer: `The topic is only the number ${id}, and no story on Hacker News has it. Send a topic, a person or a region.` };
   }
   const r = await read(topic, 3, now, false); let hits = r.hits;
+  // A long question whose subject is not in the topic: the lines of the day would look like an answer to it.
+  if (!r.k.length && (q.question ?? '').trim().split(/\s+/).length > 12 && keys(q.question!).length > 3 && !/\b(?:top|main|biggest|major|world|general|important|leading|latest|today['’]?s|all|key)\s+(?:\w+\s+)?(?:news|headlines?|stor(?:y|ies)|events?)\b|\bwhat happened\b|\bin the news\b/i.test(q.question!)) return { status: 'topic_not_read', as_of: new Date(now).toISOString(), source: 'none', headlines: [], urls: [], top_headline: null, answer: 'We could not read which subject the headlines should be about, so we list none: the lines of the day would not answer your question. Name the subject, for example "landslides" or "strikes in Europe", with the days that you want.' };
   // Without a topic, one line for each story, so that one war does not fill the list.
   if (!r.k.length) { const seen = new Set<string>(); hits = hits.filter((h) => { const id = `${h.day}|${h.story || h.text}`; return !seen.has(id) && seen.add(id); }); const by = [...new Set(hits.map((h) => h.category))].sort((a, b) => Number(/disaster|crime/i.test(a)) - Number(/disaster|crime/i.test(b))).map((c) => hits.filter((h) => h.category === c)); hits = Array.from({ length: 10 }, (_, i) => by.map((b) => b[i])).flat().filter((x): x is Item => !!x); }
   let wide = false; if (!hits.length && !r.s.named) { const w = await read(topic, r.k.some((x) => WIDE[ALIAS[x] ?? x]) ? 31 : 14, now, r.k.length < 6); hits = w.hits; r.window = w.window; r.extra = w.extra; r.all = w.all; wide = hits.length > 0; }
@@ -183,8 +215,8 @@ export async function headlines(q: { topic: string }, now = Date.now()): Promise
   }
   const n = hits.length < 10 ? hits.length : 10;
   const top = hits.slice(0, 10), base = { as_of: new Date(now).toISOString(), source: [FROM, ...(top.some((h) => r.extra.includes(h) && !/Hacker News$/.test(h.paper)) ? ['GDELT Project'] : []), ...(top.some((h) => /Hacker News$/.test(h.paper)) ? ['Hacker News'] : [])].join('; '), topic: clean(said(r.k) || 'world', 80), window: r.window };
-  if (!top.length) return { ...base, status: 'none_found', headlines: [], urls: [], top_headline: null, answer: `No headline about this was found for ${r.window}. The list of the day has ${r.all.length} lines in this time, and none fits. This does not prove that nothing was published.` };
-  return { ...base, status: 'found', headlines: top.map((h) => headline(h.text)), urls: top.map((h) => h.url), dates: top.map((h) => h.day), papers: top.map((h) => h.paper), top_headline: headline(top[0]!.text), answer: `${n} headline${n === 1 ? '' : 's'}${r.k.length ? ` about ${said(r.k)}` : ''}, ${r.window}${wide ? ' (nothing in the last 3 days, so we looked further back)' : ''}: ${top.map((h, i) => `${i + 1}. ${headline(h.text)} (${h.paper}, ${h.day}) ${h.url}`).join(' ')}${note(r)}` };
+  if (!top.length) return { ...base, status: 'none_found', headlines: [], urls: [], top_headline: null, answer: `No headline about ${r.k.length ? (eitherOf(topic)?.map(said).join(' or ') ?? said(r.k)) : 'this'} was found for ${r.window}. The list of current events of Wikipedia has ${r.all.length} lines in this time, and none fits. This does not prove that nothing was published.` };
+  return { ...base, status: 'found', headlines: top.map((h) => headline(h.text)), urls: top.map((h) => h.url), dates: top.map((h) => h.day), papers: top.map((h) => h.paper), top_headline: headline(top[0]!.text), answer: `${n} headline${n === 1 ? '' : 's'}${r.k.length ? ` about ${eitherOf(topic)?.map(said).join(' or ') ?? said(r.k)}` : ''}, ${r.window}${wide ? ' (nothing in the last 3 days, so we looked further back)' : ''}: ${top.map((h, i) => `${i + 1}. ${headline(h.text)} (${h.paper}, ${h.day}) ${h.url}`).join(' ')}${/\b(?:significant|major|notable|serious|important|large|big)\b/i.test(q.question ?? '') && r.k.length ? ' We did not judge how large or how important each of them was.' : ''}${note(r)}` };
 }
 /** "Which reports mention both Airbus and tariffs?" names its two search words. */
 export const bothWords = (s: string): string | null => { const W = String.raw`["“'‘]?([\p{L}\d][\p{L}\d-]*(?:\s+\p{Lu}[\p{L}\d-]*|\s+(?=[\p{L}\d-]+["”])[\p{L}\d-]+){0,2})["”'’]?`, m = new RegExp(String.raw`\bboth\s+(?:the\s+)?(?:(?:words?|terms?|keywords?)\s+)?${W}\s+and\s+${W}(?=\s*(?:[.?!,;]|$|(?:in|from|during|since|published)\b))`, 'u').exec(s); return m ? `${m[1]} ${m[2]}` : null; };

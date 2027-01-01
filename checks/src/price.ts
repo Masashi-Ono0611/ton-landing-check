@@ -81,6 +81,8 @@ export const COINS: Record<string, Feed & { names: string[] }> = {
   '1INCH': { chain: 'Polygon', address: '0x443C5116CdF663Eb387e72C688D276e702135C87', beat: 27, move: 0.25, names: [] },
   IMX: { chain: 'Ethereum', address: '0xBAEbEFc1D023c0feCcc047Bff42E75F15Ff213E6', beat: 86400, move: 2, names: ['immutable x'] },
   RUNE: { chain: 'Optimism', address: '0x372cc5e685115A56F14fa7e4716F1294e04c278A', beat: 86400, move: 0.5, names: ['thorchain'] },
+  // A token on gold has a price of its own on the exchanges, next to the price of an ounce of gold.
+  PAXG: { chain: 'Polygon', address: '0x0f6914d8e7e1214CDb3A4C6fbf729b75C69DF608', beat: 27, move: 0.05, names: ['pax gold', 'paxos gold'] },
 };
 
 export type Round = { value: number; at: number };
@@ -163,5 +165,5 @@ export async function price(q: { symbol: string }, read: ReadFeed = readFeed(), 
   return { symbol, status: old ? 'stale' : 'ok', price_usd: old ? null : r.value, last_price_usd: r.value, price_at: timed ? new Date(r.at * 1000).toISOString() : null, age_seconds: timed ? age : null, heartbeat_seconds: f.beat, deviation_percent: f.move, source: `Chainlink ${symbol}/USD feed ${f.address} on ${f.chain}, read from a public node`, as_of,
     answer: old
       ? `No current price for ${name}: the last one, ${dollars(r.value)}, was written ${when}. The feed should be written at least every ${beat}. This one is more than ${SLACK / 60} minutes past that, or its time is wrong, so it is not relied on.`
-      : `1 ${name} is ${dollars(r.value)}. This price was written ${when}. The feed should write a new one when the price moves by ${f.move}%, or else every ${beat}. Up to ${SLACK / 60} minutes of delay is accepted here. It is a middle price from many exchanges, not one that you can trade at.` };
+      : `1 ${name} is ${dollars(r.value)}. This price was written ${when}. The feed should write a new one when the price moves by ${f.move}%, or else every ${beat}. Up to ${SLACK / 60} minutes of delay is accepted here. It is a middle price from many exchanges, not one that you can trade at.${symbol === 'PAXG' ? ' It is the price of the token itself, and not the spot price of gold.' : ''}` };
 }

@@ -94,7 +94,7 @@ export async function settleMove(u: { coin: string; from: number; to: number }, 
 
 export type Side = { name: string; party: string; score: number };
 const first = (s: string) => { const m = /\d[\d,]*(?:\.\d+)?/.exec(s.replace(/\{\{[^{}]*\}\}|<ref[\s\S]*?(?:<\/ref>|\/>)/g, ' ')); return m ? Number(m[0].replace(/,/g, '')) : NaN; };
-const words = (s: string) => s.replace(/<ref[\s\S]*?(?:<\/ref>|\/>|$)|<!--[\s\S]*?-->/g, ' ').replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/\{\{(?:nowrap|small)\|([^{}]*)\}\}/gi, '$1').replace(/\{\{[^{}]*\}\}|'{2,}|<[^>]*>/g, ' ').replace(/\s*\([^)]*\)\s*$/, '').replace(/\s+/g, ' ').trim();
+const words = (s: string) => s.replace(/<ref[\s\S]*?(?:<\/ref>|\/>|$)|<!--[\s\S]*?-->/g, ' ').replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1').replace(/\{\{(?:nowrap|small)\|([^{}]*)\}\}/gi, '$1').replace(/\{\{[^{}]*\}\}|'{2,}|<[^<>]*>/g, ' ').replace(/\s*\([^)]*\)\s*$/, '').replace(/\s+/g, ' ').trim();
 /** The table of an election page: its day, the candidates or parties, and who came out first. */
 export function election(text: string): { day: string | null; ongoing: boolean; sides: Side[]; by: string; after: string; best: Side | null } | null {
   const i = text.search(/\{\{\s*Infobox (?:legislative )?election/i); if (i < 0) return null; const box = text.slice(i, i + 14_000).split(/\n\}\}\s*\n/)[0]!, g = (k: string) => new RegExp(`\\n?\\s*\\|\\s*${k}\\s*=([^\\n]*)`, 'i').exec(box)?.[1]?.trim() ?? '';

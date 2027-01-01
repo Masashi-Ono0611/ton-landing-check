@@ -234,6 +234,11 @@ async function ask(server: string, name: string, type: string): Promise<Reply> {
     records: ((b.Answer ?? []) as any[]).filter((r) => r.type === TYPES[type] || r.type === TYPES.CNAME).map((r) => ({ data: clean(String(r.data)), ttl: Number(r.TTL), type: Number(r.type) })) }), { headers: { accept: 'application/dns-json' } });
 }
 
+/** "6 different name servers": how many different values a list of records holds. Capital letters and the dot at the end make no second name. */
+export function distinct(type: string, list: string[]): string {
+  if (list.length < 1 || !/^(?:NS|A|AAAA|MX)$/.test(type)) return ''; const n = new Set(list.map((x) => x.trim().replace(/^\d+\s+(?=\S)/, '').replace(/\.$/, '').toLowerCase()).filter(Boolean)).size, what = { NS: 'name server', A: 'IPv4 address', AAAA: 'IPv6 address', MX: 'mail server' }[type as 'NS'];
+  return !n ? '' : `${n} different ${what}${n === 1 ? '' : type === 'A' || type === 'AAAA' ? 'es' : 's'}`;
+}
 async function web(name: string, wanted: string): Promise<{ text: string; exists: boolean | null; records: object[]; signed: boolean; differ: string[] }> {
   const reverse = /\.(?:in-addr|ip6)\.arpa$/.test(name) && !wanted.trim();
   const asks = reverse ? [{ type: 'PTR', name }] : parseTypes(wanted, name);
@@ -253,7 +258,7 @@ async function web(name: string, wanted: string): Promise<{ text: string; exists
   }
   const missing = rows.filter((r) => r.main.status === 3);
   if (missing.length === rows.length) return { text: `${rows[0].name} does not exist in the public DNS (NXDOMAIN).`, exists: false, records: [], signed: missing[0].main.signed, differ: [] };
-  const parts = rows.filter((r) => r.list.length).map((r) => `${r.label ?? r.type}${r.name === name ? '' : ` at ${r.name}`}: ${r.list.slice(0, 12).map((x) => x.data).join(', ')}${r.list.length > 12 ? ` and ${r.list.length - 12} more` : ''} (TTL ${r.list[0].ttl} s)${r.type === 'MX' && r.list.length === 1 && /^0 \.?$/.test(r.list[0].data.trim()) ? '. This is a "null MX": the domain says that it takes no mail (RFC 7505)' : r.type === 'MX' && r.list.length === 1 ? '. The number is the preference: the lowest is tried first, and servers with equal numbers would share the mail, but here there is only one' : ''}${r.type === 'MX' && r.list.length > 1 ? '. A sender tries the lowest number first and the next one only if that server fails, and servers with equal numbers share the mail in random order' : ''}`);
+  const parts = rows.filter((r) => r.list.length).map((r) => `${r.label ?? r.type}${r.name === name ? '' : ` at ${r.name}`}: ${r.list.slice(0, 12).map((x) => x.data).join(', ')}${r.list.length > 12 ? ` and ${r.list.length - 12} more` : ''} (${distinct(r.type, r.list.map((x) => x.data)) && !r.label && !r.only ? `${distinct(r.type, r.list.map((x) => x.data))}, ` : ''}TTL ${r.list[0].ttl} s)${r.type === 'MX' && r.list.length === 1 && /^0 \.?$/.test(r.list[0].data.trim()) ? '. This is a "null MX": the domain says that it takes no mail (RFC 7505)' : r.type === 'MX' && r.list.length === 1 ? '. The number is the preference: the lowest is tried first, and servers with equal numbers would share the mail, but here there is only one' : ''}${r.type === 'MX' && r.list.length > 1 ? '. A sender tries the lowest number first and the next one only if that server fails, and servers with equal numbers share the mail in random order' : ''}`);
   const start = rows.find((r) => r.type === 'SOA' && r.list.length === 1)?.list[0]!.data.trim().split(/\s+/), soa = start?.length === 7 && start.slice(2).every((x) => /^\d+$/.test(x)) ? ` In the SOA record the primary name server is ${start[0]}, the mailbox field is ${start[1]} (the first dot without a backslash stands for "@"), the serial number is ${start[2]}, and the times are refresh ${start[3]} s, retry ${start[4]} s, expire ${start[5]} s and minimum ${start[6]} s (how long a "no such name" is kept).` : '';
   const caa = rows.find((r) => r.type === 'CAA' && r.list.length), may = caa ? caaWords(caa.list.map((x) => x.data)) : '';
   const empty = rows.filter((r) => !r.list.length && !bad.includes(r)).map((r) => (r.label ?? r.type));

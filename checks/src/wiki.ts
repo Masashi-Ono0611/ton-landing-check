@@ -245,7 +245,7 @@ const DOCS: Record<string, string> = {
 };
 const CODES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'", '#x27': "'" };
 /** The text of a page: one line for each block and for each row of a table. */
-export const docText = (html: string) => (/<main[\s\S]*<\/main>/.exec(html)?.[0] ?? '').replace(/<(script|style|svg|nav|button)\b[\s\S]*?<\/\1>/g, '').replace(/<\/t[dh]>/g, ' | ').replace(/<\/(p|li|h[1-6]|tr|div|pre|section|blockquote)>|<br\b[^>]*>/g, '\n').replace(/<[^>]+>/g, '').replace(/&(#?\w+);/g, (x, k: string) => CODES[k.toLowerCase()] ?? x).split('\n').map((l) => l.replace(/\s+/g, ' ').replace(/[\s|]+$/, '').trim()).filter(Boolean).join('\n');
+export const docText = (html: string) => (/<main[\s\S]*<\/main>/.exec(html)?.[0] ?? '').replace(/<(script|style|svg|nav|button)\b[\s\S]*?<\/\1>/g, '').replace(/<\/t[dh]>/g, ' | ').replace(/<\/(p|li|h[1-6]|tr|div|pre|section|blockquote)>|<br\b[^>]*>/g, '\n').replace(/<[^<>]+>/g, '').replace(/&(#?\w+);/g, (x, k: string) => CODES[k.toLowerCase()] ?? x).split('\n').map((l) => l.replace(/\s+/g, ' ').replace(/[\s|]+$/, '').trim()).filter(Boolean).join('\n');
 /** "Define the term subnet": pages that use a word without a definition still show what it stands for. Their sentences are quoted, and the gap is named. */
 export function mentions(text: string, pages: Page[]): Partial<Answer> | null {
   const term = /\b(?:define|the term|definition of|meaning of|mean(?:t)? by|what (?:is|are))\s+(?:an?\s+|the\s+)?(?:term\s+|word\s+)?["'‘“]?([a-z][a-z-]{1,24})\b/i.exec(text)?.[1]?.replace(/s$/, ''); if (!term || (term.length < 4 && term !== term.toUpperCase()) || /^(?:telegraph|difference|relation\w*|best|cost|price|most|role|name)$/i.test(term)) return null;

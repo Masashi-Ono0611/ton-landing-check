@@ -38,7 +38,7 @@ async function bluesky(name: string): Promise<Facts | null> {
 async function hackerNews(name: string): Promise<Facts | null> {
   const [u, r] = await Promise.all([grab(`https://hacker-news.firebaseio.com/v0/user/${encodeURIComponent(name)}.json`, {}, 10).then((x) => x?.json() as Promise<{ created: number; about?: string; submitted?: number[] } | null> | undefined), grabJson<{ hits: { created_at_i: number; title?: string; comment_text?: string; url?: string; parent_id?: number }[] }>(`https://hn.algolia.com/api/v1/search_by_date?tags=author_${encodeURIComponent(name)}&hitsPerPage=100`, {}, 10)]);
   if (!u) return null; const bio = says(u.about ?? '');
-  return { place: 'Hacker News', name, url: `https://news.ycombinator.com/user?id=${name}`, total: u.submitted?.length ?? null, made: u.created * 1000, followers: null, follows: null, says: bio ? `its description says "${bio}"` : null, posts: (r?.hits ?? []).map((h) => ({ at: h.created_at_i * 1000, text: clean((h.title ?? h.comment_text ?? '').replace(/<[^>]+>/g, ' '), 600), link: !!h.url, reply: !!h.parent_id })) };
+  return { place: 'Hacker News', name, url: `https://news.ycombinator.com/user?id=${name}`, total: u.submitted?.length ?? null, made: u.created * 1000, followers: null, follows: null, says: bio ? `its description says "${bio}"` : null, posts: (r?.hits ?? []).map((h) => ({ at: h.created_at_i * 1000, text: clean((h.title ?? h.comment_text ?? '').replace(/<[^<>]+>/g, ' '), 600), link: !!h.url, reply: !!h.parent_id })) };
 }
 
 const span = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)} seconds` : ms < 90 * 60_000 ? `${Math.round(ms / 60_000)} minutes` : ms < 2 * DAY ? `${round(ms / 3_600_000, 1)} hours` : `${round(ms / DAY, 1)} days`);

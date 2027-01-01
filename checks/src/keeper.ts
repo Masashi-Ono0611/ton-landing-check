@@ -3,7 +3,7 @@ import { grabJson } from './get.ts';
 
 /** What the publisher itself says about a picture. Two archives have a public record for each file: the image library of NASA and Wikimedia Commons. */
 export type Keeper = { says: string; source: string };
-const bare = (v: unknown) => clean(String(v ?? '').replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&(?:nbsp|#160);/g, ' '), 1500);
+const bare = (v: unknown) => clean(String(v ?? '').replace(/<[^<>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&(?:nbsp|#160);/g, ' '), 1500);
 const cut = (s: string, max = 320) => { if (s.length <= max) return s; const i = s.slice(0, max).lastIndexOf('. '); return i > 60 ? s.slice(0, i + 1) : `${s.slice(0, s.lastIndexOf(' ', max))} ...`; };
 type Get = <T>(url: string) => Promise<T | null>;
 export async function keeper(url: string, get: Get = (u) => grabJson(u, {}, 6, 1)): Promise<Keeper | null> {
