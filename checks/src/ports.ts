@@ -126,7 +126,7 @@ const GENERAL: [RegExp, string][] = [
 export async function ports(q: { question: string }, dial: Dial = live): Promise<Answer> {
   const text = q.question.slice(0, 12_000); if (!text.trim()) throw new InputError('Give the output of a port scan, or a public host and up to three ports.');
   // The ports of the policy are not a part of the scan.
-  const as_of = new Date().toISOString(), policy = plainPolicy(text), rule = allowedIn(policy), found = readScan(rule?.rest ?? text);
+  const as_of = new Date().toISOString(), policy = plainPolicy(eachOnly(text)), rule = allowedIn(policy), found = readScan(rule?.rest ?? text);
   const say = (p: Port) => `${p.port}/${p.proto} (${p.service}${p.banner ? `, "${p.banner}"` : ''})`, by = (r: Risk, all: Port[]) => all.filter((p) => p.risk === r);
   const verdict = (all: Port[]) => { const o = all.filter((p) => p.state === 'open'); return !o.length ? 'nothing_open' : by('high', o).length ? 'high_risk' : by('medium', o).length ? 'review' : 'expected'; };
   const judged = (all: Port[]) => (['high', 'medium', 'low'] as const).flatMap((r) => { const x = by(r, all); return x.length ? [`${r[0]!.toUpperCase()}${r.slice(1)} risk: ${x.map((p) => `${say(p)}: ${p.why}`).join('; ')}.`] : []; }).join(' ');
@@ -166,4 +166,9 @@ export async function ports(q: { question: string }, dial: Dial = live): Promise
   const open = got.filter((p) => p.state === 'open'), none = got.filter((p) => p.state !== 'open');
   return { status: open.length ? verdict(got) : 'no_connection', host, checked_live: true, open_ports: open.map((p) => p.port), ports: got, source: 'a TCP connection from the network of Cloudflare', as_of,
     answer: `${host}: ${open.length ? `${list(open.map(say))} accepted a connection just now. ${judged(open)}` : 'no port that we tried accepted a connection.'}${none.length ? ` No connection: ${list(none.map((p) => `${p.port} (${p.service})`))}. That can be a closed port, a firewall, or a block of our network${none.some((p) => p.port === 25) ? '; port 25 is always closed for us' : ''}.` : ''} ${asked.length ? 'We tried only the ports that you named.' : FREE.test(host) ? 'The owner allows scans of this machine, so we tried eight common ports.' : 'We tried only the two web ports, because a scan needs the permission of the owner. Other ports can be open. For all ports, run Nmap on your own host and paste the output.'}` };
+}
+
+/** "May receive measurements over UDP 5683 and UDP 5684 only": "only" closes the whole list, and not its last port alone. */
+export function eachOnly(s: string): string {
+  return s.replace(/\bover\s+((?:(?:udp|tcp)\s+(?:port\s+)?\d{1,5})(?:(?:,\s*(?:and\s+)?|\s+and\s+)(?:udp|tcp)\s+(?:port\s+)?\d{1,5})+)\s+only\b/i, (_, l: string) => `. Policy: only ${[...l.matchAll(/(udp|tcp)\s+(?:port\s+)?(\d{1,5})/gi)].map((m) => `${m[2]}/${m[1]!.toLowerCase()}`).join(', ')}`);
 }
