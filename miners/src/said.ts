@@ -22,10 +22,21 @@ export const holds = (v: number, l: { n: number; word: string }) => (/^(?:more|o
 const verdict = (v: number, l: { n: number; word: string; text: string }, unit: string) => `${holds(v, l) ? 'Yes' : 'No'}, it is ${holds(v, l) ? '' : 'not '}${l.word} ${l.text}${unit}`;
 
 /** An answer that needs no look-up, or the plain reason why there can be none. */
+/** "Sent 32 ETH, used 70,000 gas at an effective price of 15 gwei": the fee is a product, and no hash is needed for it. */
+function feeOf(s: string): Row | null {
+  if (/0x[0-9a-f]{40}/i.test(s) || !/\b(?:fee|cost|costs|debit\w*|separate|total)\b/i.test(s) || /\b(?:limit|blob|L1|rollup|optimism|base|arbitrum|refund\w*|failed|reverted|not|priority|tip|base fee|max(?:imum)?)\b/i.test(s)) return null;
+  const gas = [...s.matchAll(/(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d{4,8})\s+(?:units? of )?gas\b/gi)], price = [...s.matchAll(/(?<![\d.,])(\d+(?:\.\d+)?)\s*gwei\b/gi)], sent = [...s.matchAll(/(?<![\d.,])(\d+(?:\.\d+)?)\s*ETH\b/g)];
+  if (gas.length !== 1 || price.length !== 1 || sent.length > 1 || /\d/.test([...gas, ...price, ...sent].reduce((t, m) => t.replace(m[0], ' '), s))) return null;
+  // Whole numbers of wei, so that no digit is lost.
+  const dot = (price[0]![1]!.split('.')[1] ?? '').slice(0, 9), wei = BigInt(gas[0]![1]!.replace(/,/g, '')) * (BigInt(price[0]![1]!.split('.')[0]!) * 1_000_000_000n + BigInt(dot.padEnd(9, '0'))), coin = (n: bigint) => `${n / 10n ** 18n}.${(n % 10n ** 18n).toString().padStart(18, '0')}`.replace(/\.?0+$/, ''), fee = coin(wei);
+  const v = sent[0] && /\b(?:send|sends|sending|sent|transfer\w*|deposit\w*|paid|paying|moved|moving)\s+(?:exactly\s+|about\s+)?$/i.test(s.slice(0, sent[0].index)) ? sent[0][1] : undefined, all = v ? coin(wei + BigInt(v.split('.')[0]!) * 10n ** 18n + BigInt((v.split('.')[1] ?? '').slice(0, 18).padEnd(18, '0'))) : null, stake = !!v && /\b(?:staking|stake|deposit contract|validator)\b/i.test(s);
+  return { status: 'from_your_facts', verified: null, tx_hash: null, fee_eth: Number(fee), ...(all ? { total_eth: Number(all) } : {}), source: 'the figures in the question', as_of: now(), answer: `The fee is ${fee} ETH: ${gas[0]![1]} gas x ${price[0]![1]} gwei.${v ? ` ${stake ? `The ${v} ETH are the deposit, which the contract took as your stake, and no cost` : `The ${v} ETH are the amount that you sent, and no fee`}. Together ${all} ETH left the wallet.` : ''} Fees are paid for the gas that was used, and not for the limit. This rests on the figures in your question: we did not look up the transaction. With its hash we can read the same from the chain.` };
+}
 export function first(path: string, s: string): Row | null {
   if (!s || s.length > 500) return null;
   if (path === '/gas' && /\bwill\b[^.?!]*\bgas\b|\bgas\b[^.?!]*\b(?:will|forecast|predict\w*)\b/i.test(s) && /\b(?:tomorrow|next (?:week|month|year|\p{L}+day)|in \d+ (?:hours?|days?|weeks?)|on (?:mon|tues|wednes|thurs|fri|satur|sun)day|20\d\d)\b/iu.test(s)) return { status: 'cannot_know', checked: false, as_of: now(), source: 'none', answer: 'Nobody can know that now: the base fee of each block follows from how full the block before it was, so it is known only some seconds ahead. Any figure for a later day would be a guess, and we give none. Ask for the price now, or for the base fee of a past block to see the usual range.' };
   if (path === '/hashprice') return assumed(s);
+  if (path === '/tx') return feeOf(s);
   if (path === '/crossing') return unfinished(s);
   if (path === '/signed') return broken(s) ?? sums(s);
   if (path === '/authentic') return lastDigit(s);

@@ -1,10 +1,12 @@
 import { expect, it } from 'vitest';
 import { allowance } from '../src/asks.ts';
 import { counted } from '../src/compare.ts';
+import { hash } from '../src/hash.ts';
 import { lock } from '../src/lock.ts';
 import { signs } from '../src/signup.ts';
 import { wanted } from '../src/draft.ts';
 import { countryOf } from '../src/place.ts';
+import { atom } from '../src/papers.ts';
 import { smallParcel } from '../src/told.ts';
 import { perHour } from '../src/weather.ts';
 
@@ -36,3 +38,12 @@ it('once per paragraph is not once', () => {
   expect(f("Write three paragraphs. Use 'safety' exactly once per paragraph.")).toBe('include'); expect(f("Use 'safety' once each paragraph.")).toBe('include'); expect(f("Use 'safety' exactly once.")).toBe('times');
 });
 it('the Republic of Korea is a country', () => { expect(countryOf('Republic of Korea')).toBe('KR'); });
+it('the day on which a preprint was submitted is kept', () => {
+  const xml = '<feed><entry><id>http://arxiv.org/abs/1412.6980v9</id><published>2014-12-22T13:54:29Z</published><title>Adam: A Method for Stochastic Optimization</title><author><name>Diederik P. Kingma</name></author></entry></feed>';
+  expect(atom(xml)[0]!.submitted).toBe('2014-12-22');
+});
+it('the list is asked too when the hash is of a tiny text', async () => {
+  const sha = '6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b';
+  expect((await hash({ indicator: sha }, async () => ({ 'SHA-256': sha.toUpperCase(), KnownMalicious: 'malshare.com' }))).answer).toMatch(/1 byte\. .*lists it as malicious \(list: malshare\.com\)/);
+  expect((await hash({ indicator: sha }, async () => { throw new Error('down'); })).answer).toMatch(/gave no usable answer/); expect((await hash({ indicator: sha }, async () => ({ message: 'Non existing' }))).answer).toMatch(/has no record of it/);
+});
