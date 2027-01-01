@@ -14,7 +14,13 @@ const SIGN: Record<string, string> = { '$': 'USD', 'US$': 'USD', '€': 'EUR', '
 /** "Authorized $100" alone is a promise of the bank, not a payment. */
 const settledIn = (p: { words: string }[]) => p.some((x) => !/\bauth/i.test(x.words) || /\b(?:captured?|settled|posted|paid)\b/i.test(x.words));
 
+/** "... each and a $12.80 extension cord": a line of the order, or a "price break" that lowers it? It is a line only when the sum then fits. */
+const EXTRA = new RegExp(`(?:,\\s*)?\\band\\s+(?:an?|one)\\s+(${CUR}\\s?(?:${N}))\\s+([a-z][a-z -]{2,30}?)(?=[.,;])`, 'i');
 export function basket(text: string): Answer | null {
+  const m = EXTRA.exec(text); if (!m) return order(text);
+  const a = order(text.replace(m[0], `; 1 x ${m[2]} at ${m[1]}`)); return a && Array.isArray(a.discrepancies) && !a.discrepancies.length ? a : null;
+}
+function order(text: string): Answer | null {
   if (/\b[2-9]\s+for\s+[1-8]\b(?!\s*\.\d)/i.test(text)) return null;
   if (text.length > 6000) return null;
   const N10 = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];

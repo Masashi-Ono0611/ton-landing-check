@@ -39,15 +39,16 @@ export function exif(b: Uint8Array, f: Facts) {
   if (u16(2) !== 42) return; f.exif = true;
   // Degrees, minutes and seconds stand as three fractions, and N, S, E or W beside them.
   const spot = (g: number): string | null => {
-    const ref: Record<number, string> = {}, deg: Record<number, number> = {};
+    const ref: Record<number, string> = {}, deg: Record<number, number> = {}; let high: number | null = null, below = false, named = false;
     for (let i = 0, n = Math.min(u16(g), 40); i < n; i++) {
       const e = g + 2 + i * 12, tag = u16(e), p = u32(e + 8);
       if ((tag === 1 || tag === 3) && e + 9 <= b.length) ref[tag] = String.fromCharCode(b[e + 8]!);
+      if (tag === 5) { below = b[e + 8] === 1; named = true; } if (tag === 6 && u16(e + 2) === 5) { const y = u32(p + 4); if (y) high = u32(p) / y; }
       if ((tag === 2 || tag === 4) && u16(e + 2) === 5 && u32(e + 4) === 3) { const v = [0, 8, 16].map((o) => { const y = u32(p + o + 4); return y ? u32(p + o) / y : o === 16 && u32(p + o) === 0 ? 0 : NaN; }); deg[tag] = v[0]! + v[1]! / 60 + v[2]! / 3600; }
     }
     const lat = deg[2], lon = deg[4]; if (lat === undefined || lon === undefined || !(lat <= 90) || !(lon <= 180) || !/^[NS]$/.test(ref[1] ?? '') || !/^[EW]$/.test(ref[3] ?? '') || (!lat && !lon)) return null;
     if (Number.isNaN(lat + lon)) return null;
-    return `${lat.toFixed(5)}° ${ref[1]}, ${lon.toFixed(5)}° ${ref[3]}`;
+    return `${lat.toFixed(5)}° ${ref[1]}, ${lon.toFixed(5)}° ${ref[3]}, ${high !== null && high < 20_000 ? `altitude ${Number(high.toFixed(1))} m ${below ? 'below' : 'above'} sea level` : named ? 'and a mark for the altitude but no altitude value' : 'no altitude'}`;
   };
   const dir = (at: number, deep: number) => {
     if (deep > 3 || at < 8 || at + 2 > b.length) return;

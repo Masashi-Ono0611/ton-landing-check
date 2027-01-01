@@ -32,19 +32,19 @@ The other half is **False Green**: a green light that proves less than it seems.
 curl "https://false-green.ton-direct-miners.workers.dev/health?url=https%3A%2F%2Fen.wikipedia.org%2Fw%2Fapi.php%3Faction%3Dnothing%26format%3Djson"
 ```
 
-**Ask any of the 109 services** on [one page](https://false-green.ton-direct-miners.workers.dev/). Each has an example, and you can type your own question.
+**Ask any of the 110 services** on [one page](https://false-green.ton-direct-miners.workers.dev/). Each has an example, and you can type your own question.
 
-## State on 31 December 2026
+## State on 1 January 2027
 
-109 of our miners are switched on in the network, each for a different question. No question has two miners. The two tables with all of them are in [miners/README.md](miners/README.md) and [checks/README.md](checks/README.md).
+110 of our miners are switched on in the network, each for a different question. No question has two miners. The two tables with all of them are in [miners/README.md](miners/README.md) and [checks/README.md](checks/README.md).
 
-101 of them passed the graded check of the network, with 362 right answers to 434 graded questions. Two more passed a check that only looks if the service answers. For the other six the network could not grade any question, so they have no result.
+102 of them passed the graded check of the network, with 365 right answers to 438 graded questions. Two more passed a check that only looks if the service answers. For the other six the network could not grade any question, so they have no result.
 
 Many did not pass at first, and we do not hide it:
 
 | What failed | What happened then |
 |---|---|
-| Finding the best swap route | Never passed. The questions of the test were about other things than our answers. We stopped work on it, and it is not among the 109 |
+| Finding the best swap route | Never passed. The questions of the test were about other things than our answers. We stopped work on it, and it is not among the 110 |
 | Sanctions names | Failed three times, then passed 5 of 5 on 30 December |
 | Yields, invoice check, weather forecast, past weather, classes of text, duties in a contract, place of an IP address | Failed at least once. We corrected or replaced them, and they passed later |
 
@@ -52,17 +52,21 @@ Many did not pass at first, and we do not hide it:
 
 The service runs on Cloudflare Workers. It is registered on the Telegraph test network (Ethereum Sepolia), and it reads the real TON and EVM networks.
 
-## A harder test, and we failed much of it
+## A harder test, and we failed much of it, twice
 
 On 31 December we let another AI write 107 new questions, one for each of the 107 miners that were active then. It got the description of each service and our older test questions, and it had to choose other subjects. Our services had never seen the new questions. The same AI model graded the answers in a second step.
 
-| Result | Questions |
-|---|---|
-| Right | 32 |
-| Partly right | 44 |
-| Wrong or no real answer | 31 |
+On 1 January, after many corrections, we did it again with 107 other questions that were new to our services too.
 
-Half of the answers came within 2.7 seconds, and the slowest took 30. Most mistakes were in reading the question, not in the data. For example, a branch in Paris and the head office of the same bank have one name in the register, and we did not say which is which. We corrected many of these cases on the same day. Such corrections prove little about the next new question, so we do not count them as passed. All questions, answers and grades are in [evidence/new-questions-2026-12-31.jsonl](evidence/new-questions-2026-12-31.jsonl).
+| Result | 31 December | 1 January |
+|---|---|---|
+| Right | 32 | 38 |
+| Partly right | 44 | 50 |
+| Wrong or no real answer | 31 | 19 |
+
+So it got better, but only about one answer in three is fully right. The grades stand as the AI gave them. We found a few that are wrong: for example, it called our right register number of the bank HSBC a mistake.
+
+On the first day, half of the answers came within 2.7 seconds, and the slowest took 30. Most mistakes were in reading the question, not in the data. For example, a branch in Paris and the head office of the same bank have one name in the register, and we did not say which is which. We corrected many of these cases on the same day. Such corrections prove little about the next new question, so we do not count them as passed. All questions, answers and grades are in [the file of 31 December](evidence/new-questions-2026-12-31.jsonl) and [the file of 1 January](evidence/new-questions-2027-01-01.jsonl).
 
 ## Who did what
 

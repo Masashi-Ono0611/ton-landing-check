@@ -79,7 +79,7 @@ describe('words of a question that stand for a figure', () => {
     expect(smallParcel('Royal Mail small parcel, 2.4 kg, 32 x 24 x 10 cm')?.serviceable).toBe(false);
     expect(smallParcel('Royal Mail small parcel, 1 kg')?.serviceable).toBeNull();
   });
-  it('divides by no zero income', () => { expect(noIncome('What is my DTI with $500 of debts and an income of zero?')?.status).toBe('not_defined'); expect(noIncome('What is my DTI with $500 of debts and an income of $5,000?')).toBeNull(); });
+  it('divides by no zero income', () => { expect(noIncome('What is my DTI with $500 of debts and an income of zero?')?.status).toBe('not_defined'); expect(noIncome('What is my debt-to-income ratio if I pay $500 a month in debts and my income is zero?')?.status).toBe('not_defined'); expect(noIncome('What is my DTI with $500 of debts and an income of $5,000?')).toBeNull(); });
   it('finds the passage of a request', () => {
     expect(passage("Does this forum comment break a rule? 'You people are all idiots and should leave now.' Name the words.")).toBe('You people are all idiots and should leave now.');
     expect(passage('The shop was nice and the staff was kind.')).toBeNull();
