@@ -28,6 +28,10 @@ export function severalTickets(s: string): Answer | null {
 /** "Small parcel" of Royal Mail has limits of its own, far under those of the service. */
 export function smallParcel(s: string): Answer | null {
   if (!/\broyal mail\b/i.test(s) || !/\bsmall parcel\b/i.test(s)) return null;
+  // Two units in one box, or two boxes, are not put together here.
+  if (/\bcentimet/i.test(s) && /\bmillimet/i.test(s) || (s.match(/\d\s*(?:x|×|by)\s*\d+(?:\.\d+)?\s*(?:x|×|by)\s*\d/gi) ?? []).length > 1) return null;
+  // "43 by 33 by 15 centimetres" is the same as "43 x 33 x 15 cm".
+  s = s.replace(/(?<=\d\s?)centimet(?:re|er)s?\b/gi, 'cm').replace(/(?<=\d\s?)millimet(?:re|er)s?\b/gi, 'mm');
   const k = /(?<![\d.,])(\d+(?:\.\d+)?)\s*(kg|kilos?|kilograms?|g|grams?)\b/i.exec(s), d = /(?<![\d.])(\d+(?:\.\d+)?)\s*(?:cm)?\s*(?:[x×*]|by\b)\s*(\d+(?:\.\d+)?)\s*(?:cm)?\s*(?:[x×*]|by\b)\s*(\d+(?:\.\d+)?)\s*(cm|mm)\b/i.exec(s), base = { carrier: 'Royal Mail', source: 'https://www.royalmail.com/sending/uk, read on 2027-01-01', as_of: stamp() }, rule = 'Royal Mail says for a small parcel in the UK: at most 2 kg and at most 45 x 35 x 16 cm. Above that it is a medium parcel, up to 20 kg and 61 x 46 x 46 cm. (https://www.royalmail.com/sending/uk, read on 2027-01-01)';
   if (!k && !d) return { ...base, status: 'rule', serviceable: null, answer: rule };
   const kg = k ? Number(k[1]) / (/^g/i.test(k[2]!) ? 1000 : 1) : null, size = d ? [d[1], d[2], d[3]].map((x) => Number(x) / (/mm/i.test(d[4]!) ? 10 : 1)).sort((a, b) => b - a) : null, over = [kg !== null && kg > 2 ? `the weight of ${kg} kg is over 2 kg` : '', size && size.some((x, i) => x > [45, 35, 16][i]!) ? `${size.join(' x ')} cm does not fit in 45 x 35 x 16 cm` : ''].filter(Boolean), open = [kg === null ? 'the weight' : '', size ? '' : 'the size'].filter(Boolean);
