@@ -333,6 +333,8 @@ export const lineSum = (s: string): Answer | null => {
 const small = (n: number) => `$${n.toLocaleString('en-US', n < 0.01 ? { maximumSignificantDigits: 5 } : n < 1 ? { maximumFractionDigits: 6 } : { maximumFractionDigits: 2 })}`;
 /** The one coin that a question names. Code finds it, so a busy model cannot lose it. Two coins are no answer. */
 export const coinIn = (s: string): string | null => {
+  // "WBTC, as a separate asset from native Bitcoin": the second name only says what is not meant.
+  s = s.replace(/\bwrapped (?:bitcoin|btc)\b(?:\s*(?:,\s*(?:ticker|symbol)?|\()\s*WBTC\b\)?)?/gi, 'WBTC'); if (/\bWBTC\b/.test(s)) s = s.replace(/\b(?:separate(?:ly)?|distinct|apart|not|unlike|rather than|instead of)\b(?:\s+(?!and\b|or\b|is\b|what\b|how\b)[a-z]+){0,4}\s+(?:bitcoin|btc)\b(?!\s*['’]s\b)/gi, ' ');
   if (/\b(?:wrapped|staked|bridged|restaked|synthetic)\b/i.test(s)) return null;
   let rest = s.replace(/\b(?:in|to|into)\s+(?:USD[CT]|USD|dollars|tether)\b/gi, ' '); const hit = new Set<string>();
   for (const [code, n] of Object.entries(COINS).flatMap(([c, f]) => f.names.map((x) => [c, x] as const)).sort((a, b) => b[1].length - a[1].length)) rest = rest.replace(new RegExp(`(?<![\\w-])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?(?![\\w-])`, 'gi'), (m) => { if (/^\p{Ll}/u.test(m) && !/^(?:bitcoin|ethereum|ether|solana|dogecoin|toncoin|litecoin|ripple|cardano)/i.test(m)) return m; hit.add(code); return ' '; });
@@ -423,6 +425,12 @@ export async function subject(question: string, ask: Ask): Promise<string[]> {
 export const titled = (said: string, terms: string[]): string[] => {
   const names = namesIn(said).filter((n) => /\s/.test(n) && !/\b(?:Wikipedia|Google|Wikidata|Internet)\b/i.test(n) && !/^(?:Could|Would|Please|My|Our|We|In|For)\b/.test(n)); if (!terms.length || names.length !== 1 || terms.some((t) => t.toLowerCase().includes(names[0]!.toLowerCase()) || names[0]!.toLowerCase().includes(t.toLowerCase()) && /\s/.test(t))) return terms;
   return [names[0]!, ...terms].slice(0, 4);
+};
+/** "I am checking a display about the Great Barrier Reef. Could you retrieve a Wikipedia sentence identifying the Australian state ...?": the name behind "about" is the subject, and what the sentence must identify follows its verb. Empty when more than one name could be meant. */
+export const topicOf = (said: string): string[] => {
+  const ask = /\b(?:sentences?|passages?|excerpts?|statements?|quotations?|quotes?|articles?|source)\b[^.?!]{0,30}?\b(?:identifying|naming|stating|giving|describing|confirming|showing|explaining|(?:that|which) (?:identif|nam|stat|giv|describ|confirm|show|explain|say)\w*)\s+([^.?!,;]{4,120})/i.exec(said); if (!ask || !/\bWikipedia\b/i.test(said) || /\bnot\s+(?:about|on|for)\b|n['’]t\s+(?:about|on)\b/i.test(said)) return [];
+  const names = [...new Set([...said.matchAll(/\b(?:about|on|regarding|concerning|for|of)\s+(?:the\s+|an?\s+)?(\p{Lu}[\p{L}'’-]+(?:\s+(?:(?:of|the|de|la|and)\s+)?\p{Lu}[\p{L}'’-]+){0,4})/gu)].map((m) => m[1]!.replace(/['’]s$/, '')))].filter((n) => !/^(?:Wikipedia|Google|English|Internet|I|January|February|March|April|May|June|July|August|September|October|November|December)\b/.test(n)); if (names.length !== 1) return [];
+  return [names[0]!, ...new Set(ask[1]!.split(/[^\p{L}\p{N}-]+/u).filter((w) => w.length > 4 && !/^(?:which|whose|where|there|their|these|those|about|exact|original|being|first)$/i.test(w) && !names[0]!.toLowerCase().includes(w.toLowerCase())))].slice(0, 4);
 };
 /** "Nepal's national flag": the one name of the question says what the page is about. Without it, each flag would do. */
 export const nameFirst = (said: string, terms: string[]): string[] => {
@@ -814,7 +822,7 @@ export class Checker {
     else if (pathname === '/code') a = await code({ question: q.get('question') ?? '' }, asker(this.env.AI));
     else if (pathname === '/task') a = await task({ task: q.get('task') ?? '' }, asker(this.env.AI));
     else if (pathname === '/evidence') a = await evidence({ question: q.get('question') ?? '', terms: await subject(q.get('question') ?? '', this.ask) });
-    else if (pathname === '/search') { const said = (q.get('query') ?? q.get('question') ?? '').replace(/(?<=[.?!]\s+)(?:(?:many |kind |best )?(?:thanks|thank you|cheers|regards)(?: (?:all|in advance|so much))?[\s.!,]*)+$/i, '').trim(), t = said.trim().split(/\s+/).length > 14 && (!q.get('query')?.trim() || /\?|\b(?:please|could you|can you|I am|I'm|I need|for a|for my)\b/i.test(said)) ? nameFirst(said, titled(said, await subject(said, this.ask))) : []; a = await search({ query: said, terms: t }, undefined, undefined, undefined, this.ask); }
+    else if (pathname === '/search') { const said = (q.get('query') ?? q.get('question') ?? '').replace(/(?<=[.?!]\s+)(?:(?:many |kind |best )?(?:thanks|thank you|cheers|regards)(?: (?:all|in advance|so much))?[\s.!,]*)+$/i, '').trim(), t = said.trim().split(/\s+/).length > 14 && (!q.get('query')?.trim() || /\?|\b(?:please|could you|can you|I am|I'm|I need|for a|for my)\b/i.test(said)) ? nameFirst(said, titled(said, await subject(said, this.ask).then((x) => (x.length ? x : topicOf(said))))) : []; a = await search({ query: said, terms: t }, undefined, undefined, undefined, this.ask); }
     else if (pathname === '/lock') a = lock({ question: q.get('question') ?? '', booking: get('booking') });
     else if (pathname === '/liveness') a = liveness({ question: q.get('question') ?? '', session: get('session') });
     else if (pathname === '/voice') { const w = get('question'); a = voice({ text: q.get('text') ?? '', question: q.get('question') ?? '' }); if (!get('text') && asksAboutVoice(w)) a = await plain(pathname, w, a, this.ask); }

@@ -35,7 +35,7 @@ export async function valueAt(feed: Feed, at: number, call = rpc): Promise<{ val
 }
 const NUM = '\\$?\\s*(\\d[\\d,]*(?:\\.\\d+)?)\\s*(k|m|thousand|million)?\\b';
 export type Bet = { coin: string; up: boolean; equal: boolean; level: number; at: number | null; touch: boolean; from: number | null; past: boolean; not: boolean; until?: number; same?: boolean };
-const coinIn = (t: string) => Object.entries(COINS).find(([s, c]) => new RegExp(`(?<![\\w-])${s}(?![\\w-])`).test(t) || c.names.some((n) => n !== 'gram' && new RegExp(`(?<![\\w-])${n}(?![\\w-])`, 'i').test(t)))?.[0];
+const coinIn = (said: string, t = said.replace(/\bwrapped (?:bitcoin|btc)\b/gi, 'WBTC')) => Object.entries(COINS).find(([s, c]) => new RegExp(`(?<![\\w-])${s}(?![\\w-])`).test(t) || c.names.some((n) => n !== 'gram' && new RegExp(`(?<![\\w-])${n}(?![\\w-])`, 'i').test(t)))?.[0];
 /** "Did BTC close above $100k on 2026-12-25?" */
 export function bet(text: string, now: number): Bet | null {
   const t = ` ${text} `, coin = coinIn(t), m = new RegExp(`\\b(above|over|exceed(?:ed)?|higher than|greater than|more than|at least|at or above|below|under|lower than|less than|at most|at or below|hit|hits|reach(?:ed)?|touch(?:ed)?|cross(?:ed)?|pass(?:ed)?|top(?:ped)?)\\s+${NUM}`, 'i').exec(t); if (!coin || !m) return null;

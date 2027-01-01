@@ -34,6 +34,8 @@ export const COINS: Record<string, Feed & { names: string[] }> = {
   OP: { chain: 'Arbitrum', address: '0x205aaD468a11fd5D34fA7211bC6Bad5b3deB9b98', beat: 86400, move: 0.5, names: ['optimism'] },
   HYPE: { chain: 'Arbitrum', address: '0xf9ce4fE2F0EcE0362cb416844AE179a49591D567', beat: 86400, move: 0.5, names: ['hyperliquid'] },
   ZEC: { chain: 'Arbitrum', address: '0x21082CA28570f0ccfb089465bFaEfDc77b00D367', beat: 86400, move: 0.5, decimals: 18, names: ['zcash'] },
+  // Wrapped Bitcoin has a price of its own, so this is its own feed and not the one of BTC.
+  WBTC: { chain: 'Polygon', address: '0xDE31F8bFBD8c84b5360CFACCa3539B938dd78ae6', beat: 300, move: 0.1, names: ['wrapped bitcoin', 'wrapped btc'] },
   // For each of these, the name, the decimals and a fresh value were read on the chain on 1 January 2027.
   FIL: { chain: 'BNB Chain', address: '0x448868F78f0Bab080fd31BdE838225d472378dbE', beat: 900, move: 0.3, decimals: 18, names: ['filecoin'] },
   PEPE: { chain: 'Arbitrum', address: '0x02DEd5a7EDDA750E3Eb240b54437a54d57b74dBE', beat: 3600, move: 0.5, decimals: 18, names: [] },

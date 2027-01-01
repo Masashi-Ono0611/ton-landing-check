@@ -34,7 +34,7 @@ export const first = (s: string): string => {
   return s.slice(Math.max(0, from), s.lastIndexOf('}') + 1);
 };
 export const asker = (ai: Ai | undefined): Ask => async (rules, text, need, effort = 'low') => {
-  if (!ai) throw new UpstreamError('no language model');
+  if (!ai) throw new Silent('no language model');
   let last = ''; const began = Date.now();
   for (const [model, extra, seconds] of [FIRST[effort], SECOND, THIRD[effort]]) {
     // Two broken replies that came quickly leave time for a third model.

@@ -2,6 +2,7 @@ import { barredBy } from './terms.ts';
 import type { Answer } from './errors.ts';
 import { dates } from './ontime.ts';
 import { moment, resolve, type Cities } from './place.ts';
+import { twoEnds } from './reckon.ts';
 
 /*
  * Requests that carry all their facts: an outage list with a credit table, a bill with tax and shipping, two holds with two ends.
@@ -110,7 +111,7 @@ export async function ruled(path: string, s: string, load: () => Promise<Cities>
     case '/returns': return shopTerms(s);
     case '/tx-risk': return secret(s);
     case '/evidence': return harmful(s);
-    case '/lock': return /\bheld for\b|\bon hold for\b|\breserved for\b|\bkept for\b/i.test(s) ? twoHolds(s, await load(), now) : null;
+    case '/lock': return /\bheld for\b|\bon hold for\b|\breserved for\b|\bkept for\b/i.test(s) ? twoHolds(s, await load(), now) : (s.match(/\b(?:until|till|valid to|expires? at|ends? at)\b/gi) ?? []).length === 2 ? twoEnds(s, await load(), now) : null;
     default: return null;
   }
 }

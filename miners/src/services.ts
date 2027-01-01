@@ -485,7 +485,7 @@ function pooled(sides: Side[], pool: string, dex: string, meta: object, chainNam
   const { usd, method } = value;
   const pair = sides.map((s) => s.symbol ?? s.address).join('/');
   return { liquidity_usd: Math.round(usd * 100) / 100, pool, pool_name: pair, pool_type: dex, reserves: sides, method, ...meta,
-    answer: `The ${pair} pool ${pool} (${dex}) on ${chainName} holds about $${usd.toLocaleString('en-US', { maximumFractionDigits: 0 })} of total liquidity: ${sides.map((s) => `${s.amount} ${s.symbol ?? s.address}${s.usd === null ? '' : ` (about $${s.usd.toLocaleString('en-US', { maximumFractionDigits: 0 })})`}`).join(' and ')}. ${dex === 'constant-product pool' && sides.length === 2 && sides.filter((s) => s.usd === null).length === 1 ? `Both sides of such a pool have the same value, so the ${sides.find((s) => s.usd === null)!.symbol ?? 'other side'} is worth about $${(usd / 2).toLocaleString('en-US', { maximumFractionDigits: 0 })} too. ` : ''}USDC, USDT and DAI are counted at $1.${sides.some((s) => isBridged(chainName, s.address)) ? ' The USDC here is the older, bridged one, which we also count at $1.' : ''}${sides.some((s) => s.usd !== null && !/^(?:USDC|USDT|DAI)$/.test(s.symbol ?? '')) ? ` The other prices come from ${chainName === 'bsc' ? 'the WBNB/USDT pair of PancakeSwap' : 'the deepest Uniswap v3 pool of each token against USDC or ether'}, at the same block. The amounts are in whole tokens, with the decimals of each contract.` : ''}${/concentrated/.test(dex) ? ' This is everything that the pool holds. Only a part of it is active at the price of now.' : ''}${'block' in meta && 'as_of' in meta ? ` Read at block ${meta.block} (${meta.as_of}).` : ''}` };
+    answer: `The ${pair} pool ${pool} (${dex}) on ${chainName} holds about $${usd.toLocaleString('en-US', { maximumFractionDigits: 0 })} of total liquidity: ${sides.map((s) => `${s.amount} ${s.symbol ?? s.address}${s.usd === null ? '' : ` (about $${s.usd.toLocaleString('en-US', { maximumFractionDigits: 0 })})`}`).join(' and ')}. ${dex === 'constant-product pool' && sides.length === 2 && sides.filter((s) => s.usd === null).length === 1 ? `Both sides of such a pool have the same value, so the ${sides.find((s) => s.usd === null)!.symbol ?? 'other side'} is worth about $${(usd / 2).toLocaleString('en-US', { maximumFractionDigits: 0 })} too. ` : ''}USDC, USDT and DAI are counted at $1.${sides.some((s) => isBridged(chainName, s.address)) ? ' The USDC here is the older, bridged one, which we also count at $1.' : ''}${sides.some((s) => s.usd !== null && !/^(?:USDC|USDT|DAI)$/.test(s.symbol ?? '')) ? ` The other prices come from ${chainName === 'bsc' ? `${sides.some((s) => s.symbol === 'WBNB' && s.usd !== null) ? 'the WBNB/USDT pair of PancakeSwap v2' : ''}${sides.some((s) => s.symbol === 'WBNB' && s.usd !== null) && sides.some((s) => s.usd !== null && !/^(?:WBNB|USDC|USDT|DAI)$/.test(s.symbol ?? '')) ? ' and, for the other token, ' : ''}${sides.some((s) => s.usd !== null && !/^(?:WBNB|USDC|USDT|DAI)$/.test(s.symbol ?? '')) ? 'its deepest PancakeSwap v3 pool against USDT' : ''}` : 'the deepest Uniswap v3 pool of each token against USDC or ether'}, at the same block. The amounts are in whole tokens, with the decimals of each contract.` : ''}${/^(?:constant-product|concentrated-liquidity) pool$/.test(dex) && chainName !== 'TON' && sides.length === 2 && sides.every((s) => s.symbol) ? ` In the contract ${sides[0]!.symbol} is token0 and ${sides[1]!.symbol} is token1.` : ''}${/concentrated/.test(dex) ? ' This is everything that the pool holds. Only a part of it is active at the price of now.' : ''}${'block' in meta && 'as_of' in meta ? ` Read at block ${meta.block} (${meta.as_of}).` : ''}` };
 }
 
 /** sqrtPriceX96 to token1 per token0, in whole tokens. */
@@ -521,8 +521,7 @@ async function constantProductReserves(client: PublicClient, pool: Hex, chain: s
   return [reserves[0], reserves[1]];
 }
 
-async function bestV3Pool(client: PublicClient, chain: string, a: Hex, b: Hex, fees: number[], blockNumber: bigint): Promise<Hex | null> {
-  const factory = EVM[chain].v3Factory;
+async function bestV3Pool(client: PublicClient, chain: string, a: Hex, b: Hex, fees: number[], blockNumber: bigint, factory: Hex | undefined = EVM[chain].v3Factory): Promise<Hex | null> {
   if (!factory) return null;
   const found = await Promise.all(fees.map(async (fee) => {
     const pool = await client.readContract({ address: factory, abi: ABI, functionName: 'getPool', args: [a, b, fee], blockNumber });
@@ -548,12 +547,18 @@ async function priceUsd(client: PublicClient, chain: string, t: Erc20, blockNumb
 
 const ACTIVE = parseAbi(['function liquidity() view returns (uint128)']);
 /** The price of any token from its deepest Uniswap v3 market against USDC or ether. A thin market is no price, because anybody can move it. */
-const THIN = 100_000;
+const THIN = 100_000, PANCAKE_V3: Hex = '0x0BFbCF9fa4f9C56B0F40a671Ad40E0805A091865';
 async function marketUsd(client: PublicClient, chain: string, t: Erc20, blockNumber: bigint): Promise<number | null> {
   if (isStable(chain, t.address)) return 1;
   // BNB Chain has no Uniswap factory here: BNB gets its price from the WBNB/USDT pair of PancakeSwap v2. Both coins have 18 decimals.
   if (chain === 'bsc') {
-    const { WBNB, USDT } = TOKENS.bsc!; if (t.address.toLowerCase() !== WBNB!.toLowerCase()) return null;
+    const { WBNB, USDT } = TOKENS.bsc!;
+    // Another token gets its own price from its deepest PancakeSwap v3 pool against USDT, and not from the pool that is asked about.
+    if (t.address.toLowerCase() !== WBNB!.toLowerCase()) {
+      const usdt: Erc20 = { address: USDT as Hex, decimals: 18, symbol: 'USDT' }, pool = await bestV3Pool(client, chain, t.address, usdt.address, [100, 500, 2500, 10000], blockNumber, PANCAKE_V3); if (!pool) return null;
+      const first = BigInt(t.address) < BigInt(usdt.address), [active, raw, p] = await Promise.all([client.readContract({ address: pool, abi: ACTIVE, functionName: 'liquidity', blockNumber }), client.readContract({ address: usdt.address, abi: ABI, functionName: 'balanceOf', args: [pool], blockNumber }), v3Price(client, pool, first ? t : usdt, first ? usdt : t, blockNumber)]);
+      return active === 0n || !p || amountOf(raw, 18) < THIN ? null : first ? p : 1 / p;
+    }
     const held = (token: string) => client.readContract({ address: token as Hex, abi: ABI, functionName: 'balanceOf', args: ['0x16b9a82891338f9bA80E2D6970FddA79D1eb0daE'], blockNumber }), [usd, bnb] = await Promise.all([held(USDT!), held(WBNB!)]), depth = amountOf(usd, 18);
     return depth >= THIN && bnb > 0n ? depth / amountOf(bnb, 18) : null;
   }

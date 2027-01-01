@@ -13,6 +13,8 @@ import { aitext } from '../src/records.ts';
 import { sanctions, type Lists } from '../src/sanctions.ts';
 import { scan } from '../src/scan.ts';
 import { caption } from '../src/senses.ts';
+import { numbersIn, targetIn } from '../src/uptime.ts';
+import { settle } from '../src/books.ts';
 import { wash } from '../src/wash.ts';
 import { signup } from '../src/signup.ts';
 import { stock } from '../src/stock.ts';
@@ -150,3 +152,18 @@ it('keeps the "al-" of a name, so that Saif al-Adel is not taken for somebody ca
   expect(at('Tina Brown')).toEqual([]); expect(at('Omer Hassan')).toEqual(['1']); expect(at('Wali Khan')).toContain('2'); expect(at('M. I Khan')).toContain('3');
   for (const q of ['We received an offer from Blue Lantern Bakery Ltd. Is that name on the US OFAC SDN list?', 'Our supplier is Nordic Pine Furniture Co. What does the EU consolidated list say?']) expect(ask(q)).toMatch(/^No: "(?:Blue Lantern Bakery Ltd|Nordic Pine Furniture Co)\.?"/);
 }, 30_000);
+it('reads a target and a debt in other words', () => {
+  for (const [q, want] of [['101 minutes of outage in 28 days: does that satisfy a 99.5% availability agreement?', '99.5'], ['The contract says 99.9%. We had 20 minutes of downtime in 30 days. Was it met?', '99.9'], ['Our uptime was 99.7% this month. Is that good?', ''], ['Is three nines enough?', '99.9']] as const) expect(targetIn(q)).toBe(want);
+  for (const [q, met] of [['111 minutes of outage in 14 days: does that satisfy a 99.5% availability agreement?', false], ['In a 90-day period the service had 12 minutes of downtime. The contract says 99.99%. Was the target met?', true], ['In a 31-day period the service had 45 minutes of downtime. The agreement requires 99.95%. Was it met?', false]] as const) expect(numbersIn(q, q)).toMatchObject({ compliant: met });
+  expect(credit({ question: 'I earn $8,950 a month before tax and pay $2,410 a month on debts. What DTI is that?' }).answer).toMatch(/^Debt to income is 26\.9%/);
+  expect(credit({ question: 'I earn $6,000 a month before tax and pay $1,200 each month towards my debts. What is my ratio of debt to income?' }).answer).toMatch(/20%/);
+});
+it('holds an invoice against its order when nothing is said about the delivery', () => {
+  const q = (n: string) => `Our purchase order was for 9 chairs at $120.00 each plus 10% tax. The invoice asks for $${n}. Does the invoice match the order?`;
+  expect(settle(q('1,188.00'))).toMatchObject({ verified: true }); expect(settle(q('1,188.00'))!.answer).toMatch(/^Yes, the invoice matches the order: USD 1,188\.00/);
+  expect(settle(q('1,198.00'))).toMatchObject({ verified: false, discrepancy: 10 }); expect(settle(q('1,198.00'))!.answer).toMatch(/^No, the invoice does not match the order\. Pay USD 1,188\.00/);
+  expect(settle('I ordered 10 chairs at $20 each. The invoice is $250. Was I overcharged?')!.answer).toMatch(/^The invoice does not match the order\. Pay USD 200\.00/);
+  for (const t of ['We ordered 100 chairs at $50 each, then cancelled 50. The invoice is $5,000. Is it correct?', 'We ordered 10 boxes at $20 each plus VAT of 20%. The invoice is $200. Is it correct?', 'I ordered 10 chairs at $20 each. The invoice is $200 for tables. Does it match the order?']) expect(settle(t)).toBeNull();
+  expect(settle('I ordered 10 chairs at $20 each. The invoice is $200 for chairs. Does it match the order?')).toMatchObject({ verified: true });
+  for (const t of [q('1,188.00').replace('The invoice', 'Two are missing. The invoice'), q('1,188.00').replace('The invoice', 'Freight is $30. The invoice'), q('1,188.00').replace('Does the invoice match the order?', 'What is the tax rate?')]) expect(settle(t)).toBeNull();
+});

@@ -25,8 +25,8 @@ describe('price', () => {
       ['ton', 'TON'], ['GRAM', 'TON'], ['Toncoin', 'TON'], ['What is the price of Gram?', 'TON'], ['link', 'LINK']] as const) expect(coin(t), t).toBe(s);
   });
   it('does not take a look-alike for the coin', async () => {
-    for (const t of ['WBTC', 'stETH', 'BTC.b', 'BTC-PERP', 'BTC/USDT', 'FOO', '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599']) expect(await ask(t), t).toMatchObject({ status: 'not_covered', price_usd: null });
-    for (const t of ['price of baby doge coin', 'wrapped bitcoin', 'staked ETH', 'Bitcoin SV', 'Tether Gold', 'price of BONK on Solana', 'the gas price of Ethereum', 'market cap of BTC', 'all-time high of BTC', 'a ton of steel', 'the coin near me', 'BTC 0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599']) expect(() => coin(t), t).toThrow();
+    for (const t of ['cbBTC', 'stETH', 'BTC.b', 'BTC-PERP', 'BTC/USDT', 'FOO', '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599']) expect(await ask(t), t).toMatchObject({ status: 'not_covered', price_usd: null });
+    for (const t of ['price of baby doge coin', 'wrapped ether', 'staked ETH', 'Bitcoin SV', 'Tether Gold', 'price of BONK on Solana', 'the gas price of Ethereum', 'market cap of BTC', 'all-time high of BTC', 'a ton of steel', 'the coin near me', 'BTC 0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599']) expect(() => coin(t), t).toThrow();
   });
   it('reads Ethereum Classic as a coin of its own, and a code that is also a word only in capitals', () => { expect(coin('Ethereum Classic')).toBe('ETC'); expect(coin('price of Filecoin')).toBe('FIL'); expect(coin('XMR')).toBe('XMR'); expect(coin('What is the price of SAND?')).toBe('SAND'); for (const t of ['price of sand', 'the price of a cake', 'what is the price of the dash']) expect(() => coin(t), t).toThrow(); });
   it('refuses a quantity', () => { for (const t of ['how much are 2 BTC worth?', '0.1 BTC', '1.1 BTC', '1k BTC', '1 million BTC', 'price of $5 of BTC']) expect(() => coin(t), t).toThrow(); });
