@@ -3,6 +3,7 @@ import { clean, type Answer } from './errors.ts';
 import { dates } from './ontime.ts';
 import { toldEvents } from './parcel.ts';
 import { missingInclude, monthsApart } from './apart.ts';
+import { oldest, spfPair, volume } from './yours.ts';
 import { clauseDue } from './clause.ts';
 import { disruptions, dmarcOf, freeUnits, lineByLine, noticeDue, overdueDays, paydays, raised, twoLimits } from './limits.ts';
 import { coinsOf } from './pairs.ts';
@@ -90,9 +91,13 @@ export function allowance(s: string): Answer | null {
   if (/0x[0-9a-f]{6}/i.test(s) || /\b(?:unlimited|infinite|max(?:imum)?|permit2?|revoked?|already spent|second|another|twice|each|per|increase\w*|existing|current)\b/i.test(s)) return null;
   const N = String.raw`(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s?([A-Z][A-Za-z]{1,7})\b`, all = [...s.matchAll(new RegExp(N, 'g'))].map((m) => ({ n: Number(m[1]!.replace(/,/g, '')), coin: m[2]!, before: s.slice(Math.max(0, m.index - 70), m.index) }));
   if (all.length !== 2 || all[0]!.coin !== all[1]!.coin) return null;
-  const may = all.filter((x) => /\b(?:approv\w+|allowance|allow\w*|spending (?:cap|limit)|authori[sz]\w+)\b[^.?!]*$/i.test(x.before)), use = all.find((x) => x !== may[0]); if (!may.length || !use || !/\b(?:deposit\w*|swap\w*|pay\w*|spend\w*|send\w*|stak\w+|supply\w*|buy\w*|transfer\w*|use)\b[^.?!]*$/i.test(use.before)) return null;
+  const may = all.filter((x) => /\b(?:approv\w+|allowance|allow\w*|spending (?:cap|limit)|authori[sz]\w+)\b[^.?!]*$/i.test(x.before)), use = all.find((x) => x !== may[0]); if (!may.length || !use || !/\b(?:deposit\w*|swap\w*|pay\w*|spend\w*|send\w*|stak\w+|supply\w*|buy\w*|transfer\w*|use|recover\w*|claim\w*|unlock\w*)\b[^.?!]*$/i.test(use.before)) return null;
   const cap = all[0]!.n > all[1]!.n ? all[0]! : all[1]!, pay = cap === all[0] ? all[1]! : all[0]!; if (!may.includes(cap) || pay.n <= 0) return null;
+  // "Unlock my collateral by paying 100 USDC" goes the other way.
+  if (/\b(?:recover|claim|unlock)\w*\b[^.?!]*$/i.test(use.before) && /\b(?:pay\w*|repay\w*|deposit\w*|stak\w+|fees?|send\w*|I approved|already)\b/i.test(s)) return null;
   const say = (n: number) => `${n.toLocaleString('en-US', { maximumFractionDigits: 8 })} ${cap.coin}`, times = cap.n / pay.n, left = Number((cap.n - pay.n).toFixed(8)); if (times < 2) return null;
+  // Tokens that come in use up nothing of an allowance, and nobody needs one to send them.
+  if (/\b(?:recover|claim|unlock)\w*\b[^.?!]*$/i.test(use.before)) return { status: 'assessed', risk_level: 'high', allowance: cap.n, token: cap.coin, source: 'the amounts in the question', as_of: new Date().toISOString(), answer: `High risk: do not sign it. The approval lets the other side take up to ${say(cap.n)} of yours, and you are told to get only ${say(pay.n)}. Nobody needs an approval of your money to send money to you: this is the way of a well-known fraud. What you receive uses up nothing of the allowance, so the whole ${say(cap.n)} stays open, now and later, until you set it to 0. If you signed it already, set the allowance for that address to 0 at once. Never give a recovery phrase or a private key to a service. We did not see the transaction: this rests on the amounts that you give.` };
   return { status: 'assessed', risk_level: times >= 10 ? 'high' : 'medium', allowance: cap.n, payment: pay.n, allowance_left: left, token: cap.coin, source: 'the amounts in the question', as_of: new Date().toISOString(), answer: `${times >= 10 ? 'High' : 'Medium'} risk for what it is needed for: the limit is not unlimited, but it is ${Number(times.toFixed(1)).toLocaleString('en-US')} times the payment. The approval lets the contract take up to ${say(cap.n)}, and you need ${say(pay.n)}. After that payment ${say(left)} stay approved, until they are used or you change the limit. In that time the contract, or somebody who takes control of it, can take that much without asking again, as far as your wallet holds it. An approval alone moves nothing, and it is no proof that the platform is dishonest. Safer: approve only ${say(pay.n)}, or set the limit to 0 after the payment. Check the address of the contract (the spender) and the token before you sign. We did not see the transaction: this rests on the amounts that you give.` };
 }
 /** "12 minutes counted at 25% severity" and a complete outage: both ways of counting, against the target. */
@@ -139,7 +144,8 @@ export function settle(path: string, s: string, now = Date.now()): Answer | null
     case '/shipment': return landing(s, now) ?? voyage(s, now) ?? workdays(s, now) ?? transit(s, now);
     case '/parcel': case '/delivery': return transit(s, now);
     case '/liveness': return twoLimits(s);
-    case '/mail': return missingInclude(s) ?? dmarcOf(s);
+    case '/mail': return spfPair(s) ?? missingInclude(s) ?? dmarcOf(s);
+    case '/reserves': return oldest(s, now);
     case '/obligations': return clauseDue(s);
     case '/returns': return coolingOff(s, now);
     case '/air': { if (/\b(?:yesterday|last (?:night|week|month|year|summer|winter))\b/i.test(s) && !/\b(?:now|today|current\w*)\b/i.test(s)) return { status: 'not_covered', aqi: null, source: 'none', as_of: stamp(), answer: 'We give no value for a past day: we read only the air of now and keep no history. The value of now is not an answer for it. The agency of the country keeps the daily values.' }; const d = dates(s, now), t = Date.parse(iso(now)); return d.length === 1 && Math.abs(d[0]!.day - t) > DAY ? { status: 'not_covered', aqi: null, source: 'none', as_of: stamp(), answer: `We give no value for ${iso(d[0]!.day)}: ${d[0]!.day > t ? 'that day has not come, so nobody has measured it, and we make no forecast of the air' : 'we read only the air of now and keep no history'}. The value of today is not an answer for it.` } : null; }
@@ -182,6 +188,7 @@ export function after(path: string, s: string, a: Answer): Answer {
   // "Should it cap the result at 100%?"
   if (path === '/credit' && /\bcap(?:ped|s|ping)?\b[^.?!]{0,40}\b100\s?(?:%|percent)/i.test(s)) { const use = /\bused to (\d+(?:\.\d+)?)%/.exec(a.answer)?.[1], m = [...s.matchAll(/\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d\d)?/g)].map((x) => x[0]); if (use && Number(use) > 100 && m.length === 2) return lead(`Show ${use}% and do not cap it at 100%: ${m[0]} on a limit of ${m[1]} is over the limit, and a capped value would hide that.`); }
   if (path === '/obligations') { const n = noticeDue(s); if (n) return lead(n.say, { notice_in_time: n.ok }); const o = overdueDays(s); if (o) return lead(o.say, { overdue_days: o.days, amount_due: o.sum }); }
+  if (path === '/carrier') a = volume(s, a);
   // "Please show the calculation": the three sides of the box stand in the question.
   if (path === '/carrier' && /length plus girth is \d/.test(a.answer) && !/ x \(/.test(a.answer)) { const m = [...s.matchAll(/(\d+(?:\.\d+)?)\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)[\s-]*(?:inch(?:es)?|in)\b/gi)], d = m.length === 1 ? m[0]!.slice(1, 4).map(Number).sort((x, y) => y - x) : []; if (d.length) { const g = 2 * (d[1]! + d[2]!); a = { ...a, answer: a.answer.replace(/(length plus girth is )(\d+(?:\.\d+)?)( in\b)/, (all: string, x: string, n: string, z: string) => (Math.abs(Number(n) - d[0]! - g) < 1 ? `${x}${d[0]} + 2 x (${d[1]} + ${d[2]}) = ${n}${z}` : all)) }; } }
   if (path === '/quote' && typeof a.difference_percent === 'number') { const m = /\b(?:accept|allow|tolerate|limit(?: is| of)?|maximum(?: is| of)?|max|up to|at most|no more than|within)\b[^.?!\d]{0,20}(\d{1,2}(?:\.\d+)?)\s*(?:%|per ?cent)/i.exec(s); if (m && typeof a.within_limit !== 'boolean') { const ok = Math.abs(a.difference_percent) <= Number(m[1]); return lead(`${ok ? 'Within' : 'Outside'} your limit of ${m[1]}%: the quote is ${Math.abs(a.difference_percent)}% ${a.difference_percent < 0 ? 'under' : 'over'} the middle rate.`, { within_limit: ok }); } }

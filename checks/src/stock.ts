@@ -92,7 +92,7 @@ export const sharesIn = (s: string): string[] => shares(clean(s, 300));
 export async function stock(q: { ticker: string }, read: ReadFeed = readFeed(), now = Date.now()): Promise<Answer> {
   const text = clean(q.ticker, 300), as_of = new Date(now).toISOString(), s = session(now);
   if (!text) throw new InputError('Give "ticker": a US share, for example AAPL.');
-  const none = (why: string): Answer => ({ ticker: null, status: 'not_covered', price_usd: null, price_at: null, age_seconds: null, market: s.words, source: 'none', as_of, answer: `No price: ${why} We give the price now of the US shares that have a public Chainlink feed: ${Object.keys(SHARES).join(', ')}.` });
+  const none = (why: string): Answer => ({ ticker: null, status: 'not_covered', price_usd: null, price_at: null, age_seconds: null, market: s.words, source: 'none', as_of, answer: `No price: ${why} We give the price now of the US shares that have a public Chainlink feed: ${Object.keys(SHARES).join(', ')}.${/\b(?:trading|session|market|exchange)\b/i.test(text) ? ` The market now, ${as_of.slice(0, 16).replace('T', ' ')} UTC: ${s.words}.` : ''}` });
   const hit = shares(text), odd = strangers(text);
   if (hit.length > 1) return none(`the question names more than one share, ${list(hit)}. Ask about one at a time.`);
   if (!hit.length || odd.length) return none(`"${clean(odd[0] ?? text, 60)}" is not a share that we can read.`);

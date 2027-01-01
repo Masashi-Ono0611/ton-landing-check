@@ -48,7 +48,7 @@ export function readScan(text: string): Port[] {
   const out = new Map<string, Port>(), add = (p: Port) => { if (p.port > 0 && p.port < 65_536 && !out.has(`${p.port}/${p.proto}`)) out.set(`${p.port}/${p.proto}`, p); };
   const rows = [...text.matchAll(new RegExp(`(?<![\\d.])(\\d{1,5})\\s*/\\s*(tcp|udp)\\s+${STATE}\\b[ \\t]*([^\\n]*?)(?=[,;]?\\s*\\b\\d{1,5}\\s*/\\s*(?:tcp|udp)\\b|\\n|$)`, 'gi'))];
   for (const m of rows) {
-    const [, name = '', more = ''] = /^([a-z][\w?/.-]*)?\s*(.*)$/i.exec(m[4]!.trim()) ?? [];
+    const [, name = '', more = ''] = /^([a-z][\w?/.-]*)?\s*(.*)$/i.exec(m[4]!.replace(/[.;]\s+[A-Z][a-z'’]*\s[^]*\?[^]*$/, '').trim()) ?? [];
     // In a sentence the next words are no version of the program: "3306/tcp open mysql and", "443/tcp open https on our web server".
     const prep = /^(?:to|from|by)$/i.test(name); add(row(+m[1]!, m[2]!, stateOf(m[3]!), /^(?:and|or|on|in|at|but|with|to|from|for|is|are|was|were|by|which|that)$/i.test(name) ? '' : name, prep || /^(?:and|or|on|in|at|but|with|while|for|to|is|are|was|were|from|which|that)\b/i.test(more) ? '' : more.replace(/[,;]?\s+\b(?:and|but|on (?:our|my|the|a|this))\b.*$/i, '')));
   }
@@ -72,6 +72,8 @@ export function readScan(text: string): Port[] {
 
 /** The ports that a policy in the text allows. Null: no policy stands there. */
 export function allowedIn(text: string): { list: string[]; fits(p: Port): boolean; rest: string; wide: string[] } | null {
+  // "approved solely for encrypted web administration on TCP 443"
+  text = text.replace(/\b(?<!not )(?:approved|authori[sz]ed|cleared)\s+(?:solely|only|exclusively)\s+for\s+(?:(?!on\b|over\b|via\b)[a-z][\w-]*\s+){1,5}(?:on|over|via)\s+(tcp|udp)\s+(?:port\s+)?(\d{1,5})(?=[.;]|\s*$)/i, (_, p: string, n: string) => `allows only ${p.toLowerCase()} ${n}`);
   // "approved for HTTPS on TCP 443 and metrics collection on TCP 9090", and the question asks what is outside of it
   if (/\b(?:outside|beyond|violat\w*|compl(?:y|ies|iant|iance)|not approved|unapproved|exceptions?|extra|unexpected|remov(?:e|al|ed|ing))\b/i.test(text)) text = text.replace(/\b(?<!not )(?:(?:approved|authori[sz]ed|cleared)\s+(?:only\s+)?for|permits|allows)\s+((?:[a-z][\w-]*\s+){1,4}?(?:on|over|via)\s+(?:tcp|udp)\s+(?:port\s+)?\d{1,5}(?:\s*(?:,\s*(?:and\s+)?|and\s+)(?:[a-z][\w-]*\s+){1,4}?(?:on|over|via)\s+(?:tcp|udp)\s+(?:port\s+)?\d{1,5})*)/i, (_, l: string) => `allows only ${[...l.matchAll(/(tcp|udp)\s+(?:port\s+)?(\d{1,5})/gi)].map((m) => `${m[1]!.toLowerCase()} ${m[2]}`).join(' and ')}`);
   const m = /(?<!\b(?:not|never|don't|doesn't|no)\s+)\b(?:allow(?:s|ed|ing)?|permit(?:s|ted|ting)?)\b(?:\s+(?:only|ports?|inbound|open|are|is|just))*\s*:?\s*((?:(?:(?:tcp|udp)\s+)?(?:ports?\s+)?\d{1,5}(?:\s*\/\s*(?:tcp|udp))?(?:\s*\([^)]*\))?(?:\s+for\s+(?:[a-z-]+\s?){1,4}?)?(?:\s+from\s+(?:the\s+|our\s+)?[a-z][\w-]*(?:\s+(?!and\b)[a-z][\w-]*){0,3})?\s*(?:,\s*(?:and\s+)?|and\s+|&\s*)?)+)/i.exec(text) ?? /\bonly\s+(?:ports?\s+)?((?:\d{1,5}(?:\s*(?:,|and|&)\s*)*)+)\s*(?:is|are|may be|should be|must be)?\s*(?:allowed|permitted|open)/i.exec(text) ?? /\b(?:policy|rule)\b(?:\s+(?:is|says))?\s*:?\s*only\s+(?:ports?\s+)?((?:\d{1,5}(?:\s*\/\s*(?:tcp|udp))?(?:\s*(?:,|and\b|&)\s*)*)+)(?=[.;,]|\s|$)/i.exec(text) ?? APPROVED.exec(text);
