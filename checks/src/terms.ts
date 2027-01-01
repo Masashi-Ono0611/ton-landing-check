@@ -80,6 +80,7 @@ export function creditOnly(t: string): { applies: boolean | null; what: string; 
 }
 /** "Refunds incur a 12% restocking fee with a minimum charge of $18. My unused $100 pen": the days come from the rule below, and the sum from here. */
 export function returnTerms(asked: string, now = Date.now()): Answer | null {
+  asked = asked.replace(/(?<=\b(?:reduced by|reduce by|less|minus|deducts?|deducting|withholds?|keeps?|retains?|charges?|costs?|take off|takes off)\s(?:an?\s)?)(\d{1,2}(?:\.\d+)?)\s?%\s+of\s+(?:the\s+|its\s+)?((?:purchase\s+|original\s+|item\s+)?(?:price|cost|value))\s+(?:plus|and)\s+([$€£]\s?\d+(?:\.\d{1,2})?)\s+(?:for\s+)?(?:return\s+shipping|return\s+postage|(?:a\s+|the\s+)?return\s+label|processing|handling)\b(?:\s+(?:fee|charge|costs?))?/i, '$3 handling fee plus $1% of the $2');
   const both = /([$€£])\s?(\d+(?:\.\d{1,2})?)\s+(?:processing|handling|return|restocking|admin\w*)\s+(?:fee|charge)\s+(?:plus|and)\s+(\d{1,2}(?:\.\d+)?)\s?%\s+of\s+(?:the\s+|its\s+)?(?:purchase\s+|original\s+|item\s+)?(?:price|cost|value)\b/i.exec(asked);
   if (both) {
     const a = returnDays(asked.replace(both[0], 'nothing'), now), sums = [...asked.replace(both[0], ' ').matchAll(/([$€£])\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d,.]*\d)/g)]; if (!a || a.returnable !== true || sums.length !== 1 || sums[0]![1] !== both[1] || /%/.test(asked.replace(both[0], ' ')) || /\b(?:two|three|four|several|each|credit|voucher|minimum|maximum|waived)\b/i.test(asked)) return null;
