@@ -198,7 +198,16 @@ export function parseTypes(text: string, name: string): { type: string; name: st
   });
 }
 
+/** The reverse name of an IPv6 address: each of its 32 hex digits, the last one first. Null when the text is no such address. */
+export function reverse6(text: string): string | null {
+  const t = text.trim().replace(/^\[|\]$/g, '').toLowerCase(); if (!/^[0-9a-f:]{2,39}$/.test(t) || (t.match(/:/g) ?? []).length < 2) return null;
+  const halves = t.split('::'); if (halves.length > 2) return null;
+  const [a, b] = halves.map((h) => (h ? h.split(':') : [])) as [string[], string[] | undefined], missing = 8 - a.length - (b?.length ?? 0);
+  if ([...a, ...(b ?? [])].some((g) => !/^[0-9a-f]{1,4}$/.test(g)) || (b ? missing < 1 : missing !== 0)) return null;
+  return `${[...a, ...Array<string>(b ? missing : 0).fill('0'), ...(b ?? [])].map((g) => g.padStart(4, '0')).join('').split('').reverse().join('.')}.ip6.arpa`;
+}
 export function hostOf(text: string): string {
+  const six = reverse6(text); if (six) return six;
   const t = text.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/^[^/@]*@/, '').split(/[/?#:\s]/)[0].replace(/\.$/, '');
   const ip = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(t);
   if (ip?.slice(1).some((x) => Number(x) > 255)) throw new InputError(`"${t}" is not an IP address.`);
@@ -226,7 +235,7 @@ async function ask(server: string, name: string, type: string): Promise<Reply> {
 }
 
 async function web(name: string, wanted: string): Promise<{ text: string; exists: boolean | null; records: object[]; signed: boolean; differ: string[] }> {
-  const reverse = name.endsWith('.in-addr.arpa') && !wanted.trim();
+  const reverse = /\.(?:in-addr|ip6)\.arpa$/.test(name) && !wanted.trim();
   const asks = reverse ? [{ type: 'PTR', name }] : parseTypes(wanted, name);
   const rows = await Promise.all(asks.map(async (q: { type: string; name: string; only?: RegExp; label?: string }) => {
     const both = await Promise.allSettled([ask('https://cloudflare-dns.com/dns-query', q.name, q.type), ask('https://dns.google/resolve', q.name, q.type)]);

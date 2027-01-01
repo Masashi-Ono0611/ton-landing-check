@@ -53,6 +53,19 @@ export async function node<T = string>(chain: string, method: string, params: un
 }
 export const addressIn = (word: string | null) => (word && /^0x0{24}[0-9a-f]{40}$/i.test(word) && !/^0x0+$/.test(word) ? `0x${word.slice(26)}`.toLowerCase() : null);
 
+/** The logs of many transactions, a few in one call. A receipt that a node does not give is left out, and the caller counts what came. */
+export async function receiptsOf<L>(chain: string, txs: string[]): Promise<{ tx: string; logs: L[] }[]> {
+  const url = nodesOf(chain).find((n) => !/drpc\.org/.test(n.url)); if (!url) return [];
+  const parts = Array.from({ length: Math.ceil(txs.length / 8) }, (_, i) => txs.slice(i * 8, i * 8 + 8));
+  return (await Promise.all(parts.map(async (part) => {
+    try {
+      const res = await fetch(url.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(part.map((t, id) => ({ jsonrpc: '2.0', id, method: 'eth_getTransactionReceipt', params: [t] }))), signal: AbortSignal.timeout(url.wait + 2000) });
+      const got = JSON.parse(await read(res)) as { id: number; result?: { transactionHash?: string; logs?: L[] } | null }[]; if (!Array.isArray(got)) return [];
+      return got.flatMap((g) => (g.result && Array.isArray(g.result.logs) && g.result.transactionHash === part[g.id] ? [{ tx: part[g.id]!, logs: g.result.logs }] : []));
+    } catch { return []; }
+  }))).flat();
+}
+
 /** The code of many addresses in a few calls: one run of a Worker may make 50 calls to the outside. An address without an answer is an error, and not a wallet. */
 export async function codesOf(chain: string, addresses: string[]): Promise<string[]> {
   const parts = Array.from({ length: Math.ceil(addresses.length / 15) }, (_, i) => addresses.slice(i * 15, i * 15 + 15));

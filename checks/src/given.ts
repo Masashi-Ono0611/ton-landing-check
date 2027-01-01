@@ -1,4 +1,5 @@
 import { clean, type Answer } from './errors.ts';
+import { repeated } from './again.ts';
 import { list } from './get.ts';
 import { FENCE, Silent, Spent, places, str, type Ask } from './reader.ts';
 
@@ -63,6 +64,8 @@ Rules: use no knowledge about the company, the ship or the device that is not in
   // A number must stand in the question or in our own finding, or come out of a calculation that we repeated.
   const known = numbers(`${text} ${a.answer}`); for (const n of between(text)) known.add(n); /* "10% off" is also written as * 0.9, 0.1 or 90% */ for (const m of tidy(text).matchAll(/(\d+(?:\.\d+)?)\s*(?:%|percent)/g)) for (const n of [+m[1]! / 100, 1 - +m[1]! / 100, 100 - +m[1]!, ...(/\b(?:tax|vat|gst|add\w*|plus|increase\w*|rais\w*|rose|higher|more|above|over|mark-?up|surcharge|tip|fee|interest|grow\w*|grew|gain\w*)\b/i.test(text) ? [1 + +m[1]! / 100] : [])]) known.add(Math.round(n * 1e6) / 1e6); const made: number[] = []; for (const s of steps) { const v = worked(s, known, (n) => base.some((x, i) => base.some((y, k) => i !== k && Math.abs(x + y - n) < 1e-6))); if (v !== null) { known.add(v); made.push(v); if (/[*x×]\s*100\b/.test(s)) known.add(100); } }
   const said = `${answer} ${steps.join(' ')}`;
+  // "770 - 720 = 25": each number stands in the question, and the sum is still wrong.
+  if (steps.some((s) => !repeated(s, known)) || !repeated(answer, known)) return 'unproved';
   // "95%, 3 points below 98%": the gap between a rate that we repeated and a number of the text.
   for (const m of said.matchAll(/(\d+(?:\.\d+)?)[\s-]*(?:percentage |percent )?points?\b/gi)) if (made.some((x) => base.some((y) => Math.abs(Math.abs(x - y) - Number(m[1])) < 0.01))) known.add(Number(m[1]));
   if ([...numbers(said)].some((n) => !known.has(n) && !simple(n)) || [...said.matchAll(/["“]([^"”]{8,})["”]/g)].some((m) => !places(text, m[1]!).length)) return 'unproved';

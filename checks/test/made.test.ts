@@ -12,9 +12,9 @@ describe('/synthesis', () => {
     const r = await synthesis({ question: 'Does creatine help memory?' }, turns(plan, { studies: [{ n: 1, side: 'for', sentence: 1 }, { n: 2, side: 'against', sentence: 1 }], synthesis: 'It helps older adults [1] but not young adults [2].', differ: 'The age of the people', gap: '', brief: '' }), find);
     expect(r).toMatchObject({ status: 'synthesised', agreement: 'they_disagree', for: 1, against: 1, source_count: 2 }); expect(r.answer).toMatch(/^It helps older adults/); expect(r.answer).toContain('1 for and 1 against, out of 2 studies');
   });
-  it('does not count a study without its own words, and drops a text with a number of its own', async () => {
+  it('leaves a study without its own words unresolved, and drops a text with a number of its own', async () => {
     const r = await synthesis({ question: 'Does creatine help memory?' }, turns(plan, { studies: [{ n: 1, side: 'for', sentence: 1 }, { n: 2, side: 'for', sentence: 7 }], synthesis: 'It improves memory by 37 percent [1].', brief: '' }), find);
-    expect(r).toMatchObject({ agreement: 'one_study_only', source_count: 1, dropped: 1 }); expect(r.answer).not.toContain('37');
+    expect(r).toMatchObject({ for: 1, against: 0, unclear: 1, source_count: 2, dropped: 0 }); expect(r.answer).not.toContain('37');
   });
   it('uses the findings of the request, and says so when there is no study', async () => {
     const q = 'Study A found that naps improve recall in adults. Study B found that naps do not change recall at all.';

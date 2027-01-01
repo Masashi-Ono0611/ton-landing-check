@@ -1,6 +1,6 @@
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 import { list } from './get.ts';
-import { addressIn, chainOf, CHAINS, codesOf, node } from './chain.ts';
+import { addressIn, chainOf, CHAINS, codesOf, node, receiptsOf } from './chain.ts';
 
 /*
  * Volume that goes around in a circle. The transfers come from a public node and code counts the way back of each amount.
@@ -62,6 +62,27 @@ async function logs(ask: Node, chain: string, address: string, head: number): Pr
   for (const n of [4000, 800, 90, 15]) { try { const got = await ask<Log[]>(chain, 'eth_getLogs', [{ address, topics: [TRANSFER], fromBlock: `0x${Math.max(0, head - n).toString(16)}`, toBlock: `0x${head.toString(16)}` }]); if (Array.isArray(got) && (got.length >= 40 || n !== 4000)) return { logs: got, from: head - n }; if (Array.isArray(got)) { const wide = await ask<Log[]>(chain, 'eth_getLogs', [{ address, topics: [TRANSFER], fromBlock: `0x${Math.max(0, head - 40000).toString(16)}`, toBlock: `0x${head.toString(16)}` }]).catch(() => null); return Array.isArray(wide) && wide.length >= got.length ? { logs: wide, from: head - 40000 } : { logs: got, from: head - n }; } } catch (e) { last = e; } }
   throw last instanceof Error ? last : new UpstreamError(`${chain}: no logs`);
 }
+type Full = Log & { address?: string };
+/**
+ * A pool with few trades drowns in the transfers of a large token. So its own transfers are looked up over more blocks,
+ * and then the whole transactions behind them, because only those show who stands at the end of a router.
+ */
+async function quiet(ask: Node, chain: string, token: string, pool: string, head: number, receipts: typeof receiptsOf): Promise<{ logs: Log[]; from: number } | null> {
+  const at = `0x${'0'.repeat(24)}${pool.slice(2)}`, hex = (n: number) => `0x${Math.max(0, n).toString(16)}`; let best: { txs: string[]; from: number } | null = null;
+  // A public node refuses a call now and then, so each one gets a second try.
+  const leg = async (n: number, topics: (string | null)[]) => { const go = () => ask<Log[]>(chain, 'eth_getLogs', [{ address: token, topics, fromBlock: hex(head - n), toBlock: hex(head) }]).catch(() => null), one = await go(); if (Array.isArray(one)) return one; await new Promise((r) => setTimeout(r, 400)); return go(); };
+  for (const n of [7000, 40000]) {
+    const legs = await Promise.all([[TRANSFER, at], [TRANSFER, null, at]].map((topics) => leg(n, topics)));
+    if (!legs.every((l): l is Log[] => Array.isArray(l))) { if (best) break; continue; }
+    const when = new Map<string, number>(); for (const l of legs.flat()) when.set(l.transactionHash, Number(l.blockNumber));
+    const txs = [...when].sort((a, b) => b[1] - a[1]); best = { txs: txs.slice(0, 64).map(([t]) => t), from: txs.length > 64 ? txs[63]![1] : head - n }; if (txs.length >= 40) break;
+  }
+  if (!best || best.txs.length < 10) return null;
+  const got = await receipts<Full>(chain, best.txs), gone = best.txs.filter((t) => !got.some((g) => g.tx === t)); if (gone.length) got.push(...await receipts<Full>(chain, gone)); if (got.length < best.txs.length * 0.9) return null;
+  const order = new Map(got.map((g) => [g.tx, g.logs]));
+  // The oldest comes first, as in the logs of a node.
+  return { from: best.from, logs: [...best.txs].reverse().flatMap((t) => (order.get(t) ?? []).filter((l) => l.address?.toLowerCase() === token && l.topics[0] === TRANSFER).map((l) => ({ ...l, transactionHash: t }))) };
+}
 /** Signs that a question can describe in words. */
 const PATTERNS: [RegExp, string][] = [
   [/\b(?:same|only) (?:two|2|few|three|3|pair of) (?:wallets?|addresses|accounts?|traders?)\b|\bbetween (?:only |just )?(?:the same )?(?:two|2) (?:wallets?|addresses|accounts?)\b|\b(?:trad(?:es?|ed|ing)|transactions?|transfers?|volume|swaps?|swapped|sells?|passed|moves?)\b[^.?!;]{0,50}\bbetween (?:only |just )?(?:the same )?(?:three|3|four|4|five|5|a few) (?:wallets?|addresses|accounts?)\b|\bback and forth\b/i, 'the trades go between the same few wallets'],
@@ -69,7 +90,7 @@ const PATTERNS: [RegExp, string][] = [
   [/\b(?:buys?|bought|sells?|sold)\b[^.?!]{0,60}\b(?:to|from) (?:itself|themselves|himself|herself|their own)\b|\bself[- ]trad\w+|\bboth sides of (?:the|each|every|a|one) (?:trade|deal|swap)s?\b/i, 'one party stands on both sides'],
   [/\b(?:same|one|common|single) (?:funder|funding (?:source|wallet)|source of funds|owner|person)\b|\bfunded (?:by|from) (?:the same|one)\b/i, 'the wallets have one source or one owner'],
 ];
-export async function wash(q: { subject: string }, ask: Node = node, many = codesOf): Promise<Answer> {
+export async function wash(q: { subject: string }, ask: Node = node, many = codesOf, receipts = receiptsOf): Promise<Answer> {
   const subject = clean(q.subject, 1500), all = [...new Set((subject.match(/0x[0-9a-f]{40}(?![0-9a-f])/gi) ?? []).map((a) => a.toLowerCase()))], base = { subject: clean(subject, 200), as_of: new Date().toISOString(), source: 'Transfer events of a public node of the chain, counted by code' };
   if (!subject) throw new InputError('Give "subject": the address of a token or a pool, with its chain.');
   const none = (status: string, why: string): Answer => ({ ...base, status, verdict: 'undetermined', wash_volume_pct: null, signals: [], summary: why, answer: why });
@@ -97,8 +118,9 @@ export async function wash(q: { subject: string }, ask: Node = node, many = code
   const [t0, t1] = (await Promise.all([call(all[0]!, '0x0dfe1681'), call(all[0]!, '0xd21220a7')])).map(addressIn), pool = t0 && t1 ? all[0]! : null;
   const names = pool ? (await Promise.all([call(t0!, '0x95d89b41'), call(t1!, '0x95d89b41')])).map(text) : [text(await call(all[0]!, '0x95d89b41'))];
   const token = pool ? (COMMON.test(names[0]!) ? t1! : t0!) : all[0]!, symbol = (pool ? names[token === t0 ? 0 : 1] : names[0]) || 'the token';
-  const head = Number(await ask(chain, 'eth_blockNumber', [])), found = await logs(ask, chain, token, head);
+  const head = Number(await ask(chain, 'eth_blockNumber', [])); let found = await logs(ask, chain, token, head);
   let rows = edges(found.logs); if (pool) rows = rows.filter((e) => e.from === pool || e.to === pool);
+  let traced = false; if (pool && new Set(rows.map((e) => e.tx)).size < 10) { const more = await quiet(ask, chain, token, pool, head, receipts).catch(() => null); if (more) { found = more; traced = true; rows = edges(more.logs).filter((e) => e.from === pool || e.to === pool); } }
   const blocks = head - found.from, txs = new Set(rows.map((e) => e.tx)).size, where = pool ? `the pool ${names.filter(Boolean).join('/') || short(pool)}` : symbol, span = `the last ${blocks} blocks on ${chain}`;
   if (txs < 10) return none('not_enough_data', `Not enough data: ${where} has only ${txs} transaction${txs === 1 ? '' : 's'} with a change of owner in ${span}. From so few nobody can tell wash trading from normal trade.`);
   const sums = new Map<string, number>(), sides = new Map<string, Set<string>>(); for (const e of rows) for (const [a, b] of [[e.from, e.to], [e.to, e.from]] as const) { sums.set(a, (sums.get(a) ?? 0) + e.amount); sides.set(a, (sides.get(a) ?? new Set()).add(b)); }
@@ -123,6 +145,7 @@ export async function wash(q: { subject: string }, ask: Node = node, many = code
     ...(c.pool.length ? [`${c.pool.length} address${c.pool.length === 1 ? '' : 'es'} bought and sold back through the same contract, ${r1(c.part.pool)}% of the volume${sum ? `; the top three round trips make ${r1(lead)}% of that` : ''}`] : []),
     `the three most active wallets make ${r1(few)}% of the volume of all ${wallets.length} wallets`,
   ];
+  const places = Number((await call(token, '0x313ce567')) ?? NaN), volume = Number.isInteger(places) && places <= 36 ? `, with ${(c.total / 10 ** places).toLocaleString('en-US', { maximumSignificantDigits: 6 })} ${symbol} of volume, which is the base of every percentage here` : '';
   const summary = `${{ likely_wash_trading: 'Strong pattern of wash trading', suspicious: 'Suspicious: a part of the volume goes in a circle', no_clear_sign: 'No clear sign of wash trading' }[verdict]} for ${where}: ${pool ? `${upper}% of the volume was bought and sold back by the same address` : `${share}% of the volume went ${tight ? 'out and back by a few wallets' : loose ? 'out and back, also through a pool,' : 'back and forth between wallets'}`} in ${span}.`;
-  return { ...base, status: 'checked', verdict, wash_volume_pct: share, round_trips_pct: upper, signals, summary, chain, pool, token, transactions: txs, wallets: wallets.length, blocks, answer: `${summary} We read ${txs} transactions. ${signals.map((s) => s[0]!.toUpperCase() + s.slice(1)).join('. ')}. With all purchases that were sold again through a pool it would be at most ${upper}%, but arbitrage bots and market makers do that too, so we do not count them as wash trading${tight || loose ? ', except here, where three wallets make a large part of all volume' : ''}. The chain does not show who owns a wallet: two wallets of one exchange also send to each other, and trades on exchanges off the chain are not in it.` };
+  return { ...base, status: 'checked', verdict, wash_volume_pct: share, round_trips_pct: upper, signals, summary, chain, pool, token, transactions: txs, wallets: wallets.length, blocks, answer: `${summary} We read ${txs} transactions${volume}. By kind: ${r1(c.part.pool)}% of the volume is an address that sold back what it bought through a contract, ${r1(c.part.direct)}% goes back and forth between two wallets, and ${r1(c.part.rings)}% runs in a ring over three wallets; longer rings are not looked for. An amount that passes through routers inside one transaction counts for the address at its end${traced ? ', and for this we read the whole transactions' : ''}. ${signals.map((s) => s[0]!.toUpperCase() + s.slice(1)).join('. ')}. With all purchases that were sold again through a pool it would be at most ${upper}%, but arbitrage bots and market makers do that too, so we do not count them as wash trading${tight || loose ? ', except here, where three wallets make a large part of all volume' : ''}. The chain does not show who owns a wallet: two wallets of one exchange also send to each other, and trades on exchanges off the chain are not in it.` };
 }

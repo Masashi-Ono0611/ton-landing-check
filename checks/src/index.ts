@@ -60,7 +60,7 @@ import { fixes, github, patch } from './patch.ts';
 import { ports } from './ports.ts';
 import { hash } from './hash.ts';
 import { truly, joined, lead, pair, sides, coinsOf, sooner } from './pairs.ts';
-import { parcel, prefixAsked } from './parcel.ts';
+import { numbersIn as parcelNumbers, parcel, prefixAsked } from './parcel.ts';
 import { original } from './original.ts';
 import { sla } from './sla.ts';
 import { compared } from './twins.ts';
@@ -94,6 +94,7 @@ import { linkIn, media } from './media.ts';
 import { hoursFor, keyOf, memo, type Store } from './memo.ts';
 import { caption, embed, picture, speech } from './senses.ts';
 import { satellite } from './satellite.ts';
+import { quotas } from './quotas.ts';
 import { signup } from './signup.ts';
 import { sharesIn, stock, otherShare } from './stock.ts';
 import { wash } from './wash.ts';
@@ -501,6 +502,7 @@ export class Checker {
     const [x, y] = await Promise.all(p.map((h) => ask({ [h.field]: h.value, question: h.question }))), names: [string, string] = [p[0].name, p[1].name];
     if (x!.status === 'two_answers' || y!.status === 'two_answers') return null;
     if (pathname === '/cert') return joined(names, x!, y!, sooner(s, names, x!, y!));
+    if (pathname === '/reserves' && /\b(?:percent\w*|share|proportion|what part)\b[^.?!]{0,60}\b(?:combined|together|joint|total|sum)\b|\bcombined\b[^.?!]{0,60}\b(?:belongs?|percent\w*|share)\b/i.test(s)) { const [v, w] = [x!.reserves, y!.reserves].map(Number); if (v! > 0 && w! > 0 && x!.unit === 'USD' && y!.unit === 'USD') { const sum = v! + w!, n = (k: number) => `$${Math.round(k).toLocaleString('en-US')}`, pct = (k: number) => `${((k / sum) * 100).toFixed(2)}%`; return { ...joined(names, x!, y!, `Of the combined reserves of ${n(sum)}, ${names[0]} has ${pct(v!)} (${n(v!)}, ${x!.reserves_as_of}) and ${names[1]} has ${pct(w!)} (${n(w!)}, ${y!.reserves_as_of}).${x!.reserves_as_of === y!.reserves_as_of ? '' : ' The two reports are of different days, so this is no share of one moment.'} `), combined_reserves: sum }; } }
     if (pathname === '/reserves' && /\b(?:more|larger|bigger|higher|greater|most|less|smaller|lower)\b/i.test(s) && !/\b(?:older|newer|cash|gold|bitcoin|treasur\w*|ratio|percent|cover\w*)\b|%/i.test(s)) { const [v, w] = [x!.reserves, y!.reserves].map(Number); if (v! > 0 && w! > 0 && x!.unit === y!.unit && x!.unit === 'USD') { const up = v! > w!, n = (k: number) => `$${(k / 1e9).toFixed(1)} billion`; return { ...joined(names, x!, y!, `${names[up ? 0 : 1]} has the larger reserves: ${n(Math.max(v!, w!))} (${(up ? x! : y!).reserves_as_of}) against ${n(Math.min(v!, w!))} for ${names[up ? 1 : 0]} (${(up ? y! : x!).reserves_as_of}). That is the size, and not the cover. `), larger: names[up ? 0 : 1] }; } }
     if (pathname === '/reserves') { const [d, e] = [x!.reserves_as_of, y!.reserves_as_of].map((v) => Date.parse(String(v))); return joined(names, x!, y!, /\b(?:older|newer|oldest|newest|latest|first|date)\b/i.test(s) && Number.isFinite(d) && Number.isFinite(e) ? (d === e ? `Both reports are of the same day, ${x!.reserves_as_of}. ` : `The report on ${names[d! < e! ? 0 : 1]} is older: ${d! < e! ? x!.reserves_as_of : y!.reserves_as_of} against ${d! < e! ? y!.reserves_as_of : x!.reserves_as_of}. `) : ''); }
     return joined(names, x!, y!, (pathname === '/price' || pathname === '/stock') && typeof x!.price_usd === 'number' && typeof y!.price_usd === 'number' ? lead(s, names, x!.price_usd, y!.price_usd, 'higher', (n) => `$${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`) : '');
@@ -511,6 +513,8 @@ export class Checker {
   private async sure(pathname: string, q: URLSearchParams): Promise<Answer> {
     const a = await this.check(pathname, q), want = Object.hasOwn(SECOND, pathname) ? SECOND[pathname]! : null, told = want ? [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].sort((x, y) => y.length - x.length)[0] ?? '' : '';
     if (!want || !story(told) || told.length > 3000 || a.status === 'from_your_facts') return a;
+    // The score of a new account rests on lists that we read. A second reading of the question alone would drop them.
+    if (pathname === '/signup' && a.status === 'graded') return a;
     const n = unread(told, a); // What a model said from its own head is worth less than a reading with sums that code repeated.
     const loose = /^(?:explained|from_your_words|facts_not_enough)$/.test(a.status); if (!loose && (!n.missing.length || pathname !== '/usage' && n.missing.length * 3 < n.of)) return a;
     const b = await again(a, told, want, this.ask).catch((e) => { console.error('again', pathname, String(e)); return null; });
@@ -775,7 +779,7 @@ export class Checker {
     else if (pathname === '/ai-text') a = await aitext({ text: q.get('text') ?? '' }, asker(this.env.AI));
     else if (pathname === '/hash') a = await hash({ indicator: get('indicator') });
     else if (pathname === '/parcel' && !/\d{5}/.test(get('tracking_number') || get('question')) && prefixAsked(get('question'))) a = prefixAsked(get('question'))!;
-    else if (pathname === '/parcel') a = parcel({ tracking_number: get('tracking_number'), carrier: get('carrier') });
+    else if (pathname === '/parcel') { const n = get('tracking_number'), own = parcelNumbers(get('question')); a = parcel({ tracking_number: own.length === 1 && own[0] === n.toUpperCase().replace(/[\s-]/g, '') && get('question').length <= 600 ? get('question') : n, carrier: get('carrier') }); }
     else if (pathname === '/synthesis') a = await synthesis({ question: q.get('question') ?? '' }, asker(this.env.AI));
     else if (pathname === '/write') a = await write({ prompt: q.get('prompt') || get('question') }, asker(this.env.AI));
     else if (pathname === '/rewrite') a = await rewrite({ prompt: q.get('prompt') || get('question'), target: get('target') }, asker(this.env.AI));
@@ -809,7 +813,7 @@ export class Checker {
     else if (pathname === '/factcheck') a = await factcheck({ claim: q.get('claim') ?? '' }, asker(this.env.AI));
     else if (pathname === '/answer') a = await answer({ question: q.get('question') ?? '' }, asker(this.env.AI));
     else if (pathname === '/summary') a = await summarize({ text: q.get('text') ?? '' }, asker(this.env.AI));
-    else if (pathname === '/usage') { a = sampled(get('question') || (q.get('metrics') ?? '')) ?? await usage({ metrics: q.get('metrics') ?? '' }, asker(this.env.AI)); if (a.status === 'no_measurements') a = await plain(pathname, get('metrics'), a, this.ask); }
+    else if (pathname === '/usage') { a = sampled(get('question') || (q.get('metrics') ?? '')) ?? quotas(get('question') || (q.get('metrics') ?? '')) ?? await usage({ metrics: q.get('metrics') ?? '' }, asker(this.env.AI)); if (a.status === 'no_measurements') a = await plain(pathname, get('metrics'), a, this.ask); }
     else if (pathname === '/telegraph') a = await telegraph({ question: q.get('question') ?? '' }, asker(this.env.AI));
     else if (pathname === '/profile') a = await profile({ company: companyIn(q.get('company') ?? '').name });
     else if (pathname === '/wash') a = await wash({ subject: /0x[0-9a-f]{40}/i.test(q.get('subject') ?? '') ? q.get('subject')! : [q.get('subject'), q.get('question')].filter(Boolean).join('. ') });
