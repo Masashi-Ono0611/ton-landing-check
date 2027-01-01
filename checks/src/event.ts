@@ -6,7 +6,7 @@ import { dates } from './ontime.ts';
 import { born, died } from './died.ts';
 import { storm } from './storm.ts';
 import { news, span } from './news.ts';
-import { COINS, minute, type Feed } from './price.ts';
+import { COINS, minute, scaled, type Feed } from './price.ts';
 import type { Ask } from './reader.ts';
 import { rpc, word } from './reserves.ts';
 import { bankDecision, bankIn, chainEvent, extremes, rounds, type Settled } from './settled.ts';
@@ -21,7 +21,7 @@ type Out = { outcome: 'yes' | 'no' | 'settled' | 'unresolved' | 'not_yet' | 'tie
 
 /** The last value that an oracle wrote at or before a moment. The number of a round holds the phase above bit 64 and a counter below. */
 export async function valueAt(feed: Feed, at: number, call = rpc): Promise<{ value: number; at: number; round: string } | null> {
-  const read = async (data: string) => { const h = (await call(feed.chain, 'eth_call', [{ to: feed.address, data }, 'latest'])) as string; if (typeof h !== 'string' || h.length !== 2 + 5 * 64) throw new UpstreamError('the feed did not send five numbers'); return { id: word(h, 0), value: Number(BigInt.asIntN(256, word(h, 1))) / 1e8, at: Number(word(h, 3)) }; };
+  const read = async (data: string) => { const h = (await call(feed.chain, 'eth_call', [{ to: feed.address, data }, 'latest'])) as string; if (typeof h !== 'string' || h.length !== 2 + 5 * 64) throw new UpstreamError('the feed did not send five numbers'); return { id: word(h, 0), value: scaled(BigInt.asIntN(256, word(h, 1)), feed), at: Number(word(h, 3)) }; };
   const last = await read('0xfeaf968c'); if (last.at <= at) return { value: last.value, at: last.at, round: String(last.id) };
   const phase = last.id >> 64n, id = (n: bigint) => `0x9a6fc8f5${((phase << 64n) | n).toString(16).padStart(64, '0')}`, get = async (n: bigint) => { try { return await read(id(n)); } catch (e) { if (e instanceof UpstreamError) return null; throw e; } };
   let low = 1n, high = last.id & ((1n << 64n) - 1n); const first = await get(low); if (!first || !(first.at > 0) || first.at > at) return null;
