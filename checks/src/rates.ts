@@ -168,6 +168,7 @@ function dated(t: string): { y: number | null; m: number | null; d: number | nul
 const PAGES: [RegExp, string, string][] = [
   [/\b(?:boj|japan\w*|tona)\b/i, 'the Bank of Japan', 'https://www.boj.or.jp/en/mopo/'], [/\b(?:rba|australia\w*)\b/i, 'the Reserve Bank of Australia', 'https://www.rba.gov.au/statistics/cash-rate/'],
   [/\b(?:swiss|switzerland|snb|saron)\b/i, 'the Swiss National Bank', 'https://www.snb.ch/en/'], [/\bnorw\w+/i, 'Norges Bank', 'https://www.norges-bank.no/en/'],
+  [/\b(?:danmarks nationalbank|nationalbanken|denmark)\b/i, 'Danmarks Nationalbank', 'https://www.nationalbanken.dk/en'],
   [/\b(?:rbi|india)\b/i, 'the Reserve Bank of India', 'https://www.rbi.org.in/'], [/\b(?:brazil\w*|selic)\b/i, 'the Central Bank of Brazil', 'https://www.bcb.gov.br/en'],
 ];
 export async function rates(q: { rate: string; question?: string }, read: ReadRates = reader(), now = Date.now()): Promise<Answer> {
@@ -193,7 +194,7 @@ export async function rates(q: { rate: string; question?: string }, read: ReadRa
   const contract = /\b(?:agreement|contract|loan|mortgage|borrow\w*|credit|financing|interest payable)\b/i.test(`${q.question ?? ''} ${t}`) ? ' A policy rate is what the central bank pays or charges banks. What you pay stands in your own contract: its reference rate, its margin and its dates.' : '';
   const unread = (page: (typeof PAGES)[number]) => ({ status: 'not_covered', rate: t.slice(0, 80), ...none, official_page: page[2], answer: `We do not read the rates of ${page[1]}, so we give no number and no guess. Its own page has the rate of today: ${page[2]} .${contract}` });
   if (apart) { const page = /do not read this rate of/.test(apart[2]) ? PAGES.find(([r]) => r.test(t)) : null; return page ? { ...unread(page), status: apart[1] } : { status: apart[1], rate: t.slice(0, 80), ...none, answer: apart[2] }; }
-  if (/\b(will|forecast|predict\w*|expect\w*|next (week|month|quarter|year|meeting))\b/i.test(t) || /^\s*what will (?!(?:you|we|i)\b)/i.test(q.question ?? '')) return { status: 'not_covered', rate: t.slice(0, 80), ...none, answer: 'We read published rates only. Nobody has published a rate for a day that has not come, and we make no forecast.' };
+  if (/\b(will|forecast|predict\w*|expect\w*|next (week|month|quarter|year|meeting))\b/i.test(t.replace(/\b(?:prepar\w*|writ\w*|build\w*|mak\w*|updat\w*|for)\s+(?:an?|our|my|the)\s+(?:\w+\s+){0,2}forecast\b/gi, ' ')) || /^\s*what will (?!(?:you|we|i)\b)/i.test(q.question ?? '')) return { status: 'not_covered', rate: t.slice(0, 80), ...none, answer: 'We read published rates only. Nobody has published a rate for a day that has not come, and we make no forecast.' };
   const hit = first ?? RATES.find(([r]) => r.test(t))?.[1] ?? null;
   // "policy rate" alone reached us, but the question names Norway.
   const named = hit ? [] : PAGES.filter(([r]) => r.test(q.question ?? '')); if (named.length === 1) return unread(named[0]!);

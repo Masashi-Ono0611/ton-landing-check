@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { after, weighted } from '../src/asks.ts';
 import { waived } from '../src/basket.ts';
 import { clauseDue } from '../src/clause.ts';
+import { forWriter, wanted } from '../src/draft.ts';
 import { shape } from '../src/health.ts';
 import { latter } from '../src/index.ts';
 import { radix, review } from '../src/reader.ts';
@@ -61,4 +62,12 @@ it('praise and blame together are no extreme', async () => {
   const text = 'The carers are patient. The photos are wonderful. Opening late every Monday really helps.', p = (words: string, score: number) => ({ about: words, words, score });
   const a = await sentiment({ text }, says({ parts: [p('patient', 1), p('wonderful', 1), p('really helps', -1)], overall: -0.8, ironic: true })); expect(a.sentiment).toBe('mixed');
   expect((await sentiment({ text }, says({ parts: [p('patient', 0.3), p('really helps', -1)], overall: -0.8 }))).sentiment).toBe('negative');
+});
+it('a wish for the report of the checks is not for the writer', () => {
+  expect(forWriter("Write a note. Use exactly 23 words, exclude 'charge', and report every check separately.")).toBe("Write a note. Use exactly 23 words, exclude 'charge'."); expect(forWriter('Write a note that lists the checks that a driver makes.')).toBe('Write a note that lists the checks that a driver makes.');
+});
+it('forbidden words and "once each" are always counted', () => {
+  const order = "Use exactly 23 words. Include the words 'umbrellas' and 'reception' once each, exclude 'charge' and 'deposit'.", d = (what: string, words: string) => ({ what, min: null, max: null, words });
+  expect(wanted([d('include', 'umbrellas'), d('include', 'reception')], order).map((x) => `${x.what} ${x.words || x.min}`)).toEqual(['words 23', 'times umbrellas', 'times reception', 'avoid charge', 'avoid deposit']);
+  expect(wanted([d('include', 'sale')], "Include 'sale' and say it's on once more.").map((x) => x.what)).toEqual(['include']);
 });

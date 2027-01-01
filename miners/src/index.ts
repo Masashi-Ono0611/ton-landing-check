@@ -175,7 +175,9 @@ type Env = { CHECKS?: { fetch(url: string): Promise<Response> }; READER: { idFro
 /** Puts the answer that follows from the facts of the question before our own finding. Without such an answer, our finding stays as it is. */
 export async function reply(req: Request, res: Response, checks: NonNullable<Env['CHECKS']>): Promise<Response> {
   const { pathname, searchParams } = new URL(req.url), question = searchParams.get('question')?.trim(); if (!question || question.length > 9000 || res.status >= 500) return res;
-  const own = await res.clone().json() as Record<string, unknown>; if (own.status === 'counted' || own.status === 'two_answers') return res; const finding = String(own.answer ?? own.error ?? '').slice(0, 900);
+  const own = await res.clone().json() as Record<string, unknown>; if (own.status === 'counted' || own.status === 'two_answers') return res;
+  // We read this balance from the chain, and a question without one number has no facts to work it out from.
+  if (res.ok && pathname === '/balance' && typeof own.balance === 'number' && !/\d/.test(question.replace(/\b0x[0-9a-f]+\b|[\w-]+\.(?:eth|ton)\b|\b[EUk0][Qf][\w-]{46}/gi, ' '))) return res; const finding = String(own.answer ?? own.error ?? '').slice(0, 900);
   try {
     const r = await checks.fetch(`https://checks.local/reply?${new URLSearchParams({ for: pathname, question, status: String(own.status ?? 'not_checked'), finding })}`), a = await r.json() as Record<string, unknown>;
     // A model that only remembers must not stand before a value that we read, and it cannot work out a hash.

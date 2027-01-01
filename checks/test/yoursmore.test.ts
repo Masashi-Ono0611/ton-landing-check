@@ -33,7 +33,7 @@ it('a package "at version"', () => { expect(spot('Our Python list includes Djang
 it('a report above the piece is no part of it', () => { expect(bare('Words: 38, Sentences: 3\n\nGreetings from the high rails, where the train whistles.', 'show the counts')).toBe('Greetings from the high rails, where the train whistles.'); expect(bare('Words: 3 of them matter here, and we say why.', '')).toContain('Words: 3'); });
 it('the verb before a word decides if it must be there', () => {
   const order = "Use the words 'tunnel' and 'valley' once each, exclude 'snow' and 'delay', and mention 'rain'.", d = (w: string) => wanted([{ what: 'include', min: null, max: null, words: w }], order)[0]!.what;
-  expect(['tunnel', 'valley', 'snow', 'delay', 'rain'].map(d)).toEqual(['include', 'include', 'avoid', 'avoid', 'include']);
+  expect(['tunnel', 'valley', 'snow', 'delay', 'rain'].map(d)).toEqual(['times', 'times', 'avoid', 'avoid', 'include']);
 });
 it('leaves a case alone that holds more than the parts that we read', () => {
   expect(offset('We bought two units of A1 at $100 before 10% tax and three units of B2 at $50 before 10% tax. We booked A1 at $110 and B2 at $55 including tax. Does this reconcile?')).toBeNull();
@@ -48,6 +48,6 @@ it('reads no more into a question than it holds', () => {
   expect(nonces('CCTP MessageSent has nonce 0x2a. Destination usedNonces returns 1 for nonce 42. Are these the same message?')).toBeNull();
   expect(weighted('Did we meet 99.9% availability over 30 days with two 5-minute outages per day and 20 minutes of degradation at 50% severity?')).toBeNull();
   const d = (order: string, w: string) => wanted([{ what: 'include', min: 1, max: 1, words: w }], order)[0]!.what;
-  expect(d("Avoid jargon and add the word 'tunnel' once.", 'tunnel')).toBe('include'); expect(d("Do not use 'snow', 'ice' or 'delay'.", 'delay')).toBe('avoid'); expect(d('Write it without the word snow.', 'snow')).toBe('avoid');
+  expect(d("Avoid jargon and add the word 'tunnel' once.", 'tunnel')).toBe('times'); expect(d("Do not use 'snow', 'ice' or 'delay'.", 'delay')).toBe('avoid'); expect(d('Write it without the word snow.', 'snow')).toBe('avoid');
   expect(bare('Words: 3\nTwo sisters and their father reunite after ten years.', "Begin with 'Words: 3'.")).toContain('Words: 3');
 });
