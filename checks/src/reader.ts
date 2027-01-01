@@ -1,3 +1,5 @@
+import { datesIn, isoOf } from './many.ts';
+import { passage } from './told.ts';
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 import { list, until } from './get.ts';
 import { github, target, type Api } from './patch.ts';
@@ -97,7 +99,7 @@ export function places(text: string, words: string): number[] {
 
 /** Takes away the sentence of the question that stands before a text in quotation marks. */
 const ASKED = /^[^\n"“']{0,160}(?:grammar|spelling|proofread|typos?|punctuation|mistakes?|errors?|correct)[^\n"“']{0,120}[:?]?\s*(["“'])([\s\S]+)(["”'])\s*[.?!]?$/i;
-export const inside = (s: string) => { const m = ASKED.exec(s); return m && ({ '"': '"', '“': '”', "'": "'" } as Record<string, string>)[m[1]] === m[3] ? m[2].trim() : s; };
+export const inside = (s: string) => { const own = passage(s); if (own) return own; const m = ASKED.exec(s); return m && ({ '"': '"', '“': '”', "'": "'" } as Record<string, string>)[m[1]] === m[3] ? m[2].trim() : s; };
 
 type Edit = { at: number; end: number; wrong: string; right: string; kind: string; why: string };
 export const grammar = (q: { text: string }, ask: Ask): Promise<Answer> => quota(async () => {
@@ -149,6 +151,9 @@ ${wanted && wanted !== clean(text, 600) ? `The fields that are wanted: ${JSON.st
     const spots = places(text, value), row = places(text, str(f.line))[0], within = row === undefined ? undefined : spots.find((i) => i >= row && i + value.length <= row + str(f.line).length), at = within ?? spots[0];
     // "Invoice dated 3 February" gives the date of the invoice, and no due date.
     if (at !== undefined && /\b(?:due|deadline|payable)\b/i.test(name) && /\b(?:dated|issued(?: on)?|(?:invoice|issue|order) date(?: is)?|date of issue)\s*:?\s*$/i.test(text.slice(Math.max(0, at - 30), at))) { missing.push(name); continue; }
+    // "due_date (YYYY-MM-DD)" asks for another form of a date that stands in the text.
+    const iso = new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\(?[^,;)]{0,20}(?:YYYY-MM-DD|ISO)`, 'i').test(`${text} ${wanted}`), written = iso ? datesIn(text).filter((d) => isoOf(d) === (isoOf(value) ?? '')) : [];
+    if (written.length === 1 && !elsewhere(text, name, written[0]!)) { const i = places(text, written[0]!)[0]!; found.push({ name, value: isoOf(value)!, at: i, line: `${written[0]}`, other: '' }); continue; }
     if (at === undefined || elsewhere(text, name, value)) { refused.push(name); continue; }
     // The words of the text itself, not the copy of the model: a quotation mark can differ.
     found.push({ name, value: text.slice(at, at + value.length), at, line: within === undefined ? '' : clean(text.slice(row!, row! + str(f.line).length), 160), other: other !== value && places(text, other).length && !(digits(other) && digits(other) === digits(value)) ? other : '' });

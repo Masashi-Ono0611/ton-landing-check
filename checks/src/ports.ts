@@ -1,3 +1,4 @@
+import { APPROVED } from './told.ts';
 import { InputError, clean, type Answer } from './errors.ts';
 import { list, until } from './get.ts';
 import { target } from './health.ts';
@@ -71,7 +72,7 @@ export function readScan(text: string): Port[] {
 
 /** The ports that a policy in the text allows. Null: no policy stands there. */
 export function allowedIn(text: string): { list: string[]; fits(p: Port): boolean; rest: string; wide: string[] } | null {
-  const m = /(?<!\b(?:not|never|don't|doesn't|no)\s+)\b(?:allow(?:s|ed|ing)?|permit(?:s|ted|ting)?)\b(?:\s+(?:only|ports?|inbound|open|are|is|just))*\s*:?\s*((?:(?:(?:tcp|udp)\s+)?(?:ports?\s+)?\d{1,5}(?:\s*\/\s*(?:tcp|udp))?(?:\s*\([^)]*\))?(?:\s+for\s+(?:[a-z-]+\s?){1,4}?)?(?:\s+from\s+(?:the\s+|our\s+)?[a-z][\w-]*(?:\s+(?!and\b)[a-z][\w-]*){0,3})?\s*(?:,\s*(?:and\s+)?|and\s+|&\s*)?)+)/i.exec(text) ?? /\bonly\s+(?:ports?\s+)?((?:\d{1,5}(?:\s*(?:,|and|&)\s*)*)+)\s*(?:is|are|may be|should be|must be)?\s*(?:allowed|permitted|open)/i.exec(text) ?? /\b(?:policy|rule)\b(?:\s+(?:is|says))?\s*:?\s*only\s+(?:ports?\s+)?((?:\d{1,5}(?:\s*\/\s*(?:tcp|udp))?(?:\s*(?:,|and\b|&)\s*)*)+)(?=[.;,]|\s|$)/i.exec(text);
+  const m = /(?<!\b(?:not|never|don't|doesn't|no)\s+)\b(?:allow(?:s|ed|ing)?|permit(?:s|ted|ting)?)\b(?:\s+(?:only|ports?|inbound|open|are|is|just))*\s*:?\s*((?:(?:(?:tcp|udp)\s+)?(?:ports?\s+)?\d{1,5}(?:\s*\/\s*(?:tcp|udp))?(?:\s*\([^)]*\))?(?:\s+for\s+(?:[a-z-]+\s?){1,4}?)?(?:\s+from\s+(?:the\s+|our\s+)?[a-z][\w-]*(?:\s+(?!and\b)[a-z][\w-]*){0,3})?\s*(?:,\s*(?:and\s+)?|and\s+|&\s*)?)+)/i.exec(text) ?? /\bonly\s+(?:ports?\s+)?((?:\d{1,5}(?:\s*(?:,|and|&)\s*)*)+)\s*(?:is|are|may be|should be|must be)?\s*(?:allowed|permitted|open)/i.exec(text) ?? /\b(?:policy|rule)\b(?:\s+(?:is|says))?\s*:?\s*only\s+(?:ports?\s+)?((?:\d{1,5}(?:\s*\/\s*(?:tcp|udp))?(?:\s*(?:,|and\b|&)\s*)*)+)(?=[.;,]|\s|$)/i.exec(text) ?? APPROVED.exec(text);
   if (!m) return null;
   const all = [...m[1]!.replace(/\([^)]*\)/g, ' ').replace(/\bfrom\s+(?:the\s+|our\s+)?(?:(?!and\b)[a-z][\w-]*\s*)+/gi, ' ').matchAll(/(?:\b(tcp|udp)\s+(?:ports?\s+)?)?(\d{1,5})(?:\s*\/\s*(tcp|udp))?/gi)].map((x) => ({ port: +x[2]!, proto: (x[1] ?? x[3])?.toLowerCase() ?? null }));
   const rest = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`;

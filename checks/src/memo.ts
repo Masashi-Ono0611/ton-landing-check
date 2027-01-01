@@ -8,7 +8,7 @@ export type Store = { get(key: string): Promise<unknown>; put(key: string, value
 type Kept = { until: number; answer: Answer };
 const HOUR = 3_600_000;
 /** Change this with a change of the checks that use a model, so that no answer of the old code is given. The checks of pages follow the deployed version by themselves. */
-const EDITION = '2027-01-01-119';
+const EDITION = '2027-01-01-120';
 /** Answers that depend on the text alone, and answers from pages that can change. */
 const TEXT = new Set(['/grammar', '/extract', '/review', '/entities', '/keywords', '/moderate', '/translate', '/classify', '/sentiment', '/rate', '/fulfilled', '/similar', '/obligations', '/ticket', '/fraud', '/ai-text', '/overlap', '/summary', '/usage', '/embed', '/code', '/task', '/write', '/rewrite']);
 const PAGES = new Set(['/attribution', '/original', '/factcheck', '/answer', '/telegraph', '/speech', '/caption', '/synthesis', '/picture']);

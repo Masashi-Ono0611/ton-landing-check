@@ -36,6 +36,14 @@ export function total(l: string[]): string | null {
   return d ? `${n.slice(0, -d)}.${n.slice(-d)}`.replace(/\.?0+$/, '') : n;
 }
 /** "On Base and on Ethereum" asks for two answers. One of them alone, without a word on the other, would mislead. */
+/** "Is there more USDC on Base or on Arbitrum?" The chain with more goes first. */
+export function moreOn(s: string, a: Answer): Answer {
+  const l = (Array.isArray(a.chains) ? a.chains as { chain: string; total_supply?: unknown }[] : []).flatMap((x) => (typeof x.total_supply === 'number' ? [{ c: x.chain, n: x.total_supply }] : [])).sort((x, y) => y.n - x.n);
+  if (l.length < 2 || l.length !== (a.chains as unknown[]).length || !/\b(?:more|less|fewer|most|least|larger|bigger|largest|biggest|smaller|higher|lower|which|compar\w*|versus|vs)\b/i.test(s)) return a;
+  const show = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  return { ...a, answer: `${l[0]!.n === l[1]!.n ? 'The same on the first two' : `More on ${l[0]!.c}`}: ${l.map((x) => `${show(x.n)} on ${x.c}`).join(', ')}${l.length === 2 ? `, a difference of ${show(l[0]!.n - l[1]!.n)}` : ''}. ${a.answer}` };
+}
+
 export async function each(q: URLSearchParams, one: (chain: string | null) => Promise<Answer>, field: string): Promise<Answer> {
   // "ethereum, base" in the field asks for two chains.
   const told = q.get('chain') ?? '', two = /[,;&+]|\band\b/i.test(told) && !/\bL2\b|layer|rollup/i.test(told) ? chainsIn(told) : [];
@@ -57,6 +65,7 @@ export async function each(q: URLSearchParams, one: (chain: string | null) => Pr
 export function compared(s: string, asset: string): { protocol: string; asset: string; chain: string }[] | null {
   const stake = ([[/\b(?:lido|w?stETH)\b/i, 'Lido'], [/\brocket[\s-]*pool\b|\brETH\b/i, 'Rocket Pool'], [/\bcoinbase\b|\bcbETH\b/i, 'Coinbase'], [/\bfrax\b|\bsfrxETH\b/i, 'Frax']] as const).filter(([r]) => r.test(s)); if (stake.length === 2 && /\b(?:compar\w*|versus|vs|than|or|better|higher|lower|more|less|difference)\b/i.test(s) && !/\b(?:Aave|Compound|Morpho|Spark)\b/i.test(s)) return stake.map(([, protocol]) => ({ protocol, asset: 'ETH', chain: 'ethereum' }));
   const all = [...s.matchAll(/\b(?:Aave|Compound|Morpho|Spark(?:Lend)?)(?:\s+(?:V?[123]|III)\b)?/gi)], coins = [...new Set(s.replace(/\bon\s+ETH\b/g, ' ').match(/\b(?:USDC|USDT|DAI|WETH|ETH|WBTC)\b/g) ?? [])], token = asset && !(asset === 'ETH' && /\bon\s+ETH\b/.test(s) && coins.length) ? asset : coins[0]; if (all.length === 1 && coins.length === 2 && !/\b(?:both|each|and)\b/i.test(s.slice(0, 5)) && /\b(?:which|or|vs\.?|versus|than|compar\w*)\b/i.test(s)) { const c = chainsIn(s); return c.length < 2 ? coins.map((x) => ({ protocol: all[0]![0].replace(/III/, 'V3'), asset: x, chain: c[0] ?? 'ethereum' })) : null; }
+  if (all.length === 1 && token && coins.length < 2 && /\b(?:higher|lower|better|more|less|which|versus|vs|than|compar\w*|difference)\b/i.test(s)) { const c = chainsIn(s.replace(/\b(?:ETH|POL|BNB|AVAX)\b/g, ' ')); if (c.length === 2) return c.map((chain) => ({ protocol: all[0]![0].replace(/III/, 'V3'), asset: token, chain })); }
   if (all.length !== 2 || !token || coins.length > 1) return null; // two coins: which belongs to which name is a guess
   const at = all.map((m, i) => chainsIn(s.slice(m.index, all[i + 1]?.index ?? s.length))); return at.every((c) => c.length === 1) && all[0]![0].slice(0, 4).toLowerCase() !== all[1]![0].slice(0, 4).toLowerCase() ? all.map((m, i) => ({ protocol: m[0].replace(/III/, 'V3'), asset: token, chain: at[i]![0]! })) : null;
 }
@@ -90,7 +99,7 @@ const ROUTES: Record<string, (q: URLSearchParams) => Promise<Answer>> = {
     return /\bcirculating supply\b/i.test(q.get('question') ?? '') && /supply/i.test(q.get('metric') ?? '') ? { ...a, answer: `${a.answer} This is the total supply on this chain and not the circulating supply: a contract does not say which coins circulate.` } : a;
   },
   '/hashprice': async (q) => overLine(q.get('question') ?? '', await (async () => { const half = await halving(q.get('question') ?? '', () => hashprice({ network: '', unit: '', efficiency: '', block_height: '', fees: '' })); if (half) return half; if (machines(q.get('question') ?? '')) { const b = await hashprice({ network: '', unit: '', efficiency: '', block_height: '', fees: '' }), f = farm(q.get('question') ?? '', b); if (f) return { ...b, ...f, block_height: b.block ?? null }; } const a = await hashprice({ network: q.get('network') ?? '', unit: q.get('unit') ?? '', efficiency: (q.get('efficiency') ?? '').trim().replace(/^(\d+),(\d{1,2})$/, '$1.$2'), block_height: q.get('block_height') ?? '', fees: q.get('fees') ?? '' }); const r = satoshis(q.get('question') ?? '', { ...a, ...profit(q.get('question') ?? '', a), block_height: a.block ?? null }); return /\b(?:subsidy|block reward)\b/i.test(q.get('question') ?? '') ? stated(q.get('question') ?? '', 'block_subsidy_btc', 'block subsidy in BTC', r) : r; })()),
-  '/supply': async (q) => stated(q.get('question') ?? '', 'total_supply', 'total supply', await limit(q.get('question') ?? '', await each(q, (chain) => supply({ token: q.get('token') ?? '', chain }), 'total_supply'))),
+  '/supply': async (q) => stated(q.get('question') ?? '', 'total_supply', 'total supply', await limit(q.get('question') ?? '', moreOn(q.get('question') ?? '', await each(q, (chain) => supply({ token: q.get('token') ?? '', chain }), 'total_supply')))),
   '/liquidity': async (q) => {
     const a = await liquidity({ pool: q.get('pool') ?? '', chain: q.get('chain') }), s = q.get('question') ?? '', t = filled('/route', new URLSearchParams({ question: s }));
     // "Can I sell 500 ETH without moving the price by 1%?" needs a quote for that size, not only the depth.
@@ -168,6 +177,8 @@ export async function reply(req: Request, res: Response, checks: NonNullable<Env
   const own = await res.clone().json() as Record<string, unknown>; if (own.status === 'counted' || own.status === 'two_answers') return res; const finding = String(own.answer ?? own.error ?? '').slice(0, 900);
   try {
     const r = await checks.fetch(`https://checks.local/reply?${new URLSearchParams({ for: pathname, question, status: String(own.status ?? 'not_checked'), finding })}`), a = await r.json() as Record<string, unknown>;
+    // A model that only remembers must not stand before a value that we read, and it cannot work out a hash.
+    if (['explained', 'from_your_words'].includes(String(a.status)) && (res.ok && !['not_checked', 'source_not_available'].includes(String(own.status)) || pathname === '/signed' && /(?<![0-9a-z])(?:0x)?[0-9a-f]{32,128}(?![0-9a-z])/i.test(question))) return res;
     if (!r.ok || !['from_your_facts', 'facts_not_enough', 'explained', 'from_your_words'].includes(String(a.status))) return res;
     const looked = res.ok && !['not_checked', 'source_not_available'].includes(String(own.status));
     // The question alone was not enough, but we read the pools: that finding is the answer.

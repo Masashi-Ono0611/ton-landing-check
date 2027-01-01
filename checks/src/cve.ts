@@ -1,3 +1,4 @@
+import { grabJson } from './get.ts';
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 
 export type Score = { by: string; version: string; score: number; severity: string };
@@ -130,4 +131,22 @@ export async function triage(q: { cves: string }, from: Sources = live, now = Da
   const whole = kev && epss && !unasked.size && !records.some((r) => r.state === 'unread');
   return { status: !first ? 'nothing_to_rank' : whole ? 'ranked' : 'ranked_in_part', first: first?.cve ?? null, cvss_base_score: lead?.score ?? null, scored_by: lead?.by ?? null, order: real.map((r) => r.cve), ranking: rows.map((r, i) => ({ rank: r.tier < 4 ? i + 1 : null, ...r })), source: `CISA KEV, FIRST EPSS, CVE Program records and NVD. ${NOTICE}`, as_of: new Date(now).toISOString(),
     answer: `${first && one ? `${first.cve} ${first.tier === 1 ? 'should be fixed now' : first.tier === 2 ? 'should be fixed soon' : 'can wait behind holes that are attacked'}. ` : first ? `Fix ${first.cve} first. ` : 'None of these numbers can be put in an order. '}${one && first ? `${shown ? `Its CVSS base score is ${said(shown)}. ` : ''}The reasons: ${first.why}.` : rows.map((r, i) => `${r.tier < 4 ? `${i + 1}.` : 'Not ranked:'} ${r.cve}: ${r.why}.`).join(' ')}${twist}${notes}${gaps} The order is: known attacks (those by ransomware groups first), then the chance of attacks in the next 30 days (EPSS), then the score. It does not know your systems: a machine that is open to the internet comes before one that is not.` };
+}
+
+/** The versions that carry the fix, by the record of the vendor in the CVE Program. Empty when the record gives none in a form that can be read. */
+export function fixesIn(r: any): string {
+  const V = /^v?\d[\w.+-]{0,30}$/, list = Array.isArray(r?.containers?.cna?.affected) ? r.containers.cna.affected : [], out: string[] = [];
+  for (const p of list) {
+    const name = clean(String(p?.product && !/^n\/a$/i.test(p.product) ? p.product : ''), 60), got = new Set<string>(); if (!name || !Array.isArray(p.versions)) continue;
+    for (const v of p.versions) {
+      if (v?.status !== 'affected') continue; const back = (Array.isArray(v.changes) ? v.changes : []).filter((c: any) => c?.status === 'unaffected' && V.test(String(c.at))).map((c: any) => String(c.at));
+      if (back.length) back.forEach((x: string) => got.add(x)); else if (V.test(String(v.lessThan ?? ''))) got.add(String(v.lessThan));
+    }
+    if (got.size && got.size <= 12) out.push(`${name} ${[...got].join(', ')}`);
+  }
+  return out.length ? `Fixed in, by the vendor's record in the CVE Program: ${out.slice(0, 4).join('; ')}${out.length > 4 ? `; and ${out.length - 4} more products` : ''}. Each release line has its own fixed version, so take the one of your line or a newer line. ` : '';
+}
+export async function fixed(a: Answer, s: string, read = (id: string) => grabJson<unknown>(`https://cveawg.mitre.org/api/cve/${id}`, {}, 8)): Promise<Answer> {
+  if (typeof a.cve !== 'string' || typeof a.answer !== 'string' || !/\b(?:fix\w*|patch(?:ed|es)?|which version|what version|upgrade|update to|safe version)\b/i.test(s)) return a;
+  const r = await read(a.cve).catch(() => null), t = fixesIn(r); if (!r) return { ...a, answer: `The fixed version could not be read just now, so ask again or look at the notice of the vendor. ${a.answer}` }; return t ? { ...a, fixed_in: t.replace(/^[^:]*: |\. Each[\s\S]*$/g, ''), answer: `${t}${a.answer}` } : { ...a, answer: `The record of the CVE Program names no fixed version in a form that we can read, so look at the notice of the vendor. ${a.answer}` };
 }

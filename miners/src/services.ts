@@ -250,20 +250,22 @@ export async function gas(q: { chain: string; block?: string }): Promise<Answer>
   const chain = resolveChain(q.chain, '');
   const several = blocksIn(q.block ?? '');
   if (several && chain !== 'ton') return gasOf(chain, several, gasUnits(q.block ?? ''));
-  const range = rangeIn(q.block ?? '');
+  const few = chain === 'ton' && /^\s*\d[\d,]* gas\s*$/.test(q.block ?? ''), range = few ? null : rangeIn(q.block ?? '');
   if (range && range[0] !== range[1] && chain !== 'ton') return gasOver(chain, range);
-  const told = range ? null : gasUnits(q.block ?? ''), usual = range || told !== null ? null : usualGas(q.block ?? ''), units = told ?? usual?.units ?? null, named = range ? String(range[0]) : told !== null && (q.block ?? '').trim().split(/\s+/).length < 3 ? '' : blockIn(q.block ?? '');
+  const told = range ? null : gasUnits(q.block ?? ''), usual = range || told !== null ? null : usualGas(q.block ?? ''), units = told ?? usual?.units ?? null, named = few ? '' : range ? String(range[0]) : told !== null && (q.block ?? '').trim().split(/\s+/).length < 3 ? '' : blockIn(q.block ?? '');
   if (named && !/^#?(\d+|\d{1,3}(,\d{3})+)$/.test(named)) throw new InputError(`"${q.block}" is not a block number.`);
   const wanted = named.replace(/[,#]/g, '');
   if (chain === 'ton') {
-    if (wanted) throw new InputError('On TON the gas price is a network parameter, not a per-block fee. Ask without "block".');
+    const some = /^\s*(\d[\d,]*) gas\s*$/.exec(q.block ?? '')?.[1]?.replace(/,/g, '') ?? (units === null ? null : String(units));
+    if (wanted && !some) throw new InputError('On TON the gas price is a network parameter, not a per-block fee. Ask without "block".');
     return withTon(async (ton) => {
       const { config } = await ton.client.getConfig(ton.block);
       const cell = config.get(21); // gas prices of the basechain, where user contracts live
       if (!cell) throw new UpstreamError('TON config parameter 21 is missing');
       const perGas = Number((Number(readGasPrice(cell)) / 65536).toFixed(6));
-      return { gas_price_gwei: perGas, unit: `nano${TON_COIN} per gas unit`, ...tonMeta(ton),
-        answer: `Gas on TON costs ${perGas} nano${TON_COIN} per gas unit (1 nano = 1e-9 ${TON_COIN}, the same scale as gwei to ETH). It is a fixed network parameter set by validators (config parameter 21), not a fee market, and storage and forwarding fees are charged separately.` };
+      const cost = some ? (Number(some) * Number(readGasPrice(cell))) / 65536 / 1e9 : null;
+      return { gas_price_gwei: perGas, unit: `nano${TON_COIN} per gas unit`, ...(cost === null ? {} : { gas_units: Number(some), cost_gram: Number(cost.toPrecision(8)) }), ...tonMeta(ton),
+        answer: `${cost === null ? '' : `${Number(some).toLocaleString('en-US')} gas units cost ${Number(cost.toPrecision(8))} ${TON_COIN}. `}Gas on TON costs ${perGas} nano${TON_COIN} per gas unit (1 nano = 1e-9 ${TON_COIN}, the same scale as gwei to ETH). It is a fixed network parameter set by validators (config parameter 21), not a fee market, and storage and forwarding fees are charged separately.` };
     });
   }
   const client = evm(chain);

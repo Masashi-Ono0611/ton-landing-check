@@ -26,8 +26,10 @@ export async function readRounds(ton: Ton): Promise<Round[]> {
     list = tail;
   }
   rounds.sort((a, b) => b.start - a.start);
-  if (rounds.length < 2) throw new UpstreamError('the elector holds fewer than two rounds');
-  const length = rounds[0].start - rounds[1].start;
+  if (!rounds.length) throw new UpstreamError('the elector holds no round');
+  // At some hours the elector has given back every older stake, so only the running round is left. Its length then comes from the network config.
+  let length = rounds.length > 1 ? rounds[0]!.start - rounds[1]!.start : 0;
+  if (!length) { const { config } = await ton.client.getConfig(ton.block), cell = config.get(15); if (!cell) throw new UpstreamError('TON config parameter 15 is missing'); length = cell.beginParse().loadUint(32); }
   return rounds.map((r, i) => ({ start: r.start, end: i ? rounds[i - 1].start : r.start + length, stake: r.stake, rewards: r.rewards,
     members: new Map([...Dictionary.loadDirect(Dictionary.Keys.BigUint(256), reader((s): Member => ({ wallet: new Address(-1, s.loadBuffer(32)).toString(), weight: s.loadUintBig(64), stake: s.loadCoins(), banned: s.loadBit() })), r.frozen)]),
     complaints: r.complaints === null ? [] : [...Dictionary.loadDirect(Dictionary.Keys.BigUint(256), reader((s) => {

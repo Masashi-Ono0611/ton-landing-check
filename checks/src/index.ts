@@ -1,3 +1,4 @@
+import { eachOf, labelsIn, lastDay, mostFrequent, noText, numbered, sampled } from './many.ts';
 import { allowances, appliance, byRule, changeCost, position, withTax } from './briefs.ts';
 import { cannot } from './cannot.ts';
 import { add, metered, type Sums } from './budget.ts';
@@ -40,7 +41,7 @@ import { paidFor, partPaid } from './sums.ts';
 import { landing } from './landing.ts';
 import { txrisk } from './txrisk.ts';
 import { travel } from './travel.ts';
-import { cve, triage } from './cve.ts';
+import { fixed, cve, triage } from './cve.ts';
 import { InputError, UpstreamError, type Answer, clean } from './errors.ts';
 import { fxPast } from './fxpast.ts';
 import { currencyOf, fx, pairOf, sources, shareOf, bothOf, capOf, manyOf } from './fx.ts';
@@ -54,7 +55,7 @@ import { packages } from './packages.ts';
 import { fixes, github, patch } from './patch.ts';
 import { ports } from './ports.ts';
 import { hash } from './hash.ts';
-import { joined, lead, pair, sides, coinsOf, sooner } from './pairs.ts';
+import { truly, joined, lead, pair, sides, coinsOf, sooner } from './pairs.ts';
 import { parcel, prefixAsked } from './parcel.ts';
 import { original } from './original.ts';
 import { sla } from './sla.ts';
@@ -271,9 +272,9 @@ export function scoreSaid(question: string, a: Answer): Answer {
   return { ...a, stated: v, stated_is_right: !!hit, answer: `${hit ? `Yes, a score of ${v.toFixed(1)} stands in the record (CVSS ${hit.version})` : `No, the score is not ${v.toFixed(1)} but ${a.cvss_score.toFixed(1)}`}. ${a.answer}` };
 }
 /** Two things in one question: the one figure of each, side by side. Null when one of them has no figure. */
-function versus(a: Answer | null, b: Answer | null, names: [string, string], field: string, unit: (x: Answer) => string, word: [string, string]): Answer | null {
+function versus(a: Answer | null, b: Answer | null, names: [string, string], field: string, unit: (x: Answer) => string, word: [string, string], asked = ''): Answer | null {
   const [x, y] = [a?.[field], b?.[field]]; if (!a || !b || typeof x !== 'number' || typeof y !== 'number') return null; const d = Math.round(Math.abs(x - y) * 100) / 100;
-  return { ...(x >= y ? a : b), compared: [{ name: names[0], value: x }, { name: names[1], value: y }], answer: `${x === y ? `Equal: both stand at ${unit(a)}` : `${x > y ? names[0] : names[1]} is ${word[0]}: ${unit(x > y ? a : b)} against ${unit(x > y ? b : a)} for ${x > y ? names[1] : names[0]}, a difference of ${d.toLocaleString('en-US')}${word[1]}`}. ${a.answer} ${b.answer}` };
+  return { ...(x >= y ? a : b), compared: [{ name: names[0], value: x }, { name: names[1], value: y }], answer: `${x === y ? `Equal: both stand at ${unit(a)}` : `${truly(asked, names, x, y)}${x > y ? names[0] : names[1]} is ${word[0]}: ${unit(x > y ? a : b)} against ${unit(x > y ? b : a)} for ${x > y ? names[1] : names[0]}, a difference of ${d.toLocaleString('en-US')}${word[1]}`}. ${a.answer} ${b.answer}` };
 }
 const quiet = (p: Promise<Answer>) => p.catch((e) => { if (e instanceof InputError || e instanceof UpstreamError || e instanceof UnknownPlace) return null; throw e; });
 const HEAD = /\bper[ -](?:capita|person|head|inhabitant)\b/i, GROWS = /\b(?:grow\w*|grew|chang\w*|expan\w*|contract\w*|shr[aiu]nk\w*|increas\w*|decreas\w*|fell|rose|recession)\b/i;
@@ -465,6 +466,9 @@ export class Checker {
       const [x, y] = await Promise.all([cross.from, cross.to].map((h) => ask({ symbol: h.value, question: h.question }))), f = cross.from.name, t = cross.to.name; if (typeof x!.price_usd !== 'number' || typeof y!.price_usd !== 'number' || !y!.price_usd) return joined([f, t], x!, y!);
       const n = (cross.amount * x!.price_usd) / y!.price_usd, usd = (v: number) => `$${v.toLocaleString('en-US', { maximumFractionDigits: v < 1 ? 6 : 2 })}`; return { status: 'ok', symbol: f, in_symbol: t, amount: cross.amount, value: Number(n.toPrecision(8)), price_usd: x!.price_usd, other_price_usd: y!.price_usd, source: x!.source, as_of: x!.as_of, answer: `${cross.amount.toLocaleString('en-US', { maximumFractionDigits: 8 })} ${f} is worth ${Number(n.toPrecision(5)).toLocaleString('en-US', { maximumFractionDigits: 10 })} ${t} now, by the dollar prices of the two: ${usd(x!.price_usd)} for one ${f} and ${usd(y!.price_usd)} for one ${t}. A trade gives a little less, because of the fee and the spread. ${x!.answer}` };
     }
+    if (pathname === '/price' && /^\s*is\b[^.?!]*\b(?:more|higher|less|lower|cheaper)\b[^.?!]*\bthan\b/i.test(s) && !/\b(?:market cap\w*|was|were|yesterday|percent)\b|[%$\d]/i.test(s)) {
+      const l = coinsOf(s); if (l.length === 2) { const [x, y] = await Promise.all(l.map((c) => ask({ symbol: c.value, question: `How much is ${c.value}?` }))), t: [string, string] = [l[0]!.value, l[1]!.value]; if (typeof x!.price_usd === 'number' && typeof y!.price_usd === 'number') { const [c, d] = [x!, y!], up = /\b(?:more|higher)\b/i.test(s), [v, w] = [c.price_usd as number, d.price_usd as number], ok = up ? v > w : v < w, usd = (n: number) => `$${n.toLocaleString('en-US', { maximumFractionDigits: n < 1 ? 6 : 2 })}`; return joined(t, x!, y!, `${ok ? 'Yes' : 'No'}, for one coin: ${usd(x!.price_usd as number)} for ${t[0]} and ${usd(y!.price_usd as number)} for ${t[1]}. The price of one coin does not say which network is worth more in all. `); } }
+    }
     const p = pair(pathname, s); if (!p || set.some(([k, v]) => k !== p[0].field || !s.toLowerCase().includes(v.trim().toLowerCase()))) return null;
     const [x, y] = await Promise.all(p.map((h) => ask({ [h.field]: h.value, question: h.question }))), names: [string, string] = [p[0].name, p[1].name];
     if (x!.status === 'two_answers' || y!.status === 'two_answers') return null;
@@ -486,11 +490,15 @@ export class Checker {
     const settled = await ruled(pathname, [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].sort((x, y) => y.length - x.length)[0] ?? '', () => this.load<Cities>('cities.json')); if (settled) return settled;
     const told = [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].sort((x, y) => y.length - x.length)[0] ?? '', own = fromText(pathname, told); if (own) return own;
     const both = await this.both(pathname, q); if (both) return both; const rule = (r: Answer) => after(pathname, told, r);
-    q = await filled(pathname, q, this.ask);
+    const sent = q; q = await filled(pathname, q, this.ask);
     // Some checks have one field for everything. A full sentence in it is the question.
     const own_ = Object.hasOwn(SOLE, pathname) ? (q.get(SOLE[pathname]!) ?? '').trim() : ''; if (own_ && !(q.get('question') ?? '').trim() && own_.length < 6000 && own_.split(/\s+/).length >= 8) { q = new URLSearchParams(q); q.set('question', own_); }
     const question = (q.get('question') ?? '').trim(); let a: Answer, failed: InputError | null = null;
-    try { a = pathname === '/indicator' && asksForList(question) ? { status: 'not_checked', source: 'none', as_of: new Date().toISOString(), answer: 'Not extracted: the language model that lists the indicators gave no usable answer now. Ask again, or send one indicator and we look it up.' } : await this.found(pathname, q); } catch (e) { if (!(e instanceof InputError) || !question) throw e; failed = e; a = { status: 'not_checked', source: 'none', as_of: new Date().toISOString(), answer: '' }; }
+    try { a = pathname === '/indicator' && asksForList(question) ? { status: 'not_checked', source: 'none', as_of: new Date().toISOString(), answer: 'Not extracted: the language model that lists the indicators gave no usable answer now. Ask again, or send one indicator and we look it up.' } : await this.found(pathname, q).catch(async (e) => {
+      // The model can take a value out of the question that no check reads. The rules of the program alone often read the same question well.
+      if (!(e instanceof InputError) || !question || String(sent) === String(q)) throw e;
+      return this.found(pathname, await filled(pathname, sent, () => Promise.reject(new Error('without the model')))).catch((x) => { throw x instanceof InputError ? e : x; });
+    }); } catch (e) { if (!(e instanceof InputError) || !question) throw e; failed = e; a = { status: 'not_checked', source: 'none', as_of: new Date().toISOString(), answer: '' }; }
     // "Final score?" says nothing without the field that names the game.
     const about = Object.hasOwn(EXTRA, pathname) ? (q.get(EXTRA[pathname]!.field) ?? '').trim() : '', whole = !about || question.toLowerCase().includes(about.toLowerCase()) ? question : `${about}. ${question}`;
     const b: Answer = question && (empty(pathname, a) || pathname === '/shipment' && general(question)) ? await plain(pathname, whole, pathname === '/shipment' ? { status: a.status, as_of: a.as_of, answer: a.answer } : a, this.ask, async () => (await this.lookUp(pathname, q, whole)) ?? a) : a;
@@ -567,11 +575,11 @@ export class Checker {
     else if (pathname === '/cve' && twoCves(get('question')).length === 2) {
       const ids = twoCves(get('question')) as [string, string], [x, y] = await Promise.all(ids.map((id) => quiet(cve({ cve: id, version: '' }))));
       // Scores of two versions of CVSS are two scales.
-      const both = x && y && String(x.cvss_version)[0] === String(y.cvss_version)[0] ? versus(x, y, ids, 'cvss_score', (r) => `CVSS ${Number(r.cvss_score).toFixed(1)}`, ['more severe', '']) : null;
+      const both = x && y && String(x.cvss_version)[0] === String(y.cvss_version)[0] ? versus(x, y, ids, 'cvss_score', (r) => `CVSS ${Number(r.cvss_score).toFixed(1)}`, ['more severe', ''], get('question')) : null;
       a = both ?? { ...(x ?? y ?? await cve({ cve: ids[0], version: '' })), answer: [x, y].map((r, i) => r?.answer ?? `${ids[i]} could not be read.`).join(' ') };
     }
     else if (pathname === '/cve' && cvesIn(get('question')).length > 2) a = byPolicy(await triage({ cves: get('question') }), get('question'));
-    else if (pathname === '/cve') a = scoreSaid(get('question'), nickname(get('question') || get('cve'), await cve({ cve: cveIn(get('cve')), what: /\b(?:what(?:'s| is| does)|describe|explain|tell me about|about|(?:flaw|bug|hole|vulnerability) (?:behind|in|of|that))\b/i.test(get('question')), version: get('version') || /\b(?:cvss|version|v)\s*(?:base\s+score\s+)?(?:version\s*|v\s*)?([234]\.[01])\b/i.exec(get('question'))?.[1] || '' })));
+    else if (pathname === '/cve') a = await fixed(scoreSaid(get('question'), nickname(get('question') || get('cve'), await cve({ cve: cveIn(get('cve')), what: /\b(?:what(?:'s| is| does)|describe|explain|tell me about|about|(?:flaw|bug|hole|vulnerability) (?:behind|in|of|that))\b/i.test(get('question')), version: get('version') || /\b(?:cvss|version|v)\s*(?:base\s+score\s+)?(?:version\s*|v\s*)?([234]\.[01])\b/i.exec(get('question'))?.[1] || '' }))), get('question'));
     else if (pathname === '/triage') a = urgent(await triage({ cves: get('cves') }), get('question') || get('cves'));
     else if (pathname === '/price') {
       a = await price({ symbol: get('symbol') }, readFeed(this.open)); a = against(get('question'), a, a.price_usd, ' dollars');
@@ -631,8 +639,8 @@ export class Checker {
       if (lands.length === 2 && kinds.length === 1 && !SUBGROUP.test(get('question')) && when.length < 2 && /\b(?:higher|lower|larger|smaller|bigger|greater|more|less|or|vs|versus|compar\w*|than)\b/i.test(get('question'))) {
         const [x, y] = await Promise.all(lands.map((country) => quiet(macro({ indicator: kinds[0]!, country, year: when[0] ?? '' }, loader(this.open, yearly as unknown as Copy))))), v = (r: Answer) => `${Number(r.value ?? r.rate_pct).toLocaleString('en-US', { maximumFractionDigits: Math.abs(Number(r.value)) > 1000 ? 0 : 2 })}${typeof r.rate_pct === 'number' ? '%' : ''}`;
         // Figures of two years are no comparison, so the newer one is read again for the older year.
-        if (x && y && x.year !== y.year && Number(x.year) && Number(y.year)) { const year = String(Math.min(Number(x.year), Number(y.year))), [p, r] = await Promise.all(lands.map((country) => quiet(macro({ indicator: kinds[0]!, country, year }, loader(this.open, yearly as unknown as Copy))))); const same = p && r && p.year === r.year ? versus(p, r, [String(p.country), String(r.country)], 'value', v, ['higher', typeof p.rate_pct === 'number' ? ' percentage points' : '']) : null; if (same) return same; }
-        const both = x && y && x.year === y.year ? versus(x, y, [String(x.country), String(y.country)], 'value', v, ['higher', typeof x.rate_pct === 'number' ? ' percentage points' : '']) : null; if (both) return both;
+        if (x && y && x.year !== y.year && Number(x.year) && Number(y.year)) { const year = String(Math.min(Number(x.year), Number(y.year))), [p, r] = await Promise.all(lands.map((country) => quiet(macro({ indicator: kinds[0]!, country, year }, loader(this.open, yearly as unknown as Copy))))); const same = p && r && p.year === r.year ? versus(p, r, [String(p.country), String(r.country)], 'value', v, ['higher', typeof p.rate_pct === 'number' ? ' percentage points' : ''], get('question')) : null; if (same) return same; }
+        const both = x && y && x.year === y.year ? versus(x, y, [String(x.country), String(y.country)], 'value', v, ['higher', typeof x.rate_pct === 'number' ? ' percentage points' : ''], get('question')) : null; if (both) return both;
       }
       const two = [...new Set(get('question').match(/\b(?:19|20)\d\d\b/g) ?? [])], pair = two.length === 2 && countriesIn(get('question')).length < 2 && /\b(?:compar\w*|against|versus|vs|than|from|between|chang\w*|both)\b/i.test(get('question')), of = (year: string) => withoutMonth(get('indicator'), (indicator) => macro({ indicator, country: get('country'), year }, loader(this.open, yearly as unknown as Copy)));
       a = await of(pair ? two[0]! : get('year')); if (!pair) a = against(get('question'), a, a.value, typeof a.rate_pct === 'number' ? '%' : '');
@@ -640,6 +648,7 @@ export class Checker {
     }
     else if (pathname === '/forecast') a = await this.place(get('location'), async (location) => forecast({ location, window_hours: get('window_hours') || hoursIn(get('question')), question: get('question') }, await this.load<Cities>('cities.json'), Date.now(), this.open));
     else if (pathname === '/storm' && farSea(get('question') || get('location'))) a = await cyclones();
+    else if (pathname === '/storm' && /\b(?:hurricanes?|tropical storms?)\b/i.test(get('question')) && /\b(?:near|approaching|heading|close to|threat\w*|hit(?:ting)?|coming)\b/i.test(get('question')) && /\b(?:now|right now|today|currently|at the moment)\b/i.test(get('question')) && !oceanIn(get('question')) && /\b(?:Florida|Texas|Louisiana|Georgia|(?:North|South) Carolina|Alabama|Mississippi|Virginia|New York|New Jersey|Miami|Tampa|Orlando|Jacksonville|Houston|New Orleans|Puerto Rico|Cuba|Jamaica|Bahamas|Bermuda|Dominican Republic|Haiti|Cancun|Charleston|Savannah)\b/i.test(get('question'))) a = await hurricanes('al');
     else if (pathname === '/storm' && oceanIn(get('question') || get('location'))) a = await hurricanes(oceanIn(get('question') || get('location'))!);
     else if (pathname === '/storm') a = await this.place(get('location'), async (location) => storm({ location, window_hours: get('window_hours') || hoursIn(get('question')) || get('location').replace(/^\s*-?\d+(?:\.\d+)?\s*$/, '') }, await this.load<Cities>('cities.json'), Date.now(), this.open));
     else if (pathname === '/power' && appliance(get('question'))) a = appliance(get('question'))!;
@@ -670,7 +679,7 @@ export class Checker {
     else if (pathname === '/power') a = await power({ node_or_zone: get('node_or_zone'), interval_start: get('interval_start') || get('question'), question: get('question') }, this.open);
     else if (pathname === '/sla') { a = allowance(get('question')) ?? allowances(get('question')) ?? fromNumbers({ service: get('service'), period: get('period'), downtime: get('downtime'), maintenance: get('maintenance'), failed_requests: get('failed_requests'), total_requests: get('total_requests'), measured_uptime: get('measured_uptime'), target: get('target') || targetIn(get('question')) })
       ?? (get('question') ? numbersIn(get('question'), get('target') && `target ${get('target').replace(/%?\s*$/, '')}%`) : null) ?? await upptime({ service: get('service'), period: get('period'), target: get('target'), question: get('question') }, this.open) ?? numbersIn(get('service'), [get('period'), get('target') && `target ${get('target').replace(/%?\s*$/, '')}%`].filter(Boolean).join(', ')) ?? await sla({ service: get('service'), period: [get('period') || get('question'), get('target') && `${get('target').replace(/%?\s*$/, '')}%`].filter(Boolean).join(', ') }, this.open); if (/^not_covered$/.test(String(a.status)) && story(get('question'))) a = await given(a, get('question'), WANTS.sla, this.ask); }
-    else if (pathname === '/patch') a = await fixes(get('question') || get('patch')) ?? await patch({ patch: get('patch') }, github(this.env.GITHUB_READ_KEY));
+    else if (pathname === '/patch') a = await fixes(get('question') || get('patch')) ?? await patch({ patch: /(?<!\w)[0-9a-f]{40}(?!\w)/i.test(get('question')) && get('question').length < 600 ? get('question') : get('patch') }, github(this.env.GITHUB_READ_KEY));
     else if (pathname === '/cert') {
       // "Does the certificate of www.a.org also cover b.org?"
       const q = get('question') || get('host'), pair = /\b((?:[a-z0-9-]+\.)+[a-z]{2,})\b[^?]*?\bcovers?\s+(?:the (?:name|domain|host)\s+)?((?:[a-z0-9-]+\.)+[a-z]{2,})\b/i.exec(q);
@@ -706,16 +715,16 @@ export class Checker {
     else if (pathname === '/temperature') a = await this.place(get('location'), async (location) => temperature({ location }, await this.load<Cities>('cities.json'), Date.now(), this.open)).then((r) => limitSaid(get('question'), coldSaid(get('question'), r)));
     else if (pathname === '/grammar') a = await grammar({ text: q.get('text') ?? '' }, asker(this.env.AI));
     else if (pathname === '/extract') a = await extract({ content: q.get('content') ?? '', fields: get('fields') }, asker(this.env.AI));
-    else if (pathname === '/moderate') a = await moderate({ text: q.get('text') ?? '' }, asker(this.env.AI));
-    else if (pathname === '/sentiment') a = await sentiment({ text: q.get('text') ?? '' }, asker(this.env.AI));
+    else if (pathname === '/moderate') a = await moderate({ text: q.get('text') ?? '', asks: get('question') }, asker(this.env.AI));
+    else if (pathname === '/sentiment') { const s = get('question') || (q.get('text') ?? ''), l = numbered(s); a = noText(s) ? { status: 'no_text', sentiment: null, score: null, source: 'none', as_of: new Date().toISOString(), answer: 'Not read: your question speaks of a text, but the text itself did not come with it. Send the words of the comment, and we read the feeling in them.' } : l ? await eachOf(l, 'sentiment', (text) => sentiment({ text }, asker(this.env.AI))) : await sentiment({ text: q.get('text') ?? '' }, asker(this.env.AI)); }
     else if (pathname === '/entities') a = await entities({ text: q.get('text') ?? '' }, asker(this.env.AI));
-    else if (pathname === '/keywords') a = await keywords({ text: q.get('text') ?? '' }, asker(this.env.AI));
-    else if (pathname === '/classify') a = await classify({ text: q.get('text') ?? '', categories: get('categories') }, asker(this.env.AI));
+    else if (pathname === '/keywords') { const s = get('question') || (q.get('text') ?? ''); a = mostFrequent(s, quotedBody(s)) ?? await keywords({ text: q.get('text') ?? '' }, asker(this.env.AI)); }
+    else if (pathname === '/classify') { const s = get('question') || (q.get('text') ?? ''), l = numbered(s), names = get('categories') || labelsIn(s).join(', '); a = l && names ? await eachOf(l, 'category', (text) => classify({ text, categories: names }, asker(this.env.AI)), /\bJSON\b|\barray\b/i.test(s)) : await classify({ text: q.get('text') ?? '', categories: get('categories') }, asker(this.env.AI)); }
     else if (pathname === '/translate') a = await translate({ text: q.get('text') ?? '', target_language: get('target_language'), request: get('question') }, asker(this.env.AI));
     else if (pathname === '/rate') a = await rate({ task: get('task') ? q.get('task')! : get('question'), output: q.get('output') ?? '' }, asker(this.env.AI));
     else if (pathname === '/fulfilled') a = await fulfilled({ task: q.get('task') ?? '', result: q.get('result') ?? '' }, asker(this.env.AI));
     else if (pathname === '/similar') a = await similar(together(get('question') || q.get('text') || '', ['text1', 'text2', 'text3'].map(get)), asker(this.env.AI), embedder(this.env.AI));
-    else if (pathname === '/obligations') a = await obligations({ contract: q.get('contract') || get('question') }, asker(this.env.AI));
+    else if (pathname === '/obligations') { const s = get('question') || (q.get('contract') ?? ''), end = lastDay(s); a = await obligations({ contract: q.get('contract') || get('question') }, asker(this.env.AI)); if (end) a = { ...a, answer: `${end}${a.answer}` }; }
     else if (pathname === '/ticket') a = await ticket({ ticket: q.get('ticket') ?? '' }, asker(this.env.AI));
     else if (pathname === '/fraud') a = await fraud({ subject: q.get('subject') ?? '' }, asker(this.env.AI));
     else if (pathname === '/ai-text') a = await aitext({ text: q.get('text') ?? '' }, asker(this.env.AI));
@@ -755,7 +764,7 @@ export class Checker {
     else if (pathname === '/factcheck') a = await factcheck({ claim: q.get('claim') ?? '' }, asker(this.env.AI));
     else if (pathname === '/answer') a = await answer({ question: q.get('question') ?? '' }, asker(this.env.AI));
     else if (pathname === '/summary') a = await summarize({ text: q.get('text') ?? '' }, asker(this.env.AI));
-    else if (pathname === '/usage') { a = await usage({ metrics: q.get('metrics') ?? '' }, asker(this.env.AI)); if (a.status === 'no_measurements') a = await plain(pathname, get('metrics'), a, this.ask); }
+    else if (pathname === '/usage') { a = sampled(get('question') || (q.get('metrics') ?? '')) ?? await usage({ metrics: q.get('metrics') ?? '' }, asker(this.env.AI)); if (a.status === 'no_measurements') a = await plain(pathname, get('metrics'), a, this.ask); }
     else if (pathname === '/telegraph') a = await telegraph({ question: q.get('question') ?? '' }, asker(this.env.AI));
     else if (pathname === '/profile') a = await profile({ company: companyIn(q.get('company') ?? '').name });
     else if (pathname === '/wash') a = await wash({ subject: /0x[0-9a-f]{40}/i.test(q.get('subject') ?? '') ? q.get('subject')! : [q.get('subject'), q.get('question')].filter(Boolean).join('. ') });

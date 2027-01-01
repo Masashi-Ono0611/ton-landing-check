@@ -21,9 +21,15 @@ export const COMPARES = /\b(?:which|who|more|less|larger|smaller|bigger|higher|l
 /** Which one is ahead, when both have the figure. */
 export function lead(s: string, names: [string, string], x: number, y: number, word: string, show: (n: number) => string, low = false): string {
   if (!COMPARES.test(s)) return ''; if (x === y) return `Equal: both stand at ${show(x)}. `; const a = low ? x < y : x > y;
-  return `${a ? names[0] : names[1]} is ${word}: ${show(a ? x : y)} against ${show(a ? y : x)} for ${a ? names[1] : names[0]}. `;
+  return `${low ? '' : truly(s, names, x, y)}${a ? names[0] : names[1]} is ${word}: ${show(a ? x : y)} against ${show(a ? y : x)} for ${a ? names[1] : names[0]}. `;
 }
 
+/** The yes or no of "Is NVDA worth more than AAPL?". Empty when the question is no such one, or when it says more than that. */
+export function truly(s: string, names: [string, string], x: number, y: number): string {
+  names = names.map((n) => n.split(/,| \(/)[0]!.trim()) as [string, string]; const m = /^\s*(?:is it\s+(?=\w+er\s+in\b)|is|are|does|do|did|has|have|was|were)\s+(.{2,80}?)\s+(?:(?:worth|valued|trading|have|has|had|cost|costs)\s+)?(?:a\s+|an\s+)?(more|higher|larger|bigger|greater|warmer|hotter|less|lower|smaller|cheaper|fewer|colder|cooler)\b([^.?!]{0,60}?)\bthan\s+([^.?!]{2,80})[.?!\s]*$/i.exec(s); if (!m || x === y || /\b(?:not|twice|times|half|percent|and)\b|n't\b|%|\d/i.test(`${m[1]} ${m[3]} ${m[4]}`.replace(names[0], ' ').replace(names[1], ' '))) return '';
+  const at = (t: string, n: string) => t.toLowerCase().includes(n.toLowerCase()), first = at(m[1]!, names[0]) && at(m[4]!, names[1]) ? 0 : at(m[1]!, names[1]) && at(m[4]!, names[0]) ? 1 : -1; if (first < 0) return '';
+  const up = /more|higher|larger|bigger|greater|warmer|hotter/i.test(m[2]!), a = first ? y : x, b = first ? x : y; return (up ? a > b : a < b) ? 'Yes: ' : 'No: ';
+}
 /** "Which certificate expires first?" */
 export function sooner(s: string, names: [string, string], x: Answer, y: Answer): string {
   const a = Date.parse(String(x.valid_to)), b = Date.parse(String(y.valid_to)); if (!/\b(?:expir\w*|runs? out|ends?|valid|lasts?)\b/i.test(s) || !/\b(?:first|sooner|earlier|earliest|before|later|longer|longest|last)\b/i.test(s)) return '';

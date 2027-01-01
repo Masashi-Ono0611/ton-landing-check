@@ -26,6 +26,8 @@ export function basket(text: string): Answer | null {
   t = t.replace(new RegExp(`((?:shipping|delivery|freight)\\s*:?\\s*${CASH})\\s*=\\s*`, 'gi'), '$1; total ').replace(/\s=\s*(?=[$€£])/g, ' = ');
   // "$5.00 shipping" is a delivery, and "2 lamps at $34 and 1 cable at $9" are two lines.
   t = t.replace(new RegExp(`(${CASH})\\s+(?:for\\s+)?(shipping|delivery|freight)\\b(?!\\s*(?:[:=]|is|of|costs?)?\\s*(?:${CUR}|\\d))`, 'gi'), (_, c) => `; shipping ${c}; `).replace(new RegExp(`(${CASH})\\s+(?=(?:shipping|delivery|freight)\\b)`, 'gi'), '$1; ').replace(new RegExp(`\\s+and\\s+(?=\\d+\\s*(?:x\\s*)?[A-Za-z][^.;,]{0,40}?\\s(?:at|@|for)\\s*${CUR})`, 'g'), '; ');
+  // "40 hours at 85 USD plus 300 USD travel": the second sum is a line of its own.
+  t = t.replace(new RegExp(`(?:,\\s*)?\\b(?:plus|and)\\s+(${CUR}\\s?(?:${N})|(?:${N})\\s?${CUR})\\s+(?:for\\s+|of\\s+|in\\s+)?(travel(?:\\s+(?:costs?|expenses?))?|expenses|materials?|parts|setup|installation|hosting|licen[cs]es?|labou?r)\\b`, 'gi'), '; 1 x $2 at $1');
   // "10% off the lamps" is a discount on one line alone.
   const part = /(?<![\d.])(\d{1,3}(?:\.\d+)?)\s?%\s?(?:discount|off)\s+(?:on\s+|of\s+)?(?:the|each|every)\s+([a-z][a-z -]{2,30}?)(?=[,.;]|\s+(?:and|with|plus)\b|$)/i.exec(t), one = part && !/\b(?:order|total|subtotal|goods|items|basket|cart|price|purchase|sale|bill)\b/i.test(part[2]!) ? { off: Number(part[1]), name: part[2]!.trim().toLowerCase().replace(/s$/, '') } : null; if (part && one) t = t.replace(part[0], ' ');
   const cut = /(?<![\d.])(\d{1,3}(?:\.\d+)?)\s?%\s?(?:discount|off|coupon|promo\w*|voucher|rebate|reduction)|\b(?:discount|coupon|voucher|rebate|promo(?: code)?)\s*(?:of|:|cuts?|takes?|gives?)?\s*(\d{1,3}(?:\.\d+)?)\s?%/i.exec(t), off = cut ? Number(cut[1] ?? cut[2]) : null; if (cut) t = t.replace(cut[0], ' '); if (cut && one) return null; if ((cut || one) && /%\s?(?:discount|off|coupon|promo)/i.test(t)) return null; // two discounts: which one is on what?
@@ -41,6 +43,8 @@ export function basket(text: string): Answer | null {
   // A discount on a line that we do not find would give a wrong sum.
   if (one && (for_.length !== 1 || one.off > 100)) return null;
   if (cutAlone && !less) return null;
+  // A sum of money that has no place in the addition would be missing in silence.
+  const placed = [...lines.flatMap((l) => [l.v, l.l.price!]), less, tax, p.shipping ?? 0, p.total ?? 0, net, after, due, ...pays.map((x) => Math.round(x.v * U))]; if ([...text.matchAll(new RegExp(CASH, 'g'))].some((x) => !placed.some((v) => Math.abs(v - num(x, 1) * U) < U / 100))) return null;
   const m = (n: number) => `${cur ? `${cur} ` : ''}${(n / U).toFixed(2)}`, near = (a: number, b: number) => Math.abs(a - b) < U / 100;
   const steps = [...lines.map((l) => `${l.l.qty} x ${clean(l.name, 50)} at ${m(l.l.price!)} = ${m(l.v)}`), ...(less ? [`discount${one ? ` ${one.off}% on ${clean(for_[0]!.name, 40)}` : off === null ? '' : ` ${off}%`} -${m(less)}`] : []), ...(tax ? [`tax${p.rate === null ? '' : ` ${p.rate}%`} ${m(tax)}`] : []), ...(p.shipping ? [`delivery ${m(p.shipping)}`] : [])];
   const wrong: string[] = [], fine: string[] = [], test = (what: string, v: number) => (near(v, due) ? fine : wrong).push(near(v, due) ? `${what} ${m(v)} is the same` : `${what} is ${m(v)}, ${m(Math.abs(v - due))} ${v > due ? 'more' : 'less'} than the order comes to`);
