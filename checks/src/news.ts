@@ -146,7 +146,7 @@ export function load(from: number, to: number, now: number): Promise<Item[]> {
 const FROM = 'Wikipedia, Portal: Current events (CC BY-SA 4.0), with the paper that each line links', headline = (t: string) => { const s = /^.{25,}?(?<!\b[A-Z]|\b(?:Mr|Mrs|Ms|Dr|St|Sen|Gov|Gen|No|vs))[.!?](?=\s+[A-Z])/.exec(t)?.[0] ?? t; return s.length > 220 ? `${s.slice(0, s.lastIndexOf(' ', 215))} ...` : s; };
 
 async function read(q: string, usual: number, now: number, deep = true) {
-  const s = span(q, now, usual), k = keys(q); if (s.from > s.to) throw new InputError('This day is in the future, so there is no news of it.');
+  const two = /\b(?:includ\w+|mention\w*|contain\w*|cover\w*|featur\w+|with|combin\w+|about)\s+both\s+(?:the (?:words|terms)\s+)?["'“‘]?([\p{L}][\p{L}-]{2,})["'”’]?\s+and\s+["'“‘]?([\p{L}][\p{L}-]{2,})/iu.exec(q), s = span(q, now, usual), k = two ? [two[1]!.toLowerCase(), two[2]!.toLowerCase()] : keys(q); if (s.from > s.to) throw new InputError('This day is in the future, so there is no news of it.');
   const must = named(q, k), all = await load(s.from, s.to, now); let hits = pick(all, k, must), extra: Item[] = [], past = false, down = false;
   if (hits.length < 3 && k.length && !s.named && !s.today && deep) { const old = pick(await older(k), k, must).filter((x) => !hits.some((h) => h.url === x.url)).sort((a, b) => b.day.localeCompare(a.day)); past = old.length > 0; hits = [...hits, ...old]; }
   if (hits.length < 2 && k.length && deep) { const g = await gdelt(k, s.from, s.to, now, hits.length > 0); down = DOWN.has(g); extra = g.filter((x) => !hits.some((h) => h.url === x.url)); hits = [...hits, ...extra]; }

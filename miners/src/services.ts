@@ -466,7 +466,7 @@ async function shared(chain: string, pool: Hex, blockNumber: bigint, meta: objec
     if (native && !wrapped) return { symbol: EVM[chain].symbol, address: 'native', amount: amountOf(raw, 18), usd: null };
     const t = await readErc20(client, native ? wrapped! : token, blockNumber);
     const price = await marketUsd(client, chain, t, blockNumber), amount = amountOf(raw, t.decimals);
-    return { symbol: native ? EVM[chain].symbol : t.symbol, address: native ? 'native' : t.address, amount, usd: price === null ? null : amount * price };
+    return { symbol: native ? EVM[chain].symbol : t.symbol ?? Object.entries(TOKENS[chain] ?? {}).find(([, x]) => String(x).toLowerCase() === t.address.toLowerCase())?.[0] ?? null, address: native ? 'native' : t.address, amount, usd: price === null ? null : amount * price };
   }));
   return pooled(sides, pool, dex, meta, chain, valueMany(sides, weights));
 }
@@ -475,7 +475,7 @@ function pooled(sides: Side[], pool: string, dex: string, meta: object, chainNam
   const { usd, method } = value;
   const pair = sides.map((s) => s.symbol ?? s.address).join('/');
   return { liquidity_usd: Math.round(usd * 100) / 100, pool, pool_name: pair, pool_type: dex, reserves: sides, method, ...meta,
-    answer: `The ${pair} pool ${pool} (${dex}) on ${chainName} holds about $${usd.toLocaleString('en-US', { maximumFractionDigits: 0 })} of total liquidity: ${sides.map((s) => `${s.amount} ${s.symbol ?? s.address}${s.usd === null ? '' : ` (about $${s.usd.toLocaleString('en-US', { maximumFractionDigits: 0 })})`}`).join(' and ')}. USDC, USDT and DAI are counted at $1.${'block' in meta && 'as_of' in meta ? ` Read at block ${meta.block} (${meta.as_of}).` : ''}` };
+    answer: `The ${pair} pool ${pool} (${dex}) on ${chainName} holds about $${usd.toLocaleString('en-US', { maximumFractionDigits: 0 })} of total liquidity: ${sides.map((s) => `${s.amount} ${s.symbol ?? s.address}${s.usd === null ? '' : ` (about $${s.usd.toLocaleString('en-US', { maximumFractionDigits: 0 })})`}`).join(' and ')}. ${dex === 'constant-product pool' && sides.length === 2 && sides.filter((s) => s.usd === null).length === 1 ? `Both sides of such a pool have the same value, so the ${sides.find((s) => s.usd === null)!.symbol ?? 'other side'} is worth about $${(usd / 2).toLocaleString('en-US', { maximumFractionDigits: 0 })} too. ` : ''}USDC, USDT and DAI are counted at $1.${'block' in meta && 'as_of' in meta ? ` Read at block ${meta.block} (${meta.as_of}).` : ''}` };
 }
 
 /** sqrtPriceX96 to token1 per token0, in whole tokens. */

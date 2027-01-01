@@ -189,6 +189,7 @@ export function airportName(text: string): string {
 }
 /** Like `resolve`, and asks OpenStreetMap for a village, an island, a sea or an airport that is not in the list. */
 export async function locate(text: string, cities: Cities, open: Open = new Map()): Promise<Place> {
+  text = text.replace(/^\s*(?:central|downtown|inner)\s+(?=\p{Lu})/u, '');
   try { return resolve(text, cities); } catch (e) {
     if (!(e instanceof UnknownPlace)) throw e;
     // Five digits alone are a postal code of the United States.

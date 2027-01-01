@@ -39,6 +39,11 @@ export function luhn(code: string): boolean {
 }
 
 /** Position 9 of a vehicle number. It is required in North America only. */
+/** The weighted sum of a vehicle number, as the rule of North America takes it. */
+export function vinSum(vin: string): number {
+  const W = [8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2], V: Record<string, number> = Object.fromEntries([...'ABCDEFGH'].map((c, i) => [c, i + 1]).concat([...'JKLMN'].map((c, i) => [c, i + 1]), [['P', 7], ['R', 9]], [...'STUVWXYZ'].map((c, i) => [c, i + 2])));
+  return [...vin.toUpperCase()].reduce((n, c, i) => n + (/\d/.test(c) ? Number(c) : V[c] ?? 0) * (W[i] ?? 0), 0);
+}
 export function vinCheck(vin: string): string {
   const value = (c: string) => (/\d/.test(c) ? Number(c) : { A: 1, B: 2, C: 3, D: 4, E: 5, F: 6, G: 7, H: 8, J: 1, K: 2, L: 3, M: 4, N: 5, P: 7, R: 9, S: 2, T: 3, U: 4, V: 5, W: 6, X: 7, Y: 8, Z: 9 }[c]!);
   const r = [...vin].reduce((sum, c, i) => sum + value(c) * [8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2][i], 0) % 11;
@@ -103,7 +108,7 @@ async function vin(code: string): Promise<Finding> {
   }));
   const american = /^[1-5]/.test(code);
   return { kind: 'vehicle number (VIN)', code, source: 'NHTSA vPIC and the VIN check digit rule', product: q.found?.name || null, verdict: ok ? 'valid_number' : american ? 'invalid_number' : 'undetermined',
-    text: `Vehicle number ${code}: the check digit in position 9 is ${ok ? 'correct' : `${code[8]}, but the rule gives ${vinCheck(code)}. ${american ? 'Vehicles built for North America must follow the rule, so this number is mistyped or altered' : 'Makers outside North America do not have to follow the rule, so that alone proves nothing'}`}. ${q.found?.name ? `The US registry (NHTSA) decodes it as ${q.found.name}${q.found.plant ? `, built in ${q.found.plant}` : ''}.` : q.down ? 'The US registry (NHTSA) could not be read.' : 'The US registry (NHTSA) does not decode it.'} A number can be copied to another car, so compare it with the title and the plate on the car.` };
+    text: `Vehicle number ${code}: the check digit in position 9 is ${ok ? 'correct' : `${code[8]}, but the rule gives ${vinCheck(code)}. ${american ? 'Vehicles built for North America must follow the rule, so this number is mistyped or altered' : 'Makers outside North America do not have to follow the rule, so that alone proves nothing'}`} (the weighted sum of the 17 places is ${vinSum(code)}, and ${vinSum(code)} mod 11 leaves ${vinSum(code) % 11}${vinSum(code) % 11 === 10 ? ', which is written X' : ''}). ${q.found?.name ? `The US registry (NHTSA) decodes it as ${q.found.name}${q.found.plant ? `, built in ${q.found.plant}` : ''}.` : q.down ? 'The US registry (NHTSA) could not be read.' : 'The US registry (NHTSA) does not decode it.'} A number can be copied to another car, so compare it with the title and the plate on the car.` };
 }
 
 function imei(code: string): Finding {
