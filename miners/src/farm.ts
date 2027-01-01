@@ -59,8 +59,11 @@ export function schedule<T extends object>(s: string, a: T): T {
 export function perKwh<T extends object>(s: string, a: T): T {
   const x = a as Record<string, unknown>, m = machines(s.replace(/\beach (?=kwh\b|kilowatt[- ]?hour)/gi, 'a ')), sats = x.hashprice_sats_per_ph_day;
   if (!m || typeof sats !== 'number' || typeof x.answer !== 'string' || !/\b(?:satoshis?|sats?)\b/i.test(s) || !/\b(?:per|each|every|an?)\s+(?:kwh|kilowatt[- ]?hour)\b|\/\s?kwh\b/i.test(s) || /\b(?:net|profit|after|pool fee)\b/i.test(s)) return a;
+  // "Limit electricity to 65% of expected gross mining receipts": the highest price is that share of the income.
+  const pct = [...s.matchAll(/(?<![\d.])(\d{1,3}(?:\.\d+)?)\s?%/g)], cap = /(?<![\d.])(\d{1,2}(?:\.\d+)?)\s?%\s+of\s+(?:the\s+|its\s+|our\s+)?(?:\w+\s+){0,3}?(?:receipts|income|revenue|rewards|earnings)\b/i.exec(s); const spend = /\b(?:limit|cap|restrict|keep|hold)\w*\s+(?:\w+\s+){0,2}?(?:electricity|power|energy)\b[^.?!]{0,25}\b(?:to|at|under|below|within)\b/i.test(s); if (pct.length && (!cap || pct.length !== 1 || !spend)) return a;
   const day = (sats * m.th * m.count) / 1000, kwh = (m.watts * m.count * 24) / 1000, each = day / kwh, n = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 2 });
-  return { ...a, sats_per_kwh: Number(each.toFixed(4)), answer: `About ${n(each)} satoshis for each kWh: ${n(day)} satoshis a day / ${n(kwh)} kWh a day (${n((m.watts * m.count) / 1000)} kW x 24 hours). This is the expected gross income, before fees and power. ${x.answer}` };
+  const top = cap ? each * Number(cap[1]) / 100 : null;
+  return { ...a, sats_per_kwh: Number(each.toFixed(4)), ...(top === null ? {} : { max_sats_per_kwh: Number(top.toFixed(4)) }), answer: `${top === null ? '' : `At most about ${n(top)} satoshis for each kWh keeps the power at ${cap![1]}% of the income: ${n(each)} x ${cap![1]}%. `}About ${n(each)} satoshis for each kWh: ${n(day)} satoshis a day / ${n(kwh)} kWh a day (${n((m.watts * m.count) / 1000)} kW x 24 hours). This is the expected gross income, before fees and power. ${x.answer}` };
 }
 
 /** "How many dollars a day does 1 PH/s earn, and is it above 40?" Only for one PH/s, and only when 40 is the one limit. */

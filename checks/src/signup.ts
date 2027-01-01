@@ -21,6 +21,8 @@ const RULES: [string, number, RegExp][] = [
     // "the same payment card was linked to eight existing accounts"
     `\\b(?:same|this|that|one|single) (?:\\w+[ -]){0,2}(?:ip|address|device|phone|number|browser|fingerprint|card|account|e-?mail)\\b[^.;\\n]{0,20}\\b(?:linked|tied|attached|connected|assigned|registered|associated) (?:to|with|on)\\s+(?:\\w+ )?${MANY} (?:\\w+ ){0,2}(?:accounts?|sign-?ups?|registrations?|profiles|users|customers)\\b`,
     // "the same device submitted applications under eleven different names"
+    // "the same postal address appears on twelve previously suspended accounts"
+    `\\b(?:same|this|that|one) (?:\\w+[ -]){0,2}(?:address|phone|number|card|document|device|ip)\\b(?![^.;\\n]{0,14}\\b(?:not|never|no longer)\\b)[^.;\\n]{0,12}\\b(?:appears?|appeared|shows? up|is listed|was listed|is found|was found)\\s+(?:on|in|with|under|for)\\s+${MANY}\\s+(?:\\w+\\s+){0,3}(?:accounts?|sign-?ups?|registrations?|profiles)\\b`,
     // "the same device submitted eight different email addresses in five minutes"
     `\\b(?:same|this|that|one|single) (?:\\w+[ -])?(?:ip|address|device|phone|browser|machine|computer|network)\\b[^.;\\n]{0,20}\\b(?:submitted|sent|entered|used|tried|supplied)\\s+${MANY}\\s+(?:different\\s+|distinct\\s+|separate\\s+)?(?:e-?mail address(?:es)?|mailboxes|phone numbers|names|cards)\\b`,
     // "the same identity document was submitted for four other accounts"
