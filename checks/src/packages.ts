@@ -132,7 +132,7 @@ const ECO = String.raw`npm|npmjs|node(?:\.js)?|pypi|pip|python|cargo|crates(?:\.
 /** The package, its version and its registry inside a plain sentence: "Our register lists npm minimist 1.2.8", "requests 2.32.4 exists on PyPI". Null when the sentence names no such triple. */
 export function spot(text: string): string | null {
   const t = nameFirst(clean(text, 600)), home = (w: string) => WORDS.find(([r]) => r.test(w.replace(/^gems$/i, 'gem')))?.[1];
-  const a = new RegExp(String.raw`\b(${ECO})\b(?:\s+(?:package|module|library|crate|gem))?[\s:]+${PKG}(?:\s+(?:package|module|library))?\s*(?:@|==|\s+(?:version|release|at)\s+|\s+)${VER}(?![\w.])`, 'i').exec(t);
+  const a = new RegExp(String.raw`\b(${ECO})\b(?:\s+(?:package|module|library|crate|gem))?[\s:]+${PKG}(?:\s+(?:package|module|library))?\s*(?:@|==|\s+(?:at\s+)?(?:version|release|at)\s+|\s+)${VER}(?![\w.])`, 'i').exec(t);
   if (a && home(a[1]!)) return `${home(a[1]!)}:${a[2]}@${a[3]!.replace(/\.+$/, '')}`;
   const b = new RegExp(String.raw`(?<![\w@/.-])${PKG}\s*(?:@|==|\s+(?:version|release)\s+|\s+)${VER}(?![\w.])[^.?!]{0,60}?\b(?:on|from|in|at|of)\s+(?:the\s+)?(${ECO})\b`, 'i').exec(t);
   if (b && home(b[3]!) && !/^(?:version|release|v|is|was|at|to|and|or|the|of|cve)$/i.test(b[1]!)) return `${home(b[3]!)}:${b[1]}@${b[2]!.replace(/\.+$/, '')}`;
