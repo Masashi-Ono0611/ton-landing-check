@@ -144,6 +144,7 @@ function returnDays(asked: string, now = Date.now()): Answer | null {
 
 export function fareTerms(t: string, now = Date.now()): Answer | null {
   // "Refund two thirds of the remaining balance": taking off the fee alone would promise too much.
+  if (/\brefunds?\s+\d{1,2}(?:\.\d+)?\s?%\s+of\s+the\s+(?:unused\s+|paid\s+|original\s+)?(?:fare|price|ticket|amount)\b[^.;]{0,40}\b(?:and|but|less|minus|then)\b[^.;]{0,40}\b(?:fee|charge|deduct\w*)\b/i.test(t)) return null;
   if (/\brefunds?\s+(?:(?:one|two|three|a) (?:thirds?|quarters?|fifths?|half)|half|\d{1,2}(?:\.\d+)?\s?%)\s+of\s+(?:the\s+|what\s+|any\s+)?(?:remaining|remainder|rest|balance|is left)\b/i.test(t)) return null;
   // "Each unused journey is refundable at GBP 12": the parts that are left decide, and not the whole price.
   if (/\b(?:each|every|per|any) (?:fully )?(?:unused|remaining|unflown|untravel+ed)\b|\b(?:unused|remaining) (?:journeys|trips|rides|days|nights|legs|segments|coupons|sessions|credits)\b/i.test(t) && /\brefund/i.test(t)) return null;

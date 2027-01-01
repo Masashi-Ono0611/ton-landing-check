@@ -170,5 +170,5 @@ export async function ports(q: { question: string }, dial: Dial = live): Promise
 
 /** "May receive measurements over UDP 5683 and UDP 5684 only": "only" closes the whole list, and not its last port alone. */
 export function eachOnly(s: string): string {
-  return s.replace(/\bover\s+((?:(?:udp|tcp)\s+(?:port\s+)?\d{1,5})(?:(?:,\s*(?:and\s+)?|\s+and\s+)(?:udp|tcp)\s+(?:port\s+)?\d{1,5})+)\s+only\b/i, (_, l: string) => `. Policy: only ${[...l.matchAll(/(udp|tcp)\s+(?:port\s+)?(\d{1,5})/gi)].map((m) => `${m[2]}/${m[1]!.toLowerCase()}`).join(', ')}`);
+  return s.replace(/\b(?:over|on)\s+((?:(?:udp|tcp)\s+(?:port\s+)?\d{1,5})(?:(?:,\s*(?:and\s+)?|\s+and\s+)(?:udp|tcp)\s+(?:port\s+)?\d{1,5})+)\s+(?:only|exclusively)\b/i, (_, l: string) => `. Policy: only ${[...l.matchAll(/(udp|tcp)\s+(?:port\s+)?(\d{1,5})/gi)].map((m) => `${m[2]}/${m[1]!.toLowerCase()}`).join(', ')}`);
 }
