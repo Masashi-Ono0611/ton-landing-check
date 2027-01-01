@@ -70,7 +70,7 @@ export function payment(q: { number: string; institution: string }, known: Liste
   }
   if (kind === 'BIC' || /^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(s)) {
     if (!isCountry(s.slice(4, 6))) return bad('a BIC', `${s.slice(4, 6)} is not a country code.`);
-    return out('BIC', true, 'well_formed', `The BIC has the right shape: bank code ${s.slice(0, 4)}, country ${s.slice(4, 6)}. A BIC has no check digits, so a wrong one can look right.${claim} ${NOT_PROOF}`, { country: s.slice(4, 6), bank_code: s.slice(0, 4) });
+    return out('BIC', true, 'well_formed', `The BIC has the right shape: bank code ${s.slice(0, 4)}, country ${s.slice(4, 6)}, location code ${s.slice(6, 8)}${s.length === 11 ? `, branch code ${s.slice(8)}${s.endsWith('XXX') ? ', which stands for the primary office' : ''}` : '. Both lengths are allowed, 8 and 11 characters: without the three characters of a branch it names the primary office, and a system that wants 11 can write XXX behind it'}. A BIC has no check digits, so a wrong one can look right.${claim} ${NOT_PROOF}`, { country: s.slice(4, 6), bank_code: s.slice(0, 4) });
   }
   if (!/^\d+$/.test(s)) throw new InputError('This is not an IBAN, a BIC, a US routing number or a card number. Payment tokens can only be checked by the provider that made them.');
   if (s.length === 9) {
