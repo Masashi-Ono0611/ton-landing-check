@@ -4,7 +4,7 @@ import { cached, type Open } from './price.ts';
 
 export type Point = { pct: number; date: string; low?: number; /** The first day with this value, when the history that we read shows the change. */ since?: string };
 export type Table = Record<string, Point>;
-type Rate = { source: 'nyfed' | 'ecbkey' | 'estr' | 'boe' | 'boc' | 'ust' | 'h15' | 'riks' | 'nbp'; key: string; name: string; by: string; note: string; fresh?: number };
+type Rate = { source: 'nyfed' | 'ecbkey' | 'estr' | 'estravg' | 'boe' | 'boc' | 'ust' | 'h15' | 'riks' | 'nbp'; key: string; name: string; by: string; note: string; fresh?: number };
 const LOAN = 'It is a benchmark, not a loan offer: your contract says what you pay on top of it.';
 const MARGIN = 'It is a policy rate, not a loan offer: your contract says what you pay.';
 const RATES: [RegExp, Rate][] = [
@@ -19,6 +19,11 @@ const RATES: [RegExp, Rate][] = [
   [/\beffr\b|fed(eral)? funds|federal reserve.*rate|\bfed rate\b/i, { source: 'nyfed', key: 'EFFR', name: 'the effective federal funds rate', by: 'the New York Fed', note: LOAN }],
   [/\bsonia\b|sterling overnight/i, { source: 'boe', key: 'IUDSOIA', name: 'SONIA', by: 'the Bank of England', note: LOAN }],
   [/bank of england|\bboe\b|(uk|british|england).*(base|bank|policy) rate|\bbank rate\b/i, { source: 'boe', key: 'IUDBEDR', name: 'the Bank Rate of the Bank of England', by: 'the Bank of England', note: MARGIN }],
+  [/(?=.*(?:€str|\bestr\b|euro short[- ]?term))(?=.*\b(?:compound\w*|average))(?=.*\b(?:(?:one|1)[- ]weeks?)\b)/i, { source: 'estravg', key: 'EU000A2QQF16', name: 'the compounded €STR average over one week', by: 'the ECB', note: LOAN }],
+  [/(?=.*(?:€str|\bestr\b|euro short[- ]?term))(?=.*\b(?:compound\w*|average))(?=.*\b(?:(?:one|1)[- ]months?)\b)/i, { source: 'estravg', key: 'EU000A2QQF24', name: 'the compounded €STR average over one month', by: 'the ECB', note: LOAN }],
+  [/(?=.*(?:€str|\bestr\b|euro short[- ]?term))(?=.*\b(?:compound\w*|average))(?=.*\b(?:(?:three|3)[- ]months?)\b)/i, { source: 'estravg', key: 'EU000A2QQF32', name: 'the compounded €STR average over three months', by: 'the ECB', note: LOAN }],
+  [/(?=.*(?:€str|\bestr\b|euro short[- ]?term))(?=.*\b(?:compound\w*|average))(?=.*\b(?:(?:six|6)[- ]months?)\b)/i, { source: 'estravg', key: 'EU000A2QQF40', name: 'the compounded €STR average over six months', by: 'the ECB', note: LOAN }],
+  [/(?=.*(?:€str|\bestr\b|euro short[- ]?term))(?=.*\b(?:compound\w*|average))(?=.*\b(?:(?:twelve|12)[- ]months?|(?:one|1)[- ]year)\b)/i, { source: 'estravg', key: 'EU000A2QQF57', name: 'the compounded €STR average over twelve months', by: 'the ECB', note: LOAN }],
   [/€str|\bestr\b|euro short[- ]?term/i, { source: 'estr', key: 'WT', name: 'the euro short-term rate (€STR)', by: 'the ECB', note: LOAN }],
   [/(ecb|euro).*deposit|deposit facility/i, { source: 'ecbkey', key: 'DFR', name: 'the deposit facility rate of the ECB', by: 'the ECB', note: MARGIN }],
   [/(ecb|euro).*marginal|marginal lending/i, { source: 'ecbkey', key: 'MLFR', name: 'the marginal lending rate of the ECB', by: 'the ECB', note: MARGIN }],
@@ -84,7 +89,7 @@ const TERMS: Record<Rate['source'], string> = {
   nyfed: 'The New York Fed reference rates are subject to the Terms of Use posted at newyorkfed.org. The New York Fed is not responsible for this copy and does not endorse this service.',
   boe: 'Contains Bank of England data licensed under the Open Government Licence v3.0.',
   boc: 'Source: Bank of Canada.', ust: 'Source: US Treasury Fiscal Data.', h15: 'Source: Board of Governors of the Federal Reserve System, H.15 Selected Interest Rates.',
-  riks: 'Source: Sveriges Riksbank.', nbp: 'Source: Narodowy Bank Polski.', ecbkey: 'Source: ECB statistics.', estr: 'Source: ECB statistics.',
+  riks: 'Source: Sveriges Riksbank.', nbp: 'Source: Narodowy Bank Polski.', ecbkey: 'Source: ECB statistics.', estr: 'Source: ECB statistics.', estravg: 'Source: ECB statistics.',
 };
 const csv = (text: string) => { const [h, ...rows] = text.trim().split(/\r?\n/).map((l) => l.split(',').map((x) => x.trim())); return rows.map((r) => Object.fromEntries(h.map((k, i) => [k, r[i] ?? '']))); };
 const number = (s: unknown) => { const n = (typeof s === 'string' && s.trim()) || typeof s === 'number' ? Number(s) : NaN; return Number.isFinite(n) ? n : null; };
@@ -122,6 +127,7 @@ const READ: Record<Rate['source'], (now: number) => Promise<Table>> = {
     if (out.TARGET && held?.since && held.pct === out.TARGET.pct && held.date === out.TARGET.date) out.TARGET.since = held.since;
     return out;
   },
+  async estravg() { const keys = ['EU000A2QQF16', 'EU000A2QQF24', 'EU000A2QQF32', 'EU000A2QQF40', 'EU000A2QQF57'], rows = csv(await text(`https://data-api.ecb.europa.eu/service/data/EST/B.${keys.join('+')}.CR?lastNObservations=5&format=csvdata`, 50)), out: Table = {}; for (const k of keys) { const p = lately(rows.filter((x) => x.KEY?.includes(k)).map((x) => [x.TIME_PERIOD!, number(x.OBS_VALUE)])); if (p) out[k] = p; } return out; },
   async ecbkey() { const rows = csv(await text('https://data-api.ecb.europa.eu/service/data/FM/D.U2.EUR.4F.KR.MRR_FR+DFR+MLFR.LEV?lastNObservations=500&format=csvdata&detail=dataonly', 50)), out: Table = {}; for (const k of ['MRR_FR', 'DFR', 'MLFR']) { const p = lately(rows.filter((x) => x.PROVIDER_FM_ID === k).map((x) => [x.TIME_PERIOD!, number(x.OBS_VALUE)])); if (p) out[k] = p; } return out; },
   /** The file holds the rates in force with the day from which each one holds. */
   async nbp(now) { const t = await text('https://static.nbp.pl/dane/stopy/stopy_procentowe.xml', 20), tag = /<pozycja\b[^>]*\bid="ref"[^>]*>/.exec(t)?.[0] ?? '', pct = /\boprocentowanie="(\d{1,2},\d{1,2})"/.exec(tag)?.[1], since = /\bobowiazuje_od="(\d{4}-\d\d-\d\d)"/.exec(tag)?.[1]; return pct && since && Date.parse(since) <= now ? { ref: { pct: Number(pct.replace(',', '.')), date: new Date(now).toISOString().slice(0, 10), since } } as Table : {}; },
@@ -201,7 +207,8 @@ export async function rates(q: { rate: string; question?: string }, read: ReadRa
   // The index is a level such as 118.4 that grows each day, and no percentage.
   if (/\b(?:SONIA|SOFR|€STR|ESTR)\s+(?:Compounded\s+|Averages?\s+)?Index\b/i.test(t) && /\bindex\b/i.test(t)) return { status: 'not_covered', rate: t.slice(0, 80), ...none, answer: 'We do not read the level of a compounded index, such as the SONIA Compounded Index or the SOFR Index, so we give no number for it. The daily rate in percent is another figure and cannot take its place: for the interest of a period, divide the index at its end by the index at its start and take off 1: from 100 to 105 is 5% for that period. The central bank that publishes the rate also publishes the index with its dates: the Bank of England for SONIA, the New York Fed for SOFR and the ECB for €STR.' };
   if (/\b(will|forecast|predict\w*|expect\w*|next (week|month|quarter|year|meeting))\b/i.test(t.replace(/\b(?:prepar\w*|writ\w*|build\w*|mak\w*|updat\w*|for)\s+(?:an?|our|my|the|its|their|this)\s+(?:\w+\s+){0,2}forecast\b/gi, ' ')) || /^\s*what will (?!(?:you|we|i)\b)/i.test(q.question ?? '')) return { status: 'not_covered', rate: t.slice(0, 80), ...none, answer: 'We read published rates only. Nobody has published a rate for a day that has not come, and we make no forecast.' };
-  const hit = first ?? RATES.find(([r]) => r.test(t))?.[1] ?? null;
+  // "€STR" alone in the field, and the question asks for its average over three months.
+  const found_ = first ?? RATES.find(([r]) => r.test(t))?.[1] ?? null, hit = found_?.source === 'estr' && !/\b(?:not|rather than|instead of|versus|vs|compared? (?:with|to)|and not|overnight|daily)\b/i.test(q.question ?? '') ? RATES.find(([r, x]) => x.source === 'estravg' && r.test(`${t} ${q.question ?? ''}`))?.[1] ?? found_ : found_;
   // "policy rate" alone reached us, but the question names Norway.
   const named = hit ? [] : PAGES.filter(([r]) => r.test(q.question ?? '')); if (named.length === 1) return unread(named[0]!);
   if (!hit) return { status: 'not_covered', rate: t.slice(0, 80), ...none, answer: `${/\b(?:New Zealand|RBNZ|Official Cash Rate|OCR)\b/i.test(t) ? 'Not read: the Official Cash Rate of New Zealand is set by the Reserve Bank of New Zealand, and we have no source for it that we may use. Its own site, rbnz.govt.nz, gives the rate and the day from which it applies' : /^[\w .%-]{1,40}$/.test(t) ? `"${t}" is not a published rate that we read` : 'Not read: we find no published rate in your question that we read'}. We read SOFR and its averages, federal funds, OBFR, TGCR, BGCR, the ECB rates, €STR, the Bank Rate, SONIA, the US prime rate, US Treasury yields, the policy and prime rates of Canada, the policy rates of Sweden and Poland and the average rates on US Treasury debt. We cannot give a personal loan offer: only a lender can.` };
