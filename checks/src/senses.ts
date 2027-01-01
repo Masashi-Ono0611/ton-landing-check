@@ -52,10 +52,12 @@ export const speech = (q: { audio: string }, ai: Ai | undefined, get: Load = loa
     answer: `${parts.length > 1 ? parts.map((s) => `[${clock(s.start ?? 0)}] ${s.text!.trim()}`).join(' ').slice(0, 6000) : said} (${language ? `Language: ${language}. ` : ''}${full && !got.cut ? `Length: ${full.toFixed(1)} seconds. ` : seconds ? `Length${got.cut && full ? ' that we heard' : ''}: ${clock(seconds)}. ` : ''}${got.cut ? `We read only the first 3 MB of the file${full ? `, which is ${round(full, 1)} seconds long by its header` : ''}. ` : ''}${unsure ? `${unsure} part${unsure === 1 ? ' is' : 's are'} hard to hear, so check ${unsure === 1 ? 'it' : 'them'}. ` : ''}A model wrote this down, and names and numbers can be wrong. We do not tell the speakers apart.)` };
 }, { transcript: null, segments: null, language: null });
 
-const EYES = '@cf/meta/llama-4-scout-17b-16e-instruct';
+const EYES = '@cf/meta/llama-4-scout-17b-16e-instruct', SPARE = '@cf/google/gemma-3-12b-it';
 /** One look of the model at a picture. The bytes were loaded and named before. */
 async function look(ai: Ai | undefined, rules: string, said: string, mime: string, bytes: Uint8Array): Promise<Record<string, unknown>> {
-  const r = await run<{ response?: unknown; choices?: { message?: { content?: string } }[] }>(ai, EYES, { messages: [{ role: 'system', content: rules }, { role: 'user', content: [{ type: 'text', text: `<text>${said}</text>` }, { type: 'image_url', image_url: { url: `data:${mime};base64,${base64(bytes)}` } }] }], max_tokens: 700, temperature: 0 }, 25), raw = r.response ?? r.choices?.[0]?.message?.content;
+  const see = (model: string, secs: number) => run<{ response?: unknown; choices?: { message?: { content?: string } }[] }>(ai, model, { messages: [{ role: 'system', content: rules }, { role: 'user', content: [{ type: 'text', text: `<text>${said}</text>` }, { type: 'image_url', image_url: { url: `data:${mime};base64,${base64(bytes)}` } }] }], max_tokens: 700, temperature: 0 }, secs);
+  // The first model fails on some files with an error of its own, each time. Another one can read them.
+  const r = await see(EYES, 25).catch((e) => { if (e instanceof Spent) throw e; return see(SPARE, 20); }), raw = r.response ?? r.choices?.[0]?.message?.content;
   try { return (typeof raw === 'string' ? JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) : raw ?? {}) as Record<string, unknown>; } catch { throw new UpstreamError(`${EYES}: no JSON`); }
 }
 const MIME: Record<string, string> = { JPEG: 'image/jpeg', PNG: 'image/png', WebP: 'image/webp' };

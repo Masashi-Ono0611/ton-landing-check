@@ -22,7 +22,7 @@ const RULES: [string, number, RegExp][] = [
     `\\b(?:same|this|that|one|single) (?:\\w+[ -])?(?:ip|address|device|phone|browser|fingerprint|machine|computer|person|network|card)\\b[^.;\\n]{0,20}\\b(?:created|opened|made|registered|started|set up|used (?:for|by|in|on))\\s+(?:\\w+ )?${MANY} (?:other |new |different )?(?:accounts?|sign-?ups?|registrations?|profiles|users)\\b`,
     // "the 25th signup from that IP"
     '\\b(?:[3-9]|[1-9]\\d+)(?:st|nd|rd|th) (?:new )?(?:accounts?|sign-?ups?|registrations?|log-?ins?|attempts?|cards?)\\b[^.;\\n]{0,30}\\b(?:from|on|with|by) (?:the same|this|that|one) (?:\\w+ )?(?:ip|address|device|phone|browser|card)\\b',
-    `\\b(?:shared (?:with|by)|match(?:es|ing)?|linked to|seen (?:on|in|with))\\s+(?:\\w+ )?${MANY} (?:other )?(?:accounts?|sign-?ups?|registrations?|profiles|users|devices)\\b`,
+    `\\b(?:(?:used|registered|claimed) (?:by|for|on|with)|shared (?:with|by)|match(?:es|ing)?|linked to|seen (?:on|in|with))\\s+(?:\\w+ )?${MANY} (?:other )?(?:accounts?|sign-?ups?|registrations?|profiles|users|devices)\\b`,
     '\\bvelocity (?:alert|spike|anomal\\w+)\\b',
     `\\b(?:device|fingerprint|ip)\\b[^.;\\n]{0,30}\\b(?:shared|seen|used|linked)\\b[^.;\\n]{0,25}\\b${MANY}(?![\\w.])`,
   ].join('|'), 'i')],

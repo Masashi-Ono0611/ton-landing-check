@@ -109,8 +109,10 @@ async function fresh(p: Place) {
   return { ...r.properties, height: r.geometry?.coordinates?.[2] ?? null };
 }
 /** The local forecast grid of the US service, or null where it has none. */
+/** The land that the US National Weather Service looks after: the states and the islands. */
+const NWS_LAND = new Set(['US', 'PR', 'VI', 'GU', 'AS', 'MP']);
 async function american(p: Place): Promise<Grid | null> {
-  if (p.country && p.country !== 'US') return null;
+  if (p.country && !NWS_LAND.has(p.country)) return null;
   const at = await grabJson<{ properties: { forecastGridData: string } }>(`https://api.weather.gov/points/${p.lat.toFixed(3)},${p.lon.toFixed(3)}`);
   if (!at) return null;
   if (!/^https:\/\/api\.weather\.gov\//.test(at.properties.forecastGridData)) throw new UpstreamError('NWS: no grid');
@@ -160,6 +162,7 @@ export async function forecast(q: { location: string; window_hours: string; ques
   // The hour of the lowest temperature, in the time of the place. Only when a reading of an hour is that low: a low of a block of six hours has no hour.
   const cold = met.timeseries.map((s) => ({ at: Date.parse(s.time), t: s.data.instant.details.air_temperature })).filter((x) => x.at >= w.from - HOUR && x.at < w.to).sort((x, y) => x.t - y.t)[0];
   const lowAt = cold && Math.abs(cold.t - a.min) < 0.051 ? `${cold.at.valueOf() <= now ? 'now, in the hour from ' : ''}${new Intl.DateTimeFormat('en-GB', { timeZone: p.zone || 'UTC', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(cold.at)} ${p.zone ? 'local time' : 'UTC'}` : null;
+  const inside = met.timeseries.map((s) => ({ at: Date.parse(s.time), v: s.data.instant.details.wind_speed })).filter((x) => x.at >= w.from && x.at <= w.to), calm = /\bcalm(?:est)?\b|\b(?:least|lightest|weakest) wind|\bwind\w*\b[^.?!]{0,40}\b(?:lightest|weakest|lowest)\b/i.test(asked) && inside.length > 1 ? inside.reduce((m, x) => (x.v < m.v ? x : m)) : null;
   const windy = met.timeseries.map((s) => ({ at: Date.parse(s.time), v: s.data.instant.details.wind_speed })).filter((x) => x.at >= w.from - HOUR && x.at <= w.to).sort((x, y) => y.v - x.v)[0], windAt = windy && round(windy.v * 3.6) === a.wind ? `${new Intl.DateTimeFormat('en-GB', { timeZone: p.zone || 'UTC', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(windy.at)} ${p.zone ? 'local time' : 'UTC'}` : null;
   // A question about a chance that the source does not give has no yes or no: "Unknown" comes first, and 0 mm is not 0%.
   const odds = /\b(?:probabilit\w+|chances?|likelihood|odds|percent|\d+\s*%)/i.test(asked), blind = odds && chance === null;
@@ -170,7 +173,7 @@ export async function forecast(q: { location: string; window_hours: string; ques
     precipitation_probability_pct: chance, precipitation_mm: a.rain, condition: a.sky, wind_max_kmh: a.wind,
     second_temp_max_c: high === null ? null : round(high), second_temp_min_c: low === null ? null : round(low), largest_difference_c: gap,
     source: us ? `${MET} (CC BY 4.0) and ${NWS}` : `${MET} (CC BY 4.0)`, issued_at: met.meta.updated_at, as_of: new Date(now).toISOString(),
-    answer: `${blind ? `Unknown: ${MET} gives no chance of rain for this place, so we cannot say if the chance stays under a limit. It gives about ${a.rain} mm for the window, and an amount of 0 is not a chance of 0%. ` : plan(asked, { max: a.max, min: a.min, mm: a.rain, chance, sky: a.sky, wind: a.wind, gust: a.gust, windAt }, p.country)}${p.name}, ${w.label}: high ${a.max}°C, low ${a.min}°C${lowAt ? ` (at ${lowAt})` : ''}${p.country === 'US' || /\bfahrenheit\b|°\s?F\b/i.test(asked) ? ` (${Math.round(a.max * 1.8 + 32)}°F and ${Math.round(a.min * 1.8 + 32)}°F)` : ''}, ${a.sky ?? 'sky not given'}, about ${a.rain} mm of rain or melted snow, wind up to ${a.wind} km/h${a.gust ? ` with gusts up to ${a.gust} km/h` : ''}.${chance === null ? ' The source gives no chance of rain for this place, so we give none.' : ` ${theirs === null ? MET : `The ${NWS}`} gives a highest chance of rain of ${chance}% in any part of it.`}${gap === null ? us === undefined || us ? ' The second forecast could not be read in full.' : ' This is one forecast, and we had no second one to compare.' : apart ? ` A second forecast (${NWS}) says ${round(high!)} and ${round(low!)}°C: the two differ by up to ${gap}°C, so plan for both.` : ` A second forecast (${NWS}) is within ${gap}°C.`}${blown}${both} Source: ${MET}, forecast issued ${String(met.meta.updated_at).slice(0, 16).replace('T', ' ')} UTC${us ? `, and the ${NWS}` : ''}.${which(p)}`,
+    answer: `${blind ? `Unknown: ${MET} gives no chance of rain for this place, so we cannot say if the chance stays under a limit. It gives about ${a.rain} mm for the window, and an amount of 0 is not a chance of 0%. ` : plan(asked, { max: a.max, min: a.min, mm: a.rain, chance, sky: a.sky, wind: a.wind, gust: a.gust, windAt }, p.country)}${p.name}, ${w.label}: high ${a.max}°C, low ${a.min}°C${lowAt ? ` (at ${lowAt})` : ''}${p.country === 'US' || /\bfahrenheit\b|°\s?F\b/i.test(asked) ? ` (${Math.round(a.max * 1.8 + 32)}°F and ${Math.round(a.min * 1.8 + 32)}°F)` : ''}, ${a.sky ?? 'sky not given'}, about ${a.rain} mm of rain or melted snow, wind up to ${a.wind} km/h${a.gust ? ` with gusts up to ${a.gust} km/h` : ''}${calm ? `, calmest at ${new Intl.DateTimeFormat('en-GB', { timeZone: p.zone || 'UTC', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(calm.at)} ${p.zone ? 'local time' : 'UTC'} with ${round(calm.v * 3.6)} km/h` : ''}.${chance === null ? ' The source gives no chance of rain for this place, so we give none.' : ` ${theirs === null ? MET : `The ${NWS}`} gives a highest chance of rain of ${chance}% in any part of it.`}${gap === null ? us === undefined || us ? ' The second forecast could not be read in full.' : ' This is one forecast, and we had no second one to compare.' : apart ? ` A second forecast (${NWS}) says ${round(high!)} and ${round(low!)}°C: the two differ by up to ${gap}°C, so plan for both.` : ` A second forecast (${NWS}) is within ${gap}°C.`}${blown}${both} Source: ${MET}, forecast issued ${String(met.meta.updated_at).slice(0, 16).replace('T', ' ')} UTC${us ? `, and the ${NWS}` : ''}.${which(p)}`,
   };
 }
 
@@ -257,11 +260,11 @@ export async function storm(q: { location: string; window_hours: string }, citie
   }
   const p = await locate(q.location, cities, open).catch((e) => (e instanceof UnknownPlace ? zone(e, cities, open) : Promise.reject(e)));
   const w = window ?? span(q.window_hours || q.location, p.zone, now);
-  const maybe = p.country === 'US' || !p.country;
+  const maybe = NWS_LAND.has(p.country) || !p.country;
   const [met, us, alerts] = await Promise.all([global(p, open), american(p).catch(() => undefined), maybe ? grabJson<Alerts>(`https://api.weather.gov/alerts/active?${'area_id' in p ? `zone=${p.area_id}` : `point=${p.lat.toFixed(3)},${p.lon.toFixed(3)}`}`).catch(() => null) : null]);
   // Coordinates have no country. The US service then shows by its forecast if the point is inside its area.
   const read_ = Array.isArray(alerts?.features);
-  const covered = p.country === 'US' || !!us || (read_ && alerts!.features.length > 0);
+  const covered = NWS_LAND.has(p.country) || !!us || (read_ && alerts!.features.length > 0);
   const a = read(met.timeseries, w.from, w.to);
   const g = us ? top(cells(us.windGust, w.from, w.to, 'km_h-1')) : null;
   const rainUs = us ? cells(us.quantitativePrecipitation, w.from, w.to, 'mm') : [];
@@ -340,9 +343,11 @@ type Found = { results?: { stations?: { id?: string; name?: string }[]; location
 async function official(p: Place, date: string) {
   if (p.country && p.country !== 'US') return null;
   const wide = 0.4 / Math.max(0.2, Math.cos(p.lat * Math.PI / 180));
-  const found = await grabJson<Found>(`https://www.ncei.noaa.gov/access/services/search/v1/data?dataset=daily-summaries&bbox=${round(p.lat + 0.4, 2)},${round(p.lon - wide, 2)},${round(p.lat - 0.4, 2)},${round(p.lon + wide, 2)}&startDate=${date}&endDate=${date}&dataTypes=TMAX&limit=25`, {}, 9, 1);
+  // This list leaves out stations now and then, the large airports too: two readings are put together.
+  const lists = await Promise.all([25, 40].map((limit) => grabJson<Found>(`https://www.ncei.noaa.gov/access/services/search/v1/data?dataset=daily-summaries&bbox=${round(p.lat + 0.4, 2)},${round(p.lon - wide, 2)},${round(p.lat - 0.4, 2)},${round(p.lon + wide, 2)}&startDate=${date}&endDate=${date}&dataTypes=TMAX&limit=${limit}`, {}, 9, 1).catch(() => null))), have = new Set<string>();
+  const found = { results: lists.flatMap((l) => l?.results ?? []).filter((r) => { const id = r.stations?.[0]?.id ?? ''; return !have.has(id) && !!have.add(id); }) };
   // The day of a volunteer (USC) ends in the morning. The day of an airport or an office (USW) is the calendar day, so those come first.
-  let near = (found?.results ?? []).flatMap((r) => { const id = r.stations?.[0]?.id ?? '', [lon, lat] = r.location?.coordinates ?? []; const named = /^USC\d{8}$/.test(id) && String(r.stations?.[0]?.name ?? '').split(',')[0]!.trim().toLowerCase().replace(/ (?:national park|np)$/, '') === p.name.split(',')[0]!.trim().toLowerCase().replace(/ (?:national park|np)$/, ''); return (/^USW\d{8}$/.test(id) || named) && typeof lat === 'number' && typeof lon === 'number' ? [{ id, named, name: String(r.stations![0]!.name ?? id), km: away(p, { lat, lon }) }] : []; }).filter((x) => x.km <= 45).sort((a, b) => a.km - b.km);
+  let near = found.results.flatMap((r) => { const id = r.stations?.[0]?.id ?? '', [lon, lat] = r.location?.coordinates ?? []; const named = /^USC\d{8}$/.test(id) && String(r.stations?.[0]?.name ?? '').split(',')[0]!.trim().toLowerCase().replace(/ (?:national park|np)$/, '') === p.name.split(',')[0]!.trim().toLowerCase().replace(/ (?:national park|np)$/, ''); return (/^USW\d{8}$/.test(id) || named) && typeof lat === 'number' && typeof lon === 'number' ? [{ id, named, name: String(r.stations![0]!.name ?? id), km: away(p, { lat, lon }) }] : []; }).filter((x) => x.km <= 45).sort((a, b) => a.km - b.km);
   // Without an airport or an office near by, the volunteer station that has the very name of the place is the one that is meant.
   const close = near.some((x) => !x.named && x.km <= 15); near = [...(close ? [] : near.filter((x) => x.named)), ...near.filter((x) => !x.named)].slice(0, 4);
   if (!near.length) return null;

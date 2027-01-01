@@ -180,3 +180,9 @@ export async function vendor(q: { vendor: string; vat_number: string }): Promise
     answer: `VIES says that ${land}${number} is valid today. ${name ? `It belongs to ${name}${place ? `, ${place}` : ''}.` : `The register of ${land} does not show whose number it is, so "valid" does not show that it is ${who ? `the number of ${who}` : 'the number of your vendor'}.`}${near ? ` The name "${who}" fits only in part: the register writes more or other words around it, which can be the legal form in the language of the country. Two companies of one group can have such names too, so compare the full name on the contract.` : same === false ? ` That is not the name "${who}". A valid number of another company is a known trick on invoices: ask before you pay.` : same ? ` This fits the name "${who}".` : ''} It says nothing about bank details.`,
   };
 }
+
+/** The company that a question names with its legal form: "a vendor application lists Etablissementen Franz Colruyt NV". Null: none, or more than one. */
+export function firmIn(s: string): string | null {
+  const all = [...new Set([...s.matchAll(/(?<![\p{L}\d])((?:\p{Lu}[\p{L}\d&.'’-]*\s+){1,5}(?:NV|SA|S\.A\.|GmbH|AG|SE|BV|B\.V\.|N\.V\.|Ltd|Limited|PLC|plc|SpA|S\.p\.A\.|SAS|SARL|AB|Oy|Oyj|A\/S|ApS|SL|S\.L\.|Kft|srl|S\.r\.l\.))(?![\p{L}\d])/gu)].map((m) => m[1]!.replace(/^(?:The|A|An|Our|Does|Is|Did|Can|Would|Supplier|Vendor|Company)\s+/, '').trim()))].filter((x) => x.includes(' '));
+  return all.length === 1 ? all[0]! : null;
+}

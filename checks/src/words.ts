@@ -245,6 +245,9 @@ export const rate = (q: { task: string; output: string }, ask: Ask): Promise<Ans
   };
 }, { rating: null, score: null, errors: null, strengths: null });
 
+/** "Can this plan be accepted? Brief: ..." asks us. "Determine whether the shipment can be accepted" is a part of the work. */
+export const toUs = (task: string): boolean => { const Q = /(?:^|[.!?\n]\s*)(?:can|should|could|may|does|would)\s+(?:i|we|this|these|the|an?)\b[^.?!\n]{0,90}\b(?:accept(?:ed)?|approved?|pass)\b[^.?!\n]{0,40}\?/i; return Q.test(task) && !/\b(?:accept(?:ed|able)?|approved?|pass)\b/i.test(task.replace(Q, ' ')); };
+
 /** Compares a report of finished work with what was asked: "done" is a claim, and each part of the task needs something that shows it. */
 export const fulfilled = (q: { task: string; result: string }, ask: Ask): Promise<Answer> => quota(async () => {
   const task = input(q.task, 'task');
@@ -254,7 +257,7 @@ export const fulfilled = (q: { task: string; result: string }, ask: Ask): Promis
   const r = await ask(`You accept or refuse finished work. ${FENCE} Form: {"parts":[{"asked":"","state":"","words":"","note":""}],"reason":""}.
 "parts": each separate thing that the task asks for: every action, number, limit, format and deadline, at most 12. "asked": it in at most 15 words. "state": "met" if the result itself shows it, "claimed" if the result only says that it was done and shows nothing, "not_met" if the result shows the opposite or something else, "absent" if the result does not speak of it. "words": the part of the result that proves the state, copied exactly, "" for absent. "note": at most 15 words. Calculate numbers yourself. "reason": at most 30 words.`, `TASK:\n${task}\n\nRESULT:\n${result}`, 'parts', 'think');
   // "Did they keep the promise?" is the question to us, and no part of the work.
-  const listed = rows(r.parts), work = listed.filter((p) => !/^(?:did|was|were|is|are|has|have) (?:they|he|she|it|we|this|the \w+|all of (?:it|this)) (?:keep|kept|do|done|met|meet|fulfil\w*|finish\w*|complet\w*|deliver\w*)\b.*\?\s*$/i.test(str(p.asked)));
+  const ours = toUs(task), listed = rows(r.parts), work = listed.filter((p) => !(ours && /^(?:(?:answer|say|state|decide|determine|judge)\s+)?(?:whether|if|can|should|could|may|is)\b[^.]{0,60}\b(?:accepted|acceptable|approved|pass(?:es|ed)?)\b/i.test(str(p.asked))) && !/^(?:did|was|were|is|are|has|have) (?:they|he|she|it|we|this|the \w+|all of (?:it|this)) (?:keep|kept|do|done|met|meet|fulfil\w*|finish\w*|complet\w*|deliver\w*)\b.*\?\s*$/i.test(str(p.asked)));
   const parts = (work.length ? work : listed).flatMap((p) => { const asked = clean(str(p.asked), 140); if (!asked) return []; let state = ['met', 'claimed', 'not_met', 'absent'].includes(str(p.state)) ? str(p.state) : 'absent'; const words = cited(result, str(p.words)); if (state === 'met' && !words) state = 'claimed'; return [{ asked, state, words, note: clean(str(p.note), 120) || null }]; });
   if (!parts.length) return { status: 'no_task', verdict: 'not_judged', score: null, reason: 'The task names nothing that can be checked.', as_of: now(), answer: 'Not judged: we found no task with a result to check. Send what was asked in "task" and what was delivered in "result".' };
   const n = (s: string) => parts.filter((p) => p.state === s).length, score = Math.round((n('met') + n('claimed') * 0.5) / parts.length * 100) / 100;

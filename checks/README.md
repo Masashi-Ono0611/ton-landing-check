@@ -245,7 +245,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 | Transfer events from public nodes | `/wash` |
 | [Earth Search](https://earth-search.aws.element84.com/v1) and the open [Sentinel-2 archive](https://registry.opendata.aws/sentinel-2-l2a-cogs/) on AWS; contains modified Copernicus Sentinel data | `/satellite` |
 | [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains), CC0 | Throwaway mail domains for `/signup` |
-| Cloudflare Workers AI: `whisper-large-v3-turbo`, `llama-4-scout`, `bge-m3` | `/speech`, `/caption`, `/embed` |
+| Cloudflare Workers AI: `whisper-large-v3-turbo`, `llama-4-scout` (`gemma-3-12b-it` when it fails on a picture), `bge-m3` | `/speech`, `/caption`, `/embed` |
 | [Wikipedia](https://en.wikipedia.org/w/api.php) (CC BY-SA 4.0) | Pages for `/factcheck` and `/answer`, quoted with their link |
 | [Telegraph documentation](https://anjoman.ai/docs) | Pages for `/telegraph`, quoted with their link |
 | Cloudflare and Google public DNS | Mail records |
