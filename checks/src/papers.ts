@@ -93,6 +93,8 @@ export function byNickname(text: string): string | null {
   if (!/\b(?:the|original|first)\s+(?:[\w-]+\s+){0,3}(?:paper|preprint)\b|\bpaper\s+(?:(?:that|which)\s+)?(?:first\s+)?(?:introduced|proposed|presented|described)\b/i.test(text) || /\bpapers\b|\b(?:about|since|after|review|survey|criti\w*|against|other|newer|latest|recent)\b|\b(?:paper|preprint)\s+(?:on|for|in|using|with|applied)\b/i.test(text)) return null;
   const hit = KNOWN.filter(([r]) => r.test(text)); return hit.length === 1 ? hit[0]![1] : /vision transformers?/i.test(text) && hit.length === 2 ? '10.48550/arXiv.2010.11929' : null;
 }
+/** The title in plain words. Crossref keeps the markup of the publisher: "points in <i>n</i> -person games". */
+const nameOf = (w: Work): string => plain((w.title?.[0] ?? '').replace(/<[^>]{1,40}>/g, ' '));
 export async function papers(q: { query: string }, first_ms = FIRST, all_ms = ALL): Promise<Answer> {
   const start = Date.now(), end = start + all_ms;
   const raw = clean(q.query, 500), { text, since, reviewed } = wish(raw);
@@ -134,8 +136,8 @@ export async function papers(q: { query: string }, first_ms = FIRST, all_ms = AL
   // The question can hold the whole title of one paper. That paper comes first.
   const asked = ` ${plain(text)} `, quoted = [...text.matchAll(/["“]([^"”]{4,})["”]|(?<![\p{L}\p{N}])['‘]([^'’]{8,}?)['’](?![\p{L}\p{N}])/gu)]
     .map((m) => plain(m[1] ?? m[2]!)); if (!quoted.length && title !== text) quoted.push(plain(title));
-  const full = (w: Work) => { const t = plain(w.title?.[0] ?? ''); return !!t && (` ${t} ` === asked || quoted.includes(t)); };
-  const named = (w: Work) => { const t = plain(w.title?.[0] ?? ''); return full(w) || (t.split(' ').length >= 3 && asked.includes(` ${t} `)); };
+  const full = (w: Work) => { const t = nameOf(w); return !!t && (` ${t} ` === asked || quoted.includes(t)); };
+  const named = (w: Work) => { const t = nameOf(w); return full(w) || (t.split(' ').length >= 3 && asked.includes(` ${t} `)); };
   // "The 1953 paper by Watson and Crick": the year and the authors choose among works with one title. A later reprint or a review is not that paper.
   const bare = text.replace(/["“][^"”]{4,}["”]|(?<![\p{L}\p{N}])['‘][^'’]{8,}?['’](?![\p{L}\p{N}])/gu, ' '); let year = Number(/\b(?:the|in|from|of|published|dated|their|his|her)\s+(1[5-9]\d\d|20\d\d)\b(?!-)|\((1[5-9]\d\d|20\d\d)\)/.exec(bare)?.slice(1).find(Boolean) ?? 0) || null;
   // "Alan Turing's 1950 article".
@@ -152,9 +154,9 @@ export async function papers(q: { query: string }, first_ms = FIRST, all_ms = AL
   // A withdrawn paper often has a title without the words that people know it by: "Wakefield 1998, MMR and autism".
   const pulled = year && by.length && /\b(?:retract\w*|withdrawn?|pulled|discredited)\b/i.test(raw) && !lost ? (await until(end, 'Crossref', grabJson<Page>(`${HOST}?${new URLSearchParams({ 'query.author': by.join(' '), 'query.title': 'RETRACTED', filter: `from-pub-date:${year},until-pub-date:${year}`, rows: '5', select: FIELDS })}`, {}, 25, 3, 2000)).catch(() => null))?.message?.items?.filter((w) => wrote(w) && !isNotice(w) && /^\W*(?:RETRACTED|WITHDRAWN)\b/i.test(w.title?.[0] ?? '')).map(tidy).filter((x) => !cite || !!x.journal && ` ${plain(raw)} `.includes(` ${plain(x.journal).replace(/^the /, '')} `)) ?? [] : [];
   const classic = by.length && quoted.length && !year && !lost ? (await until(end, 'Crossref', grabJson<Page>(`${HOST}?${new URLSearchParams({ 'query.title': quoted[0]!, 'query.author': by.join(' '), sort: 'is-referenced-by-count', order: 'desc', rows: '5', select: FIELDS })}`, {}, 25, 3, 2000)).catch(() => null))?.message?.items ?? [] : [];
-  const aimed = [...classic, ...(narrow?.message?.items ?? [])].filter((w) => steer(w) === aim && (!quoted.length || quoted.some((t) => ` ${plain(w.title?.[0] ?? '')} `.includes(` ${t} `) || ` ${t} `.includes(` ${plain(w.title?.[0] ?? '')} `))));
+  const aimed = [...classic, ...(narrow?.message?.items ?? [])].filter((w) => steer(w) === aim && (!quoted.length || quoted.some((t) => ` ${nameOf(w)} `.includes(` ${t} `) || ` ${t} `.includes(` ${nameOf(w)} `))));
   const near = [...aimed, ...(main ?? []), ...(titled?.message?.items ?? []).filter(named)];
-  const arx = /\barxiv|\bpreprint/i.test(raw), known = near.filter((w) => full(w) && (w['is-referenced-by-count'] ?? 0) >= 1000), sure = !arx && known.length > 0 && quoted.every((t) => known.some((w) => plain(w.title?.[0] ?? '') === t));
+  const arx = /\barxiv|\bpreprint/i.test(raw), known = near.filter((w) => full(w) && (w['is-referenced-by-count'] ?? 0) >= 1000), sure = !arx && known.length > 0 && quoted.every((t) => known.some((w) => nameOf(w) === t));
   const pre = sure ? [] : await waiting;
   if (!main && !pre?.length) throw lost ?? new UpstreamError('Crossref: no list');
   const all = [...near, ...(pre ?? [])];
@@ -162,7 +164,7 @@ export async function papers(q: { query: string }, first_ms = FIRST, all_ms = AL
   // Others copy a famous title. The much cited work comes first, then the preprint, then the rest.
   const rank = (w: Work) => (arx && isPreprint(w) ? 3 : (w['is-referenced-by-count'] ?? 0) >= 50 && yearOf(w) <= first + 2 ? 2 : isPreprint(w) ? 1 : 0);
   const fit = [...all.filter(named).sort((a, b) => Number(full(b)) - Number(full(a)) || rank(b) - rank(a) || (b['is-referenced-by-count'] ?? 0) - (a['is-referenced-by-count'] ?? 0)), ...all.filter((w) => !named(w))].filter((w) => w.title?.[0] && !isNotice(w) && !isPage(w) && !['component', 'journal', 'peer-review', 'grant'].includes(w.type) && !(reviewed && isPreprint(w)) && (!since || yearOf(w) !== 9999 && yearOf(w) >= since)).map((w) => {
-    const have = new Set(plain(`${w.title![0]} ${w['container-title']?.[0] ?? ''} ${(w.author ?? []).map((a) => a.family ?? '').join(' ')} ${w.issued?.['date-parts']?.[0]?.[0] ?? ''}`).split(' ').map(stem));
+    const have = new Set(plain(`${w.title![0]!.replace(/<[^>]{1,40}>/g, ' ')} ${w['container-title']?.[0] ?? ''} ${(w.author ?? []).map((a) => a.family ?? '').join(' ')} ${w.issued?.['date-parts']?.[0]?.[0] ?? ''}`).split(' ').map(stem));
     // The year alone says nothing about the subject.
     const hits = want.filter((x) => have.has(stem(x))); return { w, share: want.length > 1 && hits.every((x) => /^(?:1[5-9]|20)\d\d$/.test(x)) ? 0 : hits.length / want.length };
   }).filter(({ w }) => { const k = w.DOI.toLowerCase(); return seen.has(k) ? false : (seen.add(k), true); }).map((x, i) => ({ ...x, i })).sort((a, b) => (aim ? steer(b.w) - steer(a.w) : 0) || a.i - b.i);
@@ -172,7 +174,7 @@ export async function papers(q: { query: string }, first_ms = FIRST, all_ms = AL
   // Copies carry the title and the author of a famous paper under another DOI. One line for each paper is enough, but a flagged one always shows.
   const lines: Paper[] = [], copies: { of: Paper; doi: string }[] = [], seenKeys = new Map<string, Paper>();
   for (const { w } of good.length ? good : fit) {
-    const one = tidy(w), by = w.author?.[0], own = by?.family && by.given ? `${plain(w.title?.[0] ?? '')}|${plain(by.family)}|${plain(by.given).split(' ')[0]}` : null;
+    const one = tidy(w), by = w.author?.[0], own = by?.family && by.given ? `${nameOf(w)}|${plain(by.family)}|${plain(by.given).split(' ')[0]}` : null;
     const first = own ? seenKeys.get(own) : undefined;
     if (first && clear(one)) { copies.push({ of: first, doi: one.doi }); continue; }
     if (own && !first) seenKeys.set(own, one);
