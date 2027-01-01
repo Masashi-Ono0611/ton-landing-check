@@ -94,7 +94,7 @@ export function byNickname(text: string): string | null {
   const hit = KNOWN.filter(([r]) => r.test(text)); return hit.length === 1 ? hit[0]![1] : /vision transformers?/i.test(text) && hit.length === 2 ? '10.48550/arXiv.2010.11929' : null;
 }
 /** The title in plain words. Crossref keeps the markup of the publisher: "points in <i>n</i> -person games". */
-const nameOf = (w: Work): string => plain((w.title?.[0] ?? '').replace(/<[^>]{1,40}>/g, ' '));
+const nameOf = (w: Work): string => plain((w.title?.[0] ?? '').replace(/<[^>]{1,40}>/g, ' ').replace(/^\W*(?:RETRACTED|WITHDRAWN)(?:\s+ARTICLE)?\s*[:\])]\s*/i, ''));
 export async function papers(q: { query: string }, first_ms = FIRST, all_ms = ALL): Promise<Answer> {
   const start = Date.now(), end = start + all_ms;
   const raw = clean(q.query, 500), { text, since, reviewed } = wish(raw);

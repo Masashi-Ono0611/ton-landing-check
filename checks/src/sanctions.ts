@@ -181,6 +181,10 @@ export function nameIn(text: string, lists: Lists): string | null {
     ...[...text.matchAll(/\p{Lu}[\p{L}\p{N}'’&.-]*(?:\s+(?:(?:bin|bint|ibn|al|el|de|del|della|da|dos|van|von|der|den|la|le|of|for|and|&)\s+){0,2}(?:(?:al|el|ad|ar|as|ash|at|an|ul|ud|abu|d|l)[-'’])?\p{Lu}[\p{L}\p{N}'’&.-]*)*/gu)].map((m) => { const w = m[0].replace(/[.,'’]+$/, '').split(/\s+/); while (w.length && OPEN.test(w[0]!)) w.shift(); return w.join(' '); })]
     // "Everest Investment LLC. Is": the next sentence is no part of the name. Without this cut a listed company looked like an unknown one.
     .map((c) => { for (const m of c.matchAll(/\.\s+(\p{Lu}\p{L}+|[AI]$)(?![\p{L}.])/gu)) if (OPEN.test(m[1]!)) return c.slice(0, m.index! + 1); return c; })
+    // The full stop behind "Akhundzada." ends the sentence, and the one behind "Ltd." belongs to the name.
+    .map((c) => (/\p{Ll}{4}\.$/u.test(c) && !/\b(?:Corp|Bros|Dept|Assn)\.$/.test(c) ? c.slice(0, -1) : c))
+    // "The United Nations Security Council's Taliban register": who keeps the list is not the person to look up.
+    .map((c) => c.replace(/^(?:(?:the\s+)?(?:United\s+(?:Nations|States|Kingdom)|UN|US|UK|EU|European\s+Union|Security\s+Council|Treasury|Council|Commission|Office|OFAC|OFSI|Department|of|the|and|Foreign|Assets|Control)\s*)+['’]s\s+/iu, ''))
     .map((c) => c.split(/(?<=\p{Ll}{3})\.\s+(?=\p{Lu})/u)[0]!.trim()).filter((c) => c.length > 1 && words(c).length > 0 && !words(c).every((w) => LISTY.test(w)));
   // A name with small words in it, such as "Obschestvo s ogranichennoj otvetstvennostju Servislajn", counts only when a list has all of it.
   for (const m of text.matchAll(/\b(?:screen|contains?|names?|includes?|lists?|is|are|check|for|against|called|from|to|with|by)\s+(\p{Lu}[^?;"“”]{5,110}?)(?=\s+(?:against|on|in|appears?|listed|sanctioned|and)\b|[?.](?:\s|$))/gu)) { const c = m[1]!.trim(); if (!cands.includes(c) && /\s\p{Ll}|, |['’]/u.test(c) && find(c, lists)[0]?.level === 'same') cands.push(c); }
@@ -195,6 +199,9 @@ export function nameIn(text: string, lists: Lists): string | null {
   if (!cands.length) return null;
   const rank = { same: 3, close: 2, partial: 0 }, score = (c: string) => { const h = find(c, lists)[0]; return h ? (h.weak ? 1 : rank[h.level]) : 0; };
   // No hit for any: the longest one is the name, since a country or a month is one word.
+  // "Registered as Hibatullah Akhundzada": a name that the text introduces goes before other capital letters.
+  const told = /\b(?:registered as|(?:someone|person|man|woman|individual|customer|client|applicant|delegate|guest|vendor|supplier|buyer|seller|passenger|director|owner|operator|tenant|donor)(?:\s+(?:is|was))?\s+(?:named|called)|named|goes by|signs as|identified as|introduced (?:himself|herself|themselves) as)\s+(\p{Lu}[\p{L}'’-]+(?:\s+(?:(?:bin|ibn|al|el|de|van|von|der)\s+)?\p{Lu}[\p{L}'’-]+){1,4})/u.exec(text)?.[1];
+  if (told && cands.includes(told)) return told;
   return [...new Set(cands)].map((c) => ({ c, s: score(c) })).sort((a, b) => b.s - a.s || words(b.c).length - words(a.c).length || b.c.length - a.c.length)[0]!.c;
 }
 
