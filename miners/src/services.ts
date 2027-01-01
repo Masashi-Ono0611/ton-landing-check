@@ -6,7 +6,7 @@ import { ABI, evm, nodeOf, isRevert, readErc20, resolveOwner, resolveToken, type
 import { parseName, walletOf } from './names';
 import { units } from './num';
 import { jettonBalance, MethodError, parseTonAddress, readJetton, withTon, type Jetton, type Ton } from './ton';
-import { isStable, TOKENS, tokenByName, tokenBySymbol } from './tokens';
+import { isBridged, isStable, TOKENS, tokenByName, tokenBySymbol } from './tokens';
 
 export type Answer = Record<string, unknown>;
 
@@ -482,7 +482,7 @@ function pooled(sides: Side[], pool: string, dex: string, meta: object, chainNam
   const { usd, method } = value;
   const pair = sides.map((s) => s.symbol ?? s.address).join('/');
   return { liquidity_usd: Math.round(usd * 100) / 100, pool, pool_name: pair, pool_type: dex, reserves: sides, method, ...meta,
-    answer: `The ${pair} pool ${pool} (${dex}) on ${chainName} holds about $${usd.toLocaleString('en-US', { maximumFractionDigits: 0 })} of total liquidity: ${sides.map((s) => `${s.amount} ${s.symbol ?? s.address}${s.usd === null ? '' : ` (about $${s.usd.toLocaleString('en-US', { maximumFractionDigits: 0 })})`}`).join(' and ')}. ${dex === 'constant-product pool' && sides.length === 2 && sides.filter((s) => s.usd === null).length === 1 ? `Both sides of such a pool have the same value, so the ${sides.find((s) => s.usd === null)!.symbol ?? 'other side'} is worth about $${(usd / 2).toLocaleString('en-US', { maximumFractionDigits: 0 })} too. ` : ''}USDC, USDT and DAI are counted at $1.${sides.some((s) => s.usd !== null && !/^(?:USDC|USDT|DAI)$/.test(s.symbol ?? '')) ? ` The other prices come from ${chainName === 'bsc' ? 'the WBNB/USDT pair of PancakeSwap' : 'the deepest Uniswap v3 pool of each token against USDC or ether'}, at the same block. The amounts are in whole tokens, with the decimals of each contract.` : ''}${/concentrated/.test(dex) ? ' This is everything that the pool holds. Only a part of it is active at the price of now.' : ''}${'block' in meta && 'as_of' in meta ? ` Read at block ${meta.block} (${meta.as_of}).` : ''}` };
+    answer: `The ${pair} pool ${pool} (${dex}) on ${chainName} holds about $${usd.toLocaleString('en-US', { maximumFractionDigits: 0 })} of total liquidity: ${sides.map((s) => `${s.amount} ${s.symbol ?? s.address}${s.usd === null ? '' : ` (about $${s.usd.toLocaleString('en-US', { maximumFractionDigits: 0 })})`}`).join(' and ')}. ${dex === 'constant-product pool' && sides.length === 2 && sides.filter((s) => s.usd === null).length === 1 ? `Both sides of such a pool have the same value, so the ${sides.find((s) => s.usd === null)!.symbol ?? 'other side'} is worth about $${(usd / 2).toLocaleString('en-US', { maximumFractionDigits: 0 })} too. ` : ''}USDC, USDT and DAI are counted at $1.${sides.some((s) => isBridged(chainName, s.address)) ? ' The USDC here is the older, bridged one, which we also count at $1.' : ''}${sides.some((s) => s.usd !== null && !/^(?:USDC|USDT|DAI)$/.test(s.symbol ?? '')) ? ` The other prices come from ${chainName === 'bsc' ? 'the WBNB/USDT pair of PancakeSwap' : 'the deepest Uniswap v3 pool of each token against USDC or ether'}, at the same block. The amounts are in whole tokens, with the decimals of each contract.` : ''}${/concentrated/.test(dex) ? ' This is everything that the pool holds. Only a part of it is active at the price of now.' : ''}${'block' in meta && 'as_of' in meta ? ` Read at block ${meta.block} (${meta.as_of}).` : ''}` };
 }
 
 /** sqrtPriceX96 to token1 per token0, in whole tokens. */

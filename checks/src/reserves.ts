@@ -111,6 +111,15 @@ export function cushions(text: string): Answer | null {
 }
 const beat = async (f: Feed): Promise<number> => Number(word((await rpc('Ethereum', 'eth_call', [{ to: f.feed, data: '0xfeaf968c' }, 'latest'])) as string, 3));
 /** "Which reserve feed was updated first, and how much older is it than the newest?": the times of all feeds that we read. */
+/** "Which dollar stablecoins in your reports had more than ten billion dollars in reserves?" */
+export function bySize(text: string, now: number): Answer | null {
+  const W = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'], m = [...text.matchAll(new RegExp(String.raw`\b(more than|above|over|at least|exceed(?:s|ed|ing)?|less than|below|under)\s+(?:USD\s*|\$\s*)?(\d+(?:\.\d+)?|${W.join('|')})\s+(million|billion)\b`, 'gi'))];
+  if (m.length !== 1 || /\b(?:no|not|nor|never|without|neither|n['’]t)\b/i.test(text) || !/\b(?:which|list|what)\b/i.test(text) || !/\breserves?\b/i.test(text) || !/\b(?:stable ?coins?|dollar[- ](?:denominated|backed|pegged)|USD)\b/i.test(text) || /\b(?:euro|EUR|gold|bitcoin|BTC|ether|ETH|liabilit\w*|circulat\w*|supply|excess|surplus|treasur\w*|cash)\b/i.test(text)) return null;
+  const k = W.indexOf(m[0]![2]!.toLowerCase()), lim = (k >= 0 ? k + 1 : Number(m[0]![2])) * (/^b/i.test(m[0]![3]!) ? 1e9 : 1e6), low = /^(?:less|below|under)/i.test(m[0]![1]!), least = /^at least/i.test(m[0]![1]!), fits = (v: number) => (low ? v < lim : least ? v >= lim : v > lim);
+  const all = REPORTS.filter((r) => r.unit === 'USD').sort((a, b) => b.reserves - a.reserves), yes = all.filter((r) => fits(r.reserves)), no = all.filter((r) => !fits(r.reserves)), money = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`, limit = `${low ? 'less than' : least ? 'at least' : 'more than'} ${money(lim)}`; if (!all.length) return null;
+  return { status: 'screened', asset: null, backed: null, reserves: null, unit: 'USD', matches: yes.map((r) => ({ asset: r.asset, reserves: r.reserves, circulation: r.circulation, reserves_as_of: r.as_of, attested_by: r.firm, report_url: r.url })), not_matching: no.map((r) => ({ asset: r.asset, reserves: r.reserves, reserves_as_of: r.as_of })), source: yes.map((r) => r.url).join(' ; ') || 'the reports that we have read', as_of: new Date(now).toISOString(),
+    answer: `${yes.length ? `${yes.length} of the ${all.length} dollar stablecoins whose signed reports we have read had ${limit} in reserves: ${yes.map((r) => `${r.asset} with ${money(r.reserves)} on ${day(r.as_of)}, signed by ${r.firm} (${r.url} )`).join('; ')}` : `None of the ${all.length} dollar stablecoins whose signed reports we have read had ${limit} in reserves`}.${no.length ? ` Not in: ${no.map((r) => `${r.asset} with ${money(r.reserves)} (${day(r.as_of)})`).join(', ')}.` : ''} The reports are of different days, and each shows one day only. Coins whose report we have not read are not judged.` };
+}
 export async function feedTimes(text: string, time: (f: Feed) => Promise<number> = beat): Promise<Answer | null> {
   const old = /\b(?:oldest|earliest|least recent\w*|most (?:stale|outdated))\b/i.test(text); if (!old || !/\bfeeds?\b/i.test(text) || !/\b(?:which|what)\b/i.test(text) || /\b(?:price|block)\b/i.test(text)) return null;
   const all = (await Promise.all(FEEDS.map(async (f) => ({ f, at: await time(f).catch(() => 0) })))), got = all.filter((x) => x.at > 0).sort((x, y) => x.at - y.at), lost = all.filter((x) => !(x.at > 0)).map((x) => x.f.asset); if (got.length < 2) throw new UpstreamError('the feeds could not be read');
@@ -125,7 +134,7 @@ export async function reserves(q: { asset: string; question?: string }, read: Re
   const as_of = new Date(now).toISOString(), hit = find(q.asset);
   const known = [...REPORTS.map((r) => r.asset), ...FEEDS.map((f) => f.asset)];
   const none = { backed: null, reserves: null, attested_reserve: null, supply: null, ratio: null, unit: null, reserves_as_of: null, attested_by: null, report_url: null, supply_complete: null, as_of };
-  const order = !hit ? cushions(q.question || q.asset) ?? await feedTimes(q.question || q.asset) : null; if (order) return order;
+  const order = !hit ? cushions(q.question || q.asset) ?? bySize(q.question || q.asset, now) ?? await feedTimes(q.question || q.asset) : null; if (order) return order;
   if (!hit) return { ...none, asset: null, status: 'undetermined', source: 'none', answer: `Not checked: this service holds no proof of reserves for the asset that you named. That says nothing about the asset itself. It covers ${list(known)}.` };
   if (hit.other) return { ...none, asset: hit.other, status: 'no_attestation', source: 'none', answer: `Not a case for an attestation: ${hit.other} rests on ${OTHER[hit.other]}, not on reserves that a custodian or an accountant confirms. Whether they are enough was not checked here.` };
 
