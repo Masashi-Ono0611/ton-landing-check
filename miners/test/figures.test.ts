@@ -58,3 +58,7 @@ describe('what a review found: a wrong sum is worse than none', () => {
 });
 
 it('stays fast on long text', () => { const t = performance.now(); for (const s of ['0.5 ETH 21,000 gas 5 gwei '.repeat(90), '$5 and '.repeat(350), '9'.repeat(2400), 'how many a '.repeat(220)]) { leftWallet(`total left my wallet ${s}?`); cardNet(`due ${s}?`); wholeTimes(`${s} how many mints could`, { answer: '5 gas cost 5 ETH gwei (5 wei)' }); } expect(performance.now() - t).toBeLessThan(1500); });
+it('reads "that precise key" as the same nonce', () => {
+  const q = "Our bridge journal shows a finalized Circle CCTP v1 MessageSent from Avalanche to Ethereum with source domain 1, destination domain 0 and nonce 763219. Ethereum's MessageTransmitter returned 1 for that precise source-domain and nonce key. How should we classify this transfer?";
+  expect(first('/crossing', q)?.answer).toMatch(/^Received: by these records the message with nonce 763219 from source domain 1 was consumed on Ethereum/); for (const x of [q.replace('that precise', 'another'), 'CCTP MessageSent has source domain 0 and nonce 592814. Optimism usedNonces returns 1 for (0, 592815). Is that the same key?', 'CCTP MessageSent has source domain 0 and nonce 592814. Does Optimism usedNonces return 1 for that exact pair?', 'CCTP MessageSent has source domain 0 and nonce 592814. Optimism MessageTransmitter local version is 1. How do I check that same nonce?']) expect(first('/crossing', x), x).toBeNull();
+});

@@ -97,7 +97,7 @@ export function lately(rows: [string, number | null][]): Point | null {
 }
 /** The H.15 page: five days in columns, and sections that repeat the names of the terms. */
 export function h15(page: string): Table {
-  const out: Table = {}, cells = (row: string) => [...row.matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/g)].map((m) => m[1]!.replace(/<a\b[\s\S]*?<\/a>/g, '').replace(/<[^>]+>|&nbsp;/g, ' ').replace(/\s+/g, ' ').trim());
+  const out: Table = {}, cells = (row: string) => [...row.matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/g)].map((m) => m[1]!.replace(/<a\b[\s\S]*?<\/a>/g, '').replace(/<[^<>]+>|&nbsp;/g, ' ').replace(/\s+/g, ' ').trim());
   const MON = 'JanFebMarAprMayJunJulAugSepOctNovDec'; let days: (string | null)[] = [], part = '';
   for (const [, row] of page.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)) {
     const [name = '', ...v] = cells(row!);

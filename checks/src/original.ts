@@ -49,7 +49,7 @@ async function head(r: Response): Promise<string> {
   for (;;) { const { done, value } = await from.read(); if (done) return out + d.decode(); out += d.decode(value, { stream: true }); if (out.length > 1_500_000) { await from.cancel(); return out; } }
 }
 type Page = { name: string; url: string; text: string };
-const read = (html: string) => html.replace(/<(script|style|noscript|svg)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;|&#34;|&ldquo;|&rdquo;/g, '"').replace(/&#0?39;|&rsquo;|&lsquo;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(+n, 0x10ffff)));
+const read = (html: string) => html.replace(/<(script|style|noscript|svg)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^<>]+>/g, ' ').replace(/&nbsp;|&#160;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;|&#34;|&ldquo;|&rdquo;/g, '"').replace(/&#0?39;|&rsquo;|&lsquo;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(+n, 0x10ffff)));
 const WIKIS = [['en.wikisource.org', 'Wikisource'], ['en.wikiquote.org', 'Wikiquote'], ['en.wikipedia.org', 'Wikipedia']] as const;
 
 /** Pages of the free libraries that hold some four words in a row of the text. */
