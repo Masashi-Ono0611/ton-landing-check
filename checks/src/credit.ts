@@ -28,7 +28,7 @@ const M = '\\$?\\s*(\\d+(?:\\.\\d+)?)';
 /** The money in a question: monthly debt, gross income, housing cost, and the balance and the limit of cards. */
 export function money(text: string): { debt: number | null; income: number | null; housing: number | null; balance: number | null; limit: number | null } {
   let t = tidy(text); const get = (w: string) => { const a = new RegExp(`(?:\\b(?:yearly|annual|monthly)\\s+(?:gross\\s+)?)?(?:${w})\\b(?:\\s+(?:payments?|costs?|of|is|are|at|total|totals|monthly|gross|=))*\\s*[:=]?\\s*${M}([^.;,]{0,25})`, 'i').exec(t), b = new RegExp(`${M}(?:\\s*(?:usd|dollars))?((?:\\s*(?:\\/|per|a|each|every|in|of|on|towards?|my|our|all|existing|monthly|yearly|annual|gross|total|month|mo|year|yr))*)\\s+(?:${w})\\b`, 'i').exec(t); return a ?? b; };
-  const month = (m: RegExpExecArray | null) => { if (!m) return null; const yearly = /\b(?:year(?:ly)?|annual(?:ly)?|yr|annum)\b/i.test(`${m[0]}`); return yearly ? Number(m[1]) / 12 : Number(m[1]); };
+  const month = (m: RegExpExecArray | null) => { if (!m) return null; const yearly = /\b(?:year(?:ly)?|annual(?:ly)?|yr|annum)\b/i.test(/\bmonth(?:ly)?\b/i.test(m[0]) ? m[0].replace(/\b(?:throughout|during|over|across|for|in)\s+the\s+(?:entire\s+|whole\s+|full\s+)?year\b|\ball year\b/gi, ' ') : m[0]); return yearly ? Number(m[1]) / 12 : Number(m[1]); };
   // "Loans and rent $2,480" is one sum for all debt, and not the cost of housing.
   const both = get('(?:loans?|cards?|debts?|car)\\s+(?:and|plus)\\s+(?:the\\s+)?(?:rent|mortgage|housing)|(?:rent|mortgage|housing)\\s+(?:and|plus)\\s+(?:the\\s+)?(?:loans?|cards?|debts?|car)'), mix = month(both), alone = (w: string) => { const all = t; t = both ? t.replace(both[0], ' ') : t; const m = month(get(w)); t = all; return m; };
   const sum = alone('debts?|obligations|debt payments|monthly payments') ?? mix, income = month(get('income|salary|earnings|earns?')), housing = alone('mortgage|rent|housing|PITI'), b = get('balances?|owes?'), l = get('limits?|credit line');
@@ -43,6 +43,8 @@ export function pay(text: string, kind: string): number | null {
   // "$6,000 plus an annual bonus": the year belongs to the bonus.
   const own = m[0].replace(/(?:\b(?:plus|and|with|but)\b|[+&](?!\s*(?:\/|$|(?:per|each|every|in|gross|an?\s+(?:year|month|week|day|hour))\b)))[\s\S]*$/i, ''), said = own + (own !== m[0] ? '' : /^\s*(?:a|an|per|each|every|\/)\s*[\w-]+/i.exec(t.slice(m.index + m[0].length))?.[0] ?? '');
   // "$4,200 gross monthly for nine months of the year and nothing during the other three": the sum of a month is no steady income.
+  // "A raise of $400 a month starting in July": the income of a year has two parts then.
+  if (kind !== NET && /\b(?:raise|increase|rise)\b[^.?!]{0,40}\b(?:starting|beginning|from|effective)\s+(?:in\s+)?(?:January|February|March|April|May|June|July|August|September|October|November|December|next)\b/i.test(t)) return null;
   if (/\b(?:gross|income|earn\w*|pays me|salary)\b[^.?!]{0,30}\bmonthly\s+for\s+(?:\w+|\d+)\s+months\b/i.test(t) || /\bnothing\s+(?:during|in|for)\s+the\s+(?:other|remaining)\b/i.test(t)) return null;
   return /\b(?:hour|day|week|fortnight|bi-?weekly|weekly|hourly|daily|paycheck)/i.test(said) ? null : /\b(?:year(?:ly)?|annual(?:ly)?|yr|annum)\b/i.test(said) ? Number(m[1]) / 12 : Number(m[1]);
 }
