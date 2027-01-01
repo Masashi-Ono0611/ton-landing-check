@@ -207,7 +207,7 @@ export function sanctions(q: { name: string; list: string; question?: string }, 
   const sure = strong.filter((h) => h.level === 'same');
   // When it is not clear that this is the same name, the birth date of the other person is left out.
   const matches = strong.slice(0, 8).map((h) => ({ ...row(h.entry, h.name, h.level), ...(!h.weak && (h.level === 'same' || h.score >= 0.85 || h.usual) ? {} : { birth: null }) }));
-  const one = (h: Hit) => `${clean(h.entry.n[0]!, 80)}${h.name !== h.entry.n[0] ? ` (also "${clean(h.name, 60)}")` : ''}, ${/^[ao]/.test(KIND[h.entry.t]) ? 'an' : 'a'} ${KIND[h.entry.t]} on ${TITLE[h.entry.l]}${h.entry.g ? ` under ${h.entry.g}` : ''}${h.entry.b && !h.weak && (h.level === 'same' || h.score >= 0.85 || h.usual) ? `, born ${h.entry.b}` : ''}`;
+  const one = (h: Hit) => `${clean(h.entry.n[0]!, 80)}${h.name !== h.entry.n[0] ? ` (also "${clean(h.name, 60)}")` : ''}, ${/^[ao]/.test(KIND[h.entry.t]) ? 'an' : 'a'} ${KIND[h.entry.t]} on ${TITLE[h.entry.l]}${h.entry.g ? ` under ${h.entry.g}` : ''}${h.entry.b && !h.weak && (h.level === 'same' || h.score >= 0.85 || h.usual) ? `, born ${h.entry.b}` : ''}${h.entry.l === 'UN' && !h.weak && /^[A-Z]{2,3}[a-z]\.\d{1,4}$/.test(h.entry.i) ? `, permanent reference number ${h.entry.i}` : ''}`;
   const best = (sure.length ? sure : [...strong].sort((a, b) => Number(!!a.weak) - Number(!!b.weak) || Number(b.usual) - Number(a.usual)))[0];
   if (best) {
     const firm = strong.filter((h) => !h.weak && (h.level === 'same' || h.score >= 0.85 || h.usual)), seen = [...new Set((firm.length ? firm : strong).map((h) => h.entry.l))];

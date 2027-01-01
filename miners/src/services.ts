@@ -475,7 +475,7 @@ function pooled(sides: Side[], pool: string, dex: string, meta: object, chainNam
   const { usd, method } = value;
   const pair = sides.map((s) => s.symbol ?? s.address).join('/');
   return { liquidity_usd: Math.round(usd * 100) / 100, pool, pool_name: pair, pool_type: dex, reserves: sides, method, ...meta,
-    answer: `The ${pair} pool ${pool} (${dex}) on ${chainName} holds about $${usd.toLocaleString('en-US', { maximumFractionDigits: 0 })} of total liquidity: ${sides.map((s) => `${s.amount} ${s.symbol ?? s.address}${s.usd === null ? '' : ` (about $${s.usd.toLocaleString('en-US', { maximumFractionDigits: 0 })})`}`).join(' and ')}. USDC, USDT and DAI are counted at $1.` };
+    answer: `The ${pair} pool ${pool} (${dex}) on ${chainName} holds about $${usd.toLocaleString('en-US', { maximumFractionDigits: 0 })} of total liquidity: ${sides.map((s) => `${s.amount} ${s.symbol ?? s.address}${s.usd === null ? '' : ` (about $${s.usd.toLocaleString('en-US', { maximumFractionDigits: 0 })})`}`).join(' and ')}. USDC, USDT and DAI are counted at $1.${'block' in meta && 'as_of' in meta ? ` Read at block ${meta.block} (${meta.as_of}).` : ''}` };
 }
 
 /** sqrtPriceX96 to token1 per token0, in whole tokens. */

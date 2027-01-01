@@ -41,7 +41,10 @@ export function shareOf(q: URLSearchParams): URLSearchParams {
   if (/\b(?:after|fees?|deduct\w*|discount\w*|less|minus|plus|remain\w*|left|receive|commission|tax\w*|tip|on top|off)\b/i.test(s)) return q;
   const n = Number(((Number(m[1]) / 100) * Number(m[3]!.replace(/,/g, ''))).toFixed(6)), next = new URLSearchParams(q); next.set('question', s.replace(m[0], `${m[2]}${n}`)); return next;
 }
-export function pairOf(s: string): { from_currency: string; to_currency: string; amount: string } | null {
+export function pairOf(s: string, now = Date.now()): { from_currency: string; to_currency: string; amount: string } | null {
+  s = s.replace(/ł/g, 'l').replace(/Ł/g, 'L');
+  // "On 1 January 2027" is no amount when it is today.
+  const t0 = new Date(now), month = t0.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' }), d0 = t0.getUTCDate(), y0 = t0.getUTCFullYear(); s = s.replace(new RegExp(`\\b(?:on |as of |for )?(?:${d0}(?:st|nd|rd|th)? ${month},? ${y0}|${month} ${d0}(?:st|nd|rd|th)?,? ${y0}|${t0.toISOString().slice(0, 10)})\\b`, 'gi'), ' ');
   s = s.replace(/(?<![\d.,])\d{1,3}(?:\.\d{3})+,\d{1,2}(?![\d.,]*\d)/g, (x) => x.replace(/\./g, '').replace(',', '.'));
   // "One million yen", and "not US dollars" is no currency of the question.
   s = s.replace(/,?\s+(?:and\s+)?not\s+(?:(?:into|to|in)\s+)?(?:[A-Z]{3}|(?:\p{Lu}\p{L}+\s+){0,2}\p{L}+)(?=\s*[?.,]|\s*$)/gu, '');

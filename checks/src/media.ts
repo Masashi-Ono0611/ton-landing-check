@@ -31,7 +31,7 @@ export const load: Load = async (url) => {
   return { problem: 'too many redirects' };
 };
 const latin = (b: Uint8Array, a = 0, z = b.length) => { let s = ''; for (let i = a; i < Math.min(z, b.length); i += 8192) s += String.fromCharCode(...b.subarray(i, Math.min(i + 8192, z))); return s; };
-type Facts = { format: string; size: string | null; tags: Record<string, string>; gps: boolean; at?: string; exif: boolean; c2pa: boolean; ai: string | null; notes: string[]; quality: number | null };
+type Facts = { format: string; size: string | null; tags: Record<string, string>; gps: boolean; at?: string; exif: boolean; c2pa: boolean; ai: string | null; notes: string[]; quality: number | null; density: string | null };
 const TAGS: Record<number, string> = { 0x10f: 'make', 0x110: 'model', 0x131: 'software', 0x132: 'modified', 0x9003: 'taken', 0x9004: 'digitized', 0x13b: 'artist', 0x8298: 'copyright', 0x829a: 'exposure', 0x8827: 'iso', 0xa434: 'lens', 0xa002: 'width', 0xa003: 'height', 0x9010: 'offset' };
 /** The camera block (EXIF), which is a small TIFF file. */
 export function exif(b: Uint8Array, f: Facts) {
@@ -76,7 +76,7 @@ export function read(b: Uint8Array): Facts | null {
   // A file that ends in the middle of a field gives what was read until there.
   try { return parse(b, f); } catch (e) { if (!(e instanceof RangeError)) throw e; if (!f.format) return null; f.notes.push('the file is incomplete or damaged'); return f; }
 }
-const blank = (): Facts => ({ format: '', size: null, tags: {}, gps: false, exif: false, c2pa: false, ai: null, notes: [], quality: null });
+const blank = (): Facts => ({ format: '', size: null, tags: {}, gps: false, exif: false, c2pa: false, ai: null, notes: [], quality: null, density: null });
 function parse(b: Uint8Array, f: Facts): Facts | null {
   const d = new DataView(b.buffer, b.byteOffset, b.byteLength), head = latin(b, 0, 16);
   if (b[0] === 0xff && b[1] === 0xd8) {
@@ -84,6 +84,7 @@ function parse(b: Uint8Array, f: Facts): Facts | null {
     for (let i = 2; i + 4 < b.length && b[i] === 0xff;) {
       const m = b[i + 1]!, n = d.getUint16(i + 2), at = i + 4, end = Math.min(i + 2 + n, b.length); if (m === 0xda || n < 2) break;
       const start = latin(b, at, Math.min(at + 34, end));
+      if (m === 0xe0 && start.startsWith('JFIF\0') && end - at >= 12) { const unit = b[at + 7]!, n = d.getUint16(at + 8); f.density = unit && n > 1 ? `${unit === 2 ? Math.round(n * 2.54) : n} dots per inch` : 'no physical unit, only the shape of a dot'; }
       if (m === 0xe1 && start.startsWith('Exif\0\0')) exif(b.subarray(at + 6, end), f); else if (m === 0xe1 && start.startsWith('http://ns.adobe.com/')) xmp(latin(b, at, end), f);
       else if (m === 0xeb && /jumb|JP/.test(start)) { f.c2pa ||= /c2pa/.test(latin(b, at, end)); credentials(latin(b, at, end), f); } else if (m === 0xed && start.startsWith('Photoshop')) f.notes.push('a data block that Adobe programs write');
       else if (m === 0xfe) f.tags.comment = clean(latin(b, at, Math.min(end, at + 100)), 80);
@@ -96,6 +97,7 @@ function parse(b: Uint8Array, f: Facts): Facts | null {
     f.format = 'PNG';
     for (let i = 8; i + 12 <= b.length;) {
       const n = d.getUint32(i), kind = latin(b, i + 4, i + 8), end = Math.min(i + 8 + n, b.length), at = i + 8;
+      if (kind === 'pHYs') f.density = b[at + 8] === 1 ? `${Math.round(d.getUint32(at) * 0.0254)} dots per inch` : 'no physical unit, only the shape of a dot';
       if (kind === 'IHDR') f.size = `${d.getUint32(at)}x${d.getUint32(at + 4)}`; if (kind === 'caBX') { f.c2pa = true; credentials(latin(b, at, end), f); } if (kind === 'eXIf') exif(b.subarray(at, end), f);
       if (kind === 'tEXt' || kind === 'iTXt') { const t = latin(b, at, end), key = t.split('\0')[0]!, v = kind === 'iTXt' ? t.slice(key.length + 3).split('\0').slice(2).join(' ') : t.slice(key.length + 1); if (/^XML:com\.adobe\.xmp/.test(key)) xmp(t, f); else if (/^(parameters|prompt|workflow|sd-metadata|invokeai_metadata|Dream)$/i.test(key)) f.ai ??= `the block "${key}", in which an image generator keeps its prompt and settings`; else if (/^(software|source|author|title|description|comment|creation time)$/i.test(key)) f.tags[key.toLowerCase().replace(' ', '_')] = clean(v, 80); }
       if (kind === 'IEND') break; i += 12 + n;
@@ -146,7 +148,7 @@ export async function media(q: { media_url: string }, get: Load = load): Promise
   const findings = [
     `format ${f.format}${f.format === 'WebP' ? ' (a RIFF container)' : ''}${f.size ? `, ${f.size}` : ''}, ${got.cut ? 'more than ' : ''}${Math.round(got.bytes.length / 1024)} KB`, ...(f.ai ? [`mark of a generator: ${f.ai}`] : []), ...(f.c2pa ? [`content credentials (C2PA) are inside${f.tags.credential_maker ? `, made by ${f.tags.credential_maker}` : ''}${lock?.state === 'intact' ? `${by}. We calculated the hashes and the signature: they fit, so nothing was changed after signing` : lock?.state === 'broken' ? `${by}. We calculated the hashes and the signature: they do not fit, because ${lock.why}` : `; we did not check their signature${lock ? `, because ${lock.why}` : ''}`}`] : [`no content credentials (C2PA)${part}`]),
     ...(camera ? [`camera ${camera}${f.tags.exposure ? `, exposure ${f.tags.exposure} s` : ''}${f.tags.iso ? `, ISO ${f.tags.iso}` : ''}${f.gps ? f.at ? `, GPS position ${f.at}` : ', with a GPS position' : ''}`] : [f.exif ? 'a data block (EXIF), but no camera in it' : `no camera data${part}`]), ...(taken ? [`time in the file ${f.tags.taken ?? f.tags.created}`] : [`no time of capture${part}`]),
-    ...(soft ? [`last program ${clean(soft, 90)}`] : []), ...(gap ? [`saved again on ${f.tags.modified}, after the capture`] : []), ...(before ? [`the time of the last change, ${f.tags.modified}, is before the time of capture, so one of them is wrong`] : []), ...(sized ? [`the camera data says ${f.tags.width}x${f.tags.height}, but the picture is ${f.size}: cropped or made smaller`] : []), ...(off ? [`the claimed date ${claimed} is not the date in the file, ${taken}`] : claimed && taken ? [`the claimed date fits the date in the file`] : claimed ? [`the claimed date ${claimed} cannot be compared, the file has no date`] : []),
+    ...(f.density ? [`print resolution in the file: ${f.density}`] : (f.format === 'PNG' || (f.format === 'JPEG' && !f.exif)) && /\b(?:dpi|ppi|density|resolution|print\w*)\b/i.test(said) ? [`no print resolution in the ${f.format === 'PNG' ? 'PNG file (no pHYs part)' : 'header of the JPEG (JFIF)'}`] : []), ...(soft ? [`last program ${clean(soft, 90)}`] : /\b(?:software|program|application|tool|created it|made it)\b/i.test(said) ? [`no name of a program${part}`] : []), ...(gap ? [`saved again on ${f.tags.modified}, after the capture`] : []), ...(before ? [`the time of the last change, ${f.tags.modified}, is before the time of capture, so one of them is wrong`] : []), ...(sized ? [`the camera data says ${f.tags.width}x${f.tags.height}, but the picture is ${f.size}: cropped or made smaller`] : []), ...(off ? [`the claimed date ${claimed} is not the date in the file, ${taken}`] : claimed && taken ? [`the claimed date fits the date in the file`] : claimed ? [`the claimed date ${claimed} cannot be compared, the file has no date`] : []),
     ...f.notes, ...(f.quality !== null ? [`last JPEG save at about quality ${f.quality}${f.quality < 80 && !camera ? ', as chat and web services do' : ''}`] : []),
   ];
   const verdict = lock?.state === 'broken' ? 'changed_after_signing' : f.ai ? 'ai_generated_marked' : off ? 'date_does_not_fit' : lock?.state === 'intact' ? 'unchanged_since_signing' : edit && /inkscape|krita|canva/i.test(edit) /* programs to draw with; a photo editor on a file without camera data still points to a resave */ && !camera && !taken && !sized && !gap && !f.notes.some((n) => /edit/.test(n)) ? 'made_with_software' /* a drawing has no capture, so its program is how it was made */ : edit || sized || gap || f.notes.some((n) => /edit/.test(n)) ? 'edited_or_resaved' : camera && taken ? 'consistent_camera_file' : 'undetermined', confidence = { changed_after_signing: lock?.picture ? 0.95 : 0.85, unchanged_since_signing: 0.9, ai_generated_marked: 0.95, date_does_not_fit: 0.7, made_with_software: 0.5, edited_or_resaved: 0.8, consistent_camera_file: 0.6, undetermined: 0.2 }[verdict];
