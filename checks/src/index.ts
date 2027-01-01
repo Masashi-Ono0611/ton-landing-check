@@ -625,7 +625,7 @@ export class Checker {
     // "Which duties are in it?" is what our own list answers. A second reading of the same words can only contradict it.
     if (pathname === '/obligations' && !failed && !empty(pathname, own) && !/\b(?:met|kept|late|overdue|breach\w*|violat\w*|compl(?:y|ied|iant|iance)|did|has|have|was|were|is|are|still|today|now|when|how (?:much|many|long)|by what|deadline)\b/i.test(question.replace(/["“'][\s\S]*["”']|\b(?:clause|section|article|§)\s*\d[^?:]{0,60}:[\s\S]*/gi, ' '))) return own;
     // Sums, times and limits that code worked out from the same words need no second opinion.
-    if (!failed && (['/credit', '/lock', '/sla', '/liveness', '/ports'].includes(pathname) || own.status === 'known_text' || own.status === 'empty_file') || own.status === 'cannot_assess' && !empty(pathname, own) && !/^(?:not_|no_|undetermined|unknown)/.test(String(own.status))) return own;
+    if (!failed && !(own.status === 'rules_only' && /[$€£]\s?\d/.test(question)) && (['/credit', '/lock', '/sla', '/liveness', '/ports'].includes(pathname) || own.status === 'known_text' || own.status === 'empty_file') || own.status === 'cannot_assess' && !empty(pathname, own) && !/^(?:not_|no_|undetermined|unknown)/.test(String(own.status))) return own;
     const text = !subject || question.toLowerCase().includes(subject.toLowerCase()) ? question : `${subject}. ${question}`, a = await given(own, text, extra.want, this.ask);
     if (a === own) { if (failed) throw failed; return own; }
     // A live value that we could not look up: "your text holds no price" would be no help.
