@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
-import { verdictOn } from '../src/said.js';
+import { sums, verdictOn } from '../src/said.js';
+import { fleets } from '../src/hashprice.js';
+import { blocksIn } from '../src/services.js';
 import { signed } from '../src/signed.js';
 
 it('checks the sum of one byte that the words describe', async () => {
@@ -19,4 +21,17 @@ it('counts what a budget pays for, and takes off a commission', () => {
   const g = { answer: 'The current gas price on polygon is 280 gwei. A transaction that uses 125,000 gas costs about 0.035 POL now.' } as never, h = { answer: '250 TH/s earns about 0.00076008 BTC per day before costs.' } as never;
   expect(verdictOn('/gas', 'How many registrations of 125,000 gas each could we fund with 2 POL?', g)!.answer).toMatch(/^57 complete transactions/);
   expect(verdictOn('/hashprice', 'A pool charged a 2% commission. What daily revenue remains for 250 TH/s?', h)!.answer).toMatch(/^After the 2% commission 0\.00074488 BTC a day remain/);
+});
+
+it('takes the letters of a file from the words around them', () => {
+  const q = (h: string, w = 'the lowercase ASCII letters bar without spaces or a line ending') => `A fixture contains exactly ${w}. Is ${h} its SHA-256?`, h = 'fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9';
+  expect(sums(q(h))?.authentic).toBe(true); expect(sums(q(h.replace('f', '0')))?.authentic).toBe(false); expect(sums(q(h, 'the lowercase ASCII letters Bar without spaces'))).toBeNull(); expect(sums(q(h, 'the lowercase ASCII letters that we sent'))).toBeNull();
+});
+
+it('two fleets, two ends of a span, and a text in another encoding', () => {
+  expect(fleets('We consider replacing twelve 90 TH/s machines with eight 160 TH/s machines.')?.map((x) => x.th)).toEqual([1080, 1280]);
+  expect(fleets('Should we buy eight 160 TH/s miners to replace twelve 90 TH/s miners?')?.map((x) => x.th)).toEqual([1080, 1280]); expect(fleets('Can eight 160 TH/s miners replace twelve 90 TH/s miners?')?.map((x) => x.th)).toEqual([1080, 1280]); expect(fleets('Replace twenty two 100 TH/s miners with ten 150 TH/s miners.')).toBeNull();
+  expect(fleets('What do twelve 90 TH/s machines earn?')).toBeNull();
+  expect(blocksIn('Between blocks 18000000 and 18500000, how did the base fee per gas change?')).toEqual([18000000n, 18500000n]); expect(blocksIn('What was the average base fee between blocks 100 and 200, and did it change?')).toBeNull();
+  expect(sums('Does a UTF-16LE file containing exactly the plain text abc without a BOM or newline match MD5 900150983cd24fb0d6963f7d28e17f72?')).toBeNull();
 });

@@ -2,6 +2,7 @@ import { datesIn } from './many.ts';
 import { passage } from './told.ts';
 import { InputError, UpstreamError, clean, type Answer } from './errors.ts';
 import { list } from './get.ts';
+import { countryOf } from './place.ts';
 import { counted, decimals, vectors } from './compare.ts';
 import { broken, FENCE, flat, input, places, quota, quoted, rows, Silent, str, type Ask } from './reader.ts';
 
@@ -99,7 +100,7 @@ ${wanted.length ? `The only allowed categories: ${JSON.stringify(wanted)}.` : 'T
 }, { category: null, confidence: null, reason: null });
 
 const KINDS = ['person', 'organization', 'location', 'date', 'time', 'money', 'percent', 'product', 'event', 'law', 'email', 'phone', 'url', 'other'];
-export const entities = (q: { text: string }, ask: Ask): Promise<Answer> => quota(async () => {
+export const entities = (q: { text: string; question?: string }, ask: Ask): Promise<Answer> => quota(async () => {
   const text = input(q.text, 'text');
   const r = await ask(`You mark the named entities in a text. ${FENCE} Form: {"first":"","last":"","entities":[{"words":"","type":"","same_as":"","near":""}]}.
 ${MATERIAL} Types: ${KINDS.join(', ')}. "words": the full name as it stands in the material, copied exactly, without a title such as "CEO" and without "the". If the request asks only for some types, give only those. "same_as": the longest form of the same thing in this material if "words" is a short form of it, else "". Each different wording once, in the order of the material. But if one wording names two different things ("Washington" the person and "Washington" the city), give one entry for each of them, and copy into "near" the 3 to 6 words of the material around that place, with the name in it; else "near" is "". A common noun is not an entity.`, text, 'entities', 'strong');
@@ -117,7 +118,9 @@ ${MATERIAL} Types: ${KINDS.join(', ')}. "words": the full name as it stands in t
   }).sort((a, b) => a.start - b.start);
   // "Iris Bell sued. Bell won.": the surname alone is the same person, when only one person has it.
   const full = [...new Set(all.filter((e) => e.type === 'person' && / /.test(e.text)).map((e) => e.text))]; for (const p of full) { const last = p.split(' ').at(-1)!; if (!/^\p{Lu}[\p{L}'’-]{2,}$/u.test(last) || full.some((x) => x !== p && x.split(' ').includes(last))) continue; for (const i of places(body, last)) if (!taken.some(([a, z]) => i < z && i + last.length > a) && !/(?:\p{Lu}\p{L}*|\p{Lu}\.)\s$/u.test(body.slice(0, i).replace(/\b(?:Mr|Mrs|Ms|Dr|Prof|Judge|President|Sir)\.?\s$/u, '')) && !/^(?:\s\p{Lu}|-\p{L}|['’]s?\s\p{Lu}|\p{L})/u.test(body.slice(i + last.length))) { taken.push([i, i + last.length]); all.push({ text: last, type: 'person', start: i, end: i + last.length, same_as: p }); } } all.sort((a, b) => a.start - b.start);
-  const by = KINDS.flatMap((k) => { const names = [...new Set(all.filter((e) => e.type === k).map((e) => e.text))]; return names.length ? [`${k}: ${names.map((n) => { const f = all.find((e) => e.text === n && e.type === k)!; return `${clean(n, 80)} (${f.start}-${f.end}${f.same_as ? `, the same as ${clean(f.same_as, 60)}` : ''})`; }).join(', ')}`] : []; });
+  // "Tag the person and the country": a place that is a country gets that name.
+  if (/\bcountr(?:y|ies)\b/i.test(from ? text.slice(0, from) : (q.question ?? text).replace(body, ' '))) for (const e of all) if (e.type === 'location' && countryOf(e.text)) e.type = 'country';
+  const by = [...KINDS, 'country'].flatMap((k) => { const names = [...new Set(all.filter((e) => e.type === k).map((e) => e.text))]; return names.length ? [`${k}: ${names.map((n) => { const f = all.find((e) => e.text === n && e.type === k)!; return `${clean(n, 80)} (${f.start}-${f.end}${f.same_as ? `, the same as ${clean(f.same_as, 60)}` : ''})`; }).join(', ')}`] : []; });
   return {
     status: all.length ? 'found' : 'none_found', entities: all, count: all.length, text_start: from, dropped, source: `${MODEL}; code finds the place of each entity in the text`, as_of: now(),
     answer: `${all.length ? `${by.join('; ')}.` : 'No named entity was found in the text.'}${all.length ? ` The numbers are the first character and the end, counted from 0 at the start of the ${from ? 'passage, not of the request' : 'text'}.` : ''}${dropped ? ` ${many(dropped, 'name')} of the model did not stand in the text and ${dropped === 1 ? 'is' : 'are'} left out.` : ''}`,

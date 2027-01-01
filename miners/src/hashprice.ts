@@ -111,7 +111,19 @@ function fromQuestion(text: string, part: RegExp, name: string): string {
 }
 
 /** "250 TH/s": the caller has a machine of that size and wants its income. */
-export async function hashprice(q: Parameters<typeof perUnit>[0]): Promise<Answer> {
+/** "twelve 90 TH/s machines with eight 160 TH/s machines": two fleets, the old one first. Null when the text has not exactly two. */
+export function fleets(s: string): { text: string; th: number }[] | null {
+  const N = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'], all = [...s.matchAll(/(?<![\w.,-])(\d{1,3}(?:,\d{3})+|\d{1,6}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(\d+(?:\.\d+)?)[ -]?([TP])H(?:\/s|ps)?\s+(?:\w+\s+){0,2}?(?:machines?|miners?|rigs?|units?|ASICs?)\b/gi)], every = [...s.matchAll(/\d[ -]?[TPE]H(?:\/s|ps)?\b/gi)];
+  if (all.length !== 2 || every.length !== 2 || !/\b(?:replac\w*|swap\w*|instead|upgrad\w*|versus|vs|compar\w*)\b/i.test(s)) return null;
+  const made = all.map((m) => ({ text: `${m[1]} x ${m[2]} ${m[3]!.toUpperCase()}H/s`, th: (N.indexOf(m[1]!.toLowerCase()) + 1 || Number(m[1]!.replace(/,/g, ''))) * Number(m[2]) * (/p/i.test(m[3]!) ? 1000 : 1) }));
+  // "twenty two", "one hundred and ten": the word before belongs to the number, and we do not read such a number.
+  if (made.some((x) => !(x.th > 0)) || all.some((m) => /(?:\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen|point)(?:\s+and)?)[\s-]+$/i.test(s.slice(0, m.index)))) return null;
+  // "Buy eight A to replace twelve B" names the new ones first.
+  return /\b(?:replaces?|replacing|instead of)\s*$/i.test(s.slice(all[0]!.index! + all[0]![0].length, all[1]!.index)) ? made.reverse() : made;
+}
+export async function hashprice(q: Parameters<typeof perUnit>[0] & { question?: string }): Promise<Answer> {
+  const two = fleets(q.question ?? '') ?? fleets(q.unit);
+  if (two) { const a = await perUnit({ network: q.network, unit: 'TH/s', efficiency: '', block_height: q.block_height, fees: q.fees }), each = Number(a.hashprice_btc), price = typeof a.hashprice_usd === 'number' ? a.hashprice_usd : null, [old, next] = two as [{ text: string; th: number }, { text: string; th: number }], more = next.th - old.th; if (each > 0) return { ...a, old_hashrate_th: old.th, new_hashrate_th: next.th, extra_btc_per_day: Number((more * each).toPrecision(8)), change_percent: Number(((more / old.th) * 100).toFixed(2)), answer: `The new machines bring ${coins(Math.abs(more) * each)} BTC a day ${more < 0 ? 'less' : 'more'}${price === null ? '' : ` (${usd(Math.abs(more) * price)})`}, before costs: ${more < 0 ? '-' : '+'}${Math.abs((more / old.th) * 100).toFixed(2)}%. Now: ${old.text} = ${old.th.toLocaleString('en-US')} TH/s, ${coins(old.th * each)} BTC a day. Then: ${next.text} = ${next.th.toLocaleString('en-US')} TH/s, ${coins(next.th * each)} BTC a day. ${a.answer}` }; }
   const m = /(?<![\w.,/-])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*([TPE])H(?:\/s(?:ec(?:ond)?)?|ps)?\b/i.exec(q.unit), size = Number(m?.[1]!.replace(/,/g, '') ?? 1);
   if (!m || size === 1 || !(size > 0)) return perUnit(q);
   const a = await perUnit({ ...q, unit: q.unit.replace(m[0], `${m[2]}H/s`) }), btc = Number(a.hashprice_btc) * size, dollars = typeof a.hashprice_usd === 'number' ? a.hashprice_usd * size : null; if (!(btc > 0)) return a;
