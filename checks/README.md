@@ -201,7 +201,7 @@ curl "https://false-green.ton-direct-miners.workers.dev/ledger?invoice=INV-1%205
 - `/ports` reads the scan that you paste. It connects to a public host only on the ports that you name, three at most, and it never scans a range.
 - `/original` finds a text only if one of its sources holds it. "Not verified" does not mean that a text is false.
 - `/hash` knows files, and it does not see the file itself. `/parcel` checks the number and sees no scans of a carrier.
-- Cost so far: data 0; hosting 5 USD, for one month of the paid plan of Cloudflare Workers from 30 December 2026. Before that it ran on the free plan. The models stop at 100,000 neurons a day (at most about 1 USD), because everybody can call them without a key.
+- Cost so far: data 0; hosting 5 USD, for one month of the paid plan of Cloudflare Workers from 30 December 2026. Before that it ran on the free plan. The models stop at 100,000 neurons a day (at most about 1 USD; 200,000 on 1 January 2027, about 2 USD), because everybody can call them without a key.
 
 ## Sources
 
