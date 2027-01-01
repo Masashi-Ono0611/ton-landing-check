@@ -27,6 +27,7 @@ const RATES: [RegExp, Rate][] = [
 /** These come before the list of what we leave out, because their names hold words from it. */
 const DEBT = 'This is what the US government pays on average on all such debt that is still open. It is not the yield of a new one, and not a loan offer.';
 const debt = (key: string, what: string): Rate => ({ source: 'ust', key, name: `the average interest rate on ${what}`, by: 'the US Treasury', note: DEBT, fresh: 45 });
+const CORRA: Rate = { source: 'boc', key: 'AVG.INTWO', name: 'the Canadian Overnight Repo Rate Average (CORRA)', by: 'the Bank of Canada', note: 'It is the average cost of borrowing for one night against Canadian government debt. It is published on the next business day, and it is not the target of the central bank. Your contract says which days it uses, how it compounds and which margin comes on top.', fresh: 10 };
 const RIKS: Rate = { source: 'riks', key: 'SECBREPOEFF', name: 'the policy rate of the Riksbank', by: 'the Riksbank (Sweden)', note: MARGIN, fresh: 10 };
 const FIRST: [RegExp, Rate][] = [
   [/(canad\w*).*\bprime\b|\bprime\b.*canad/i, { source: 'boc', key: 'V80691311', name: 'the usual prime rate of Canadian banks', by: 'the Bank of Canada', note: 'Each bank sets its own prime rate, and a loan adds its own margin to it.', fresh: 14 }],
@@ -127,7 +128,7 @@ const READ: Record<Rate['source'], (now: number) => Promise<Table>> = {
   },
   async boc() {
     const out: Table = {};
-    for (const k of ['V39079', 'V80691311']) {
+    for (const k of ['V39079', 'V80691311', 'AVG.INTWO']) {
       const r = await grabJson<{ observations?: Record<string, any>[] }>(`https://www.bankofcanada.ca/valet/observations/${k}/json?recent=400`), p = lately((r?.observations ?? []).map((x) => [String(x.d), number(x[k]?.v)]));
       if (p) out[k] = p;
     }
@@ -189,7 +190,7 @@ export async function rates(q: { rate: string; question?: string }, read: ReadRa
   const as_of = new Date(now).toISOString();
   const none = { rate_pct: null, rate_low_pct: null, date: null, source: null, as_of };
   const kinds = plain(t) && /\b(average|avg)\b/i.test(t) && /\btreasury\b/i.test(t) && !/canad/i.test(t) ? DEBTS.filter(([r]) => r.test(t)).map(([, x]) => x) : [];
-  const canada = `${q.question ?? ''} ${t}`, first = kinds[0] ?? (/\bbank of canada\b/i.test(canada) && /\btarget for the overnight rate\b|\bovernight rate target\b|\bpolicy interest rate\b/i.test(canada) && !/\b(?:corra|average|prime|mortgage\w*|yields?|bonds?|bills?|forecast\w*|history|historical|highest|lowest)\b/i.test(canada) ? FIRST.find(([, r]) => r.key === 'V39079')?.[1] : undefined) ?? (/\briksbank\b|\bswed\w+\b.*\b(?:policy|repo|key)\b/i.test(t) && !/\b(?:swestr|mortgage\w*|bonds?)\b/i.test(t) ? RIKS : undefined) ?? (plain(t) && !/treasury|\b(notes?|bills?|bonds?|average|us|u\.s\.?|united states)(?!\w)/i.test(t) ? FIRST.find(([r]) => r.test(t))?.[1] : undefined) ?? release(t);
+  const canada = `${q.question ?? ''} ${t}`, first = kinds[0] ?? (/\bbank of canada\b/i.test(canada) && /\btarget for the overnight rate\b|\bovernight rate target\b|\bpolicy interest rate\b/i.test(canada) && !/\b(?:corra|average|prime|mortgage\w*|yields?|bonds?|bills?|forecast\w*|history|historical|highest|lowest)\b/i.test(canada) ? FIRST.find(([, r]) => r.key === 'V39079')?.[1] : undefined) ?? (/\bcorra\b|\bcanadian overnight repo rate\b/i.test(t) && !/\b(?:term corra|index|compound\w*|forecast\w*|history|historical|highest|lowest|spread|\d+[- ]?(?:day|month)s?)\b/i.test(canada) ? CORRA : undefined) ?? (/\briksbank\b|\bswed\w+\b.*\b(?:policy|repo|key)\b/i.test(t) && !/\b(?:swestr|mortgage\w*|bonds?)\b/i.test(t) ? RIKS : undefined) ?? (plain(t) && !/treasury|\b(notes?|bills?|bonds?|average|us|u\.s\.?|united states)(?!\w)/i.test(t) ? FIRST.find(([r]) => r.test(t))?.[1] : undefined) ?? release(t);
   const apart = first ? undefined : APART.find(([r]) => r.test(t));
   const contract = /\b(?:agreement|contract|loan|mortgage|borrow\w*|credit|financing|interest payable)\b/i.test(`${q.question ?? ''} ${t}`) ? ' A policy rate is what the central bank pays or charges banks. What you pay stands in your own contract: its reference rate, its margin and its dates.' : '';
   const unread = (page: (typeof PAGES)[number]) => ({ status: 'not_covered', rate: t.slice(0, 80), ...none, official_page: page[2], answer: `We do not read the rates of ${page[1]}, so we give no number and no guess. Its own page has the rate of today: ${page[2]} .${contract}` });
@@ -208,7 +209,7 @@ export async function rates(q: { rate: string; question?: string }, read: ReadRa
   const past = /\b(yesterday|ago|last (week|month|quarter|year|january|february|march|april|may|june|july|august|september|october|november|december)|history|historical|average for)\b/i.test(t);
   // An old date needs the history, and we read only the newest value.
   // 03/02 is a day in March for some and in February for others.
-  const unclear = /\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b/.test(t) || (/\baverage\b/i.test(t) && !hit.name.includes('average'));
+  const unclear = /\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b/.test(t) || (/\baverage\b/i.test(t.replace(/\brepo rate average\b/gi, ' ')) && !hit.name.includes('average'));
   if (other || past || unclear) return { status: 'not_covered', rate: hit.name, ...none, last_rate_pct: p.pct, answer: `We read only the newest value of a rate (${p.pct}% for ${p.date}). You seem to ask about another time, or about an average that we do not read, so we do not give the newest number for it.` };
   if (Number.isNaN(Date.parse(p.date))) throw new UpstreamError(`${hit.source}: no date`);
   const lower = p.low !== undefined && /\b(lower|bottom|floor|minimum)\b/i.test(t);

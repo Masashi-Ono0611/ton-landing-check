@@ -43,6 +43,8 @@ export function operatorSet(s: string): Answer | null {
 }
 /** "Which has the oldest measurement date?" over our own list of reports. */
 export function oldest(s: string, now = Date.now()): Answer | null {
+  // The feeds of Chainlink are read from the chain, and are not in our list of reports.
+  if (/\bfeeds?\b|\bchainlink\b/i.test(s)) return null;
   if (!/\b(?:oldest|earliest|least recent|most (?:stale|outdated))\b/i.test(s) || !/\b(?:which|what)\b/i.test(s) || !/\b(?:reports?|attestations?|assets|collection|snapshots?)\b/i.test(s) || REPORTS.some((r) => new RegExp(`\\b${r.asset}\\b`).test(s))) return null;
   const m = /\b(\d{1,2})\s+(January|February|March|April|May|June|July|August|September|October|November|December)\s+(20\d\d)\b/i.exec(s), at = m ? Date.parse(`${m[1]} ${m[2]} ${m[3]} UTC`) : Math.floor(now / 864e5) * 864e5, rows = [...REPORTS].sort((a, b) => a.as_of.localeCompare(b.as_of)), first = rows.filter((r) => r.as_of === rows[0]!.as_of), days = Math.round((at - Date.parse(rows[0]!.as_of)) / 864e5); if (!(days >= 0)) return null;
   const next = rows[first.length];

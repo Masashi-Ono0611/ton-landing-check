@@ -30,6 +30,16 @@ export function farm(s: string, a: Record<string, unknown>): Record<string, unkn
   };
 }
 
+/** "180 TH/s for sixteen hours and 420 TH/s for the remaining eight hours each day": the shares of the day, added up. */
+export function schedule<T extends object>(s: string, a: T): T {
+  const N = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'], x = a as Record<string, unknown>, sats = x.hashprice_sats_per_ph_day;
+  const m = [...s.matchAll(new RegExp(String.raw`(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*([TPE])H(?:\/s|ps)?\s+(?:for|during|over)\s+(?:the\s+)?(?:first\s+|next\s+|remaining\s+|other\s+|last\s+)?(\d{1,2}(?:\.\d+)?|${N.slice(1).join('|')})\s+hours?\b`, 'gi'))];
+  if (m.length < 2 || m.length > 5 || typeof sats !== 'number' || typeof x.answer !== 'string' || m.length !== (s.match(/\d\s*[TPE]H(?:\/s|ps)?\b/gi) ?? []).length || m.length !== (s.match(/\bhours?\b/gi) ?? []).length || /\b(?:or|versus|vs|instead|rather|better|worse|compare\w*|difference|whichever|either)\b|\bwhich\b|\b(?:each|per) (?:machine|miner|unit|rig)\b|\b(?:miners|machines|rigs|units)\b|\b(?:net|profit|pool fee|electricity|power)\b|%/i.test(s)) return a;
+  const rows = m.map((r) => ({ text: `${r[1]} ${r[2]!.toUpperCase()}H/s`, ph: Number(r[1]!.replace(/,/g, '')) * ({ T: 0.001, P: 1, E: 1000 } as Record<string, number>)[r[2]!.toUpperCase()]!, h: N.indexOf(r[3]!.toLowerCase()) > 0 ? N.indexOf(r[3]!.toLowerCase()) : Number(r[3]) })), hours = rows.reduce((t, r) => t + r.h, 0); if (!(hours > 0) || hours > 24) return a;
+  const part = rows.map((r) => (sats * r.ph * r.h) / 24), sum = part.reduce((t, v) => t + v, 0), n = (v: number) => Math.round(v).toLocaleString('en-US');
+  const rest = x.answer.replace(/^.*? in 30 days\. /s, '');
+  return { ...a, your_hashrate: null, your_income_btc_per_day: Number((sum / 1e8).toFixed(8)), your_income_usd_per_day: null, earned_sats_per_day: Math.round(sum), answer: `About ${n(sum)} satoshis (${(sum / 1e8).toFixed(8)} BTC) for ${hours} hours before costs: ${rows.map((r, i) => `${r.text} for ${r.h} hours gives ${n(part[i]!)}`).join(', ')}. ${rest}` };
+}
 /** "How many satoshis did each kilowatt-hour generate?": the income of a day over the power of a day. */
 export function perKwh<T extends object>(s: string, a: T): T {
   const x = a as Record<string, unknown>, m = machines(s.replace(/\beach (?=kwh\b|kilowatt[- ]?hour)/gi, 'a ')), sats = x.hashprice_sats_per_ph_day;

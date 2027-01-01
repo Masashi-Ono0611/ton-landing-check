@@ -109,6 +109,15 @@ export function cushions(text: string): Answer | null {
   return { asset: top.asset, status: 'compared', backed: null, cushion_percent: Number(top.percent.toFixed(4)), compared: all.map((x) => ({ asset: x.asset, cushion_percent: Number(x.percent.toFixed(4)), reserves: x.r.reserves, circulation: x.r.circulation, reserves_as_of: x.r.as_of, report_url: x.r.url })), source: `${all.length} published reports`, as_of: new Date().toISOString(),
     answer: `${top.asset} has the ${low ? 'smallest' : 'largest'} cushion of the ${all.length} ${fiat ? 'dollar ' : ''}assets whose reports we hold: (${n(top.r.reserves)} - ${n(top.r.circulation)}) / ${n(top.r.circulation)} = ${p(top.percent)}, on ${day(top.r.as_of)}. In order: ${all.map((x) => `${x.asset} ${p(x.percent)} (reserves ${n(x.r.reserves)}, tokens ${n(x.r.circulation)}, ${x.r.as_of})`).join('; ')}. The days differ, so this compares reports and not one moment. A small cushion on one day is no sign that an issuer cannot pay.` };
 }
+const beat = async (f: Feed): Promise<number> => Number(word((await rpc('Ethereum', 'eth_call', [{ to: f.feed, data: '0xfeaf968c' }, 'latest'])) as string, 3));
+/** "Which reserve feed was updated first, and how much older is it than the newest?": the times of all feeds that we read. */
+export async function feedTimes(text: string, time: (f: Feed) => Promise<number> = beat): Promise<Answer | null> {
+  const old = /\b(?:oldest|earliest|least recent\w*|most (?:stale|outdated))\b/i.test(text); if (!old || !/\bfeeds?\b/i.test(text) || !/\b(?:which|what)\b/i.test(text) || /\b(?:price|block)\b/i.test(text)) return null;
+  const all = (await Promise.all(FEEDS.map(async (f) => ({ f, at: await time(f).catch(() => 0) })))), got = all.filter((x) => x.at > 0).sort((x, y) => x.at - y.at), lost = all.filter((x) => !(x.at > 0)).map((x) => x.f.asset); if (got.length < 2) throw new UpstreamError('the feeds could not be read');
+  const a = got[0]!, b = got.at(-1)!, gap = b.at - a.at, utc = (t: number) => `${new Date(t * 1000).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
+  return { asset: a.f.asset, status: 'compared', backed: null, oldest_update: new Date(a.at * 1000).toISOString(), newest_update: new Date(b.at * 1000).toISOString(), gap_seconds: gap, feeds: got.map((x) => ({ asset: x.f.asset, updated_at: new Date(x.at * 1000).toISOString(), feed: x.f.feed })), not_read: lost, source: 'the proof-of-reserve feeds of Chainlink on Ethereum', as_of: new Date().toISOString(),
+    answer: `${a.f.asset} has the earliest update${lost.length ? ' of those that we could read' : ''}: ${utc(a.at)}. The newest is ${b.f.asset}, ${utc(b.at)}, so the gap is ${Math.floor(gap / 3600)} hours ${Math.floor((gap % 3600) / 60)} minutes ${gap % 60} seconds. All: ${got.map((x) => `${x.f.asset} ${utc(x.at)}`).join('; ')}.${lost.length ? ` Not read now: ${list(lost)}.` : ''} This is when the feed was written, and the reserve was counted before that. Each feed has its own rhythm, so an older time alone is no fault.` };
+}
 export async function reserves(q: { asset: string; question?: string }, read: Read = live, now = Date.now()): Promise<Answer> {
   if (!q.asset) throw new InputError('Give "asset": a stablecoin or a tokenized asset, for example USDC, USDT, WBTC or stETH.');
   if (q.asset.length > 600) throw new InputError('"asset" is too long.');
@@ -116,7 +125,7 @@ export async function reserves(q: { asset: string; question?: string }, read: Re
   const as_of = new Date(now).toISOString(), hit = find(q.asset);
   const known = [...REPORTS.map((r) => r.asset), ...FEEDS.map((f) => f.asset)];
   const none = { backed: null, reserves: null, attested_reserve: null, supply: null, ratio: null, unit: null, reserves_as_of: null, attested_by: null, report_url: null, supply_complete: null, as_of };
-  const order = !hit ? cushions(q.question || q.asset) : null; if (order) return order;
+  const order = !hit ? cushions(q.question || q.asset) ?? await feedTimes(q.question || q.asset) : null; if (order) return order;
   if (!hit) return { ...none, asset: null, status: 'undetermined', source: 'none', answer: `Not checked: this service holds no proof of reserves for the asset that you named. That says nothing about the asset itself. It covers ${list(known)}.` };
   if (hit.other) return { ...none, asset: hit.other, status: 'no_attestation', source: 'none', answer: `Not a case for an attestation: ${hit.other} rests on ${OTHER[hit.other]}, not on reserves that a custodian or an accountant confirms. Whether they are enough was not checked here.` };
 

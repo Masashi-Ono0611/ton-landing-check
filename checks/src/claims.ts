@@ -5,10 +5,10 @@ import { list, round } from './get.ts';
  * The question often holds the thing to check: "the forecast said 20°C, did it come true?" or "will it stay below 30 km/h of wind?".
  * These read such numbers from the text and compare them. What the text does not say plainly is left out.
  */
-const DEG = String.raw`(-?\d{1,3}(?:\.\d+)?)(?![\d.]*\s*(?:%|percent|mm\b|cm\b|inch|in\b|km|mph|m\/s|knots|kt|hours?|days?|am\b|pm\b|:|\/|st\b|nd\b|rd\b|th\b))\s*(?:°|º|deg(?:rees?)?)?\s*(C|F|celsius|fahrenheit)?\b`;
+export const DEG = String.raw`(-?\d{1,3}(?:\.\d+)?)(?![\d.]*\s*(?:%|percent|mm\b|cm\b|inch|in\b|km|mph|m\/s|knots|kt|hours?|days?|am\b|pm\b|:|\/|st\b|nd\b|rd\b|th\b))\s*(?:°|º|deg(?:rees?)?)?\s*(C|F|celsius|fahrenheit)?\b`;
 const c = (n: number, unit: string | undefined, fahrenheit: boolean) => (/^f/i.test(unit ?? '') || (!unit && fahrenheit) ? round((n - 32) / 1.8, 2) : n);
 /** A number without a unit is in °F only for the United States, or when the text speaks of °F. */
-const isF = (t: string, country: string) => /°\s*F\b|fahrenheit|\d\s*F\b/i.test(t) || (country === 'US' && !/°\s*C\b|celsius|\d\s*C\b/i.test(t));
+export const isF = (t: string, country: string) => /°\s*F\b|fahrenheit|\d\s*F\b/i.test(t) || (country === 'US' && !/°\s*C\b|celsius|\d\s*C\b/i.test(t));
 const num = (m: RegExpExecArray | null) => (m ? Number(m[1]) : null);
 
 export type Seen = { max: number; min: number; mm: number | null; estimate: boolean; wet: boolean; snow: boolean; storm: boolean; fog: boolean };
@@ -78,6 +78,8 @@ export function plan(question: string, a: Ahead, country: string): string {
   // "At least 8 degrees all day" is about the coldest hour, and not about the high.
   const floor = new RegExp(String.raw`\b(?:at least|above|over|no less than|not below|never below|not under)\s+${DEG}`, 'i').exec(t), hold = floor && /\b(?:all (?:day|night|the time)|whole (?:day|night)|throughout|at all times|always|stays?|staying|remain\w*|keeps?|never below|day and night|around the clock)\b/i.test(t.slice(Math.max(0, floor.index - 30), floor.index + floor[0].length + 30));
   if (hold) { const lim = c(Number(floor![1]), floor![2], f), ok = strict(floor![0]) ? a.min > lim : a.min >= lim; out.push(`${ok ? 'Yes, it stays at' : 'No, it does not stay at'} ${show(lim)} or more: the low is ${show(a.min)}`); }
+  // "Reaches 0°C or lower" is about the coldest hour: a high of 3.4°C says nothing about it.
+  else if (over && /^\s*,?\s*(?:or|and)\s+(?:lower|below|colder|cooler|less|under)\b/i.test(t.slice(over.index + over[0].length))) { const lim = c(Number(over[1]), over[2], f); out.push(`${a.min <= lim ? 'Yes, it gets to' : 'No, it does not get to'} ${show(lim)} or lower: the low is ${show(a.min)}`); }
   else if (over) { const lim = c(Number(over[1]), over[2], f); out.push(`${(strict(over[0]) ? a.max > lim : a.max >= lim) ? `Yes, it gets ${strict(over[0]) ? 'above' : 'to'}` : `No, it does not get ${strict(over[0]) ? 'above' : 'to'}`} ${show(lim)}: the high is ${show(a.max)}`); }
   // "Will it stay below 30?" is about the warmest hour.
   if (under && /\b(?:stays?|staying|remain\w*|keeps?)\s*$/i.test(t.slice(0, under.index))) { const lim = c(Number(under[1]), under[2], f), ok = strict(under[0]) ? a.max < lim : a.max <= lim; out.push(`${ok ? 'Yes, it stays' : 'No, it does not stay'} below ${show(lim)}: the high is ${show(a.max)}`); }

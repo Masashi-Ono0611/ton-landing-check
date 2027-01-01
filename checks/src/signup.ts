@@ -11,7 +11,7 @@ type Sign = { sign: string; words: string; weight: number; checked: boolean };
 const MANY = '(?:[2-9]|\\d{2,}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|many|several|multiple|dozens? of|hundreds of|thousands of)';
 /** Each rule: what it means, how much it adds, and the words for it. */
 const RULES: [string, number, RegExp][] = [
-  ['an automated browser', 0.55, /\bheadless(?:[ -]?(?:chrome|browser|firefox))?(?: (?:fingerprint|browser|ua|user[ -]agent))?\b|\b(?:puppeteer|playwright|selenium|phantomjs|webdriver|automation framework|bot[- ]like|scripted (?:input|form|behaviou?r))\b/i],
+  ['an automated browser', 0.55, /\bheadless(?:[ -]?(?:chrome|browser|firefox))?(?: (?:fingerprint|browser|ua|user[ -]agent))?\b|\b(?:puppeteer|playwright|selenium|phantomjs|webdriver|automation framework|bot[- ]like|scripted (?:input|form|behaviou?r))\b|\b(?:automated|automation|robotic) (?:web )?(?:browser|script|tool|client)s?\b|\bbrowser automation\b/i],
   ['a throwaway mail address', 0.4, /\b(?:disposable|temporary|throwaway|burner|temp)[ -](?:e-?mail|mail|inbox|domain|address)(?: (?:domain|address|provider))?\b/i],
   ['a hidden origin', 0.25, /\b(?:vpn|proxy|proxies|tor(?: exit)?(?: node)?|anonymi[sz](?:er|ing)|residential proxy)\b/i],
   ['an address in a data center', 0.25, /\b(?:data ?cent(?:er|re)|hosting provider|cloud (?:ip|host|provider)|vps)\b/i],
