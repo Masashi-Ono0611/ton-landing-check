@@ -94,6 +94,8 @@ export async function stock(q: { ticker: string }, read: ReadFeed = readFeed(), 
   if (!text) throw new InputError('Give "ticker": a US share, for example AAPL.');
   const none = (why: string): Answer => ({ ticker: null, status: 'not_covered', price_usd: null, price_at: null, age_seconds: null, market: s.words, source: 'none', as_of, answer: `No price: ${why} We give the price now of the US shares that have a public Chainlink feed: ${Object.keys(SHARES).join(', ')}.${/\b(?:trading|session|market|exchange)\b/i.test(text) ? ` The market now, ${as_of.slice(0, 16).replace('T', ' ')} UTC: ${s.words}.` : ''}` });
   const hit = shares(text), odd = strangers(text);
+  // Alphabet has two listed classes with two prices, and only class A has a feed here.
+  if (hit.includes('GOOGL') && !/\bGOOGL\b/i.test(text) && /\bGOOG\b|\bclass c\b|\bnon-?voting\b/i.test(text)) return none('GOOG is the class C share of Alphabet, and we read no feed for it. GOOGL is class A, another share with its own price, so we do not give that one in its place.');
   if (hit.length > 1) return none(`the question names more than one share, ${list(hit)}. Ask about one at a time.`);
   if (!hit.length || odd.length) return none(`"${clean(odd[0] ?? text, 60)}" is not a share that we can read.`);
   if (PAST.test(text)) return none('the question is about a past day, and a feed only gives the price now.');

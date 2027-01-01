@@ -1,3 +1,4 @@
+import { swapped } from './figures.ts';
 /* Some questions about two texts want one exact number and name the way to get it: count words, or take two vectors. Code does that, so that everybody gets the same number. */
 /** Two texts that differ in one such pair say the opposite, or close to it. */
 const OPPOSITE = [['if', 'unless'], ['with', 'without'], ['allowed', 'forbidden'], ['allowed', 'prohibited'], ['permitted', 'prohibited'], ['include', 'exclude'], ['includes', 'excludes'], ['included', 'excluded'], ['including', 'excluding'], ['increase', 'decrease'], ['increases', 'decreases'], ['always', 'never'], ['minimum', 'maximum'], ['accept', 'reject'], ['accepted', 'rejected'], ['enabled', 'disabled'], ['open', 'closed'], ['approved', 'rejected']];
@@ -76,6 +77,7 @@ export function turned(a: string, b: string): string {
   // "Children must accompany adults" and "Adults must accompany children": the two ends have changed places around the same duty. Words such as "and" or "meet" have no side.
   const A = x.split(' '), B = y.split(' '), MODAL = /^(?:must|shall|should|may|can|cannot|will|would|could)$/, k = A.findIndex((z) => MODAL.test(z)), j = B.findIndex((z) => MODAL.test(z)), one = A.slice(0, k).join(' '), two = B.slice(0, j).join(' ');
   if (k > 0 && j > 0 && k < 5 && j < 5 && one !== two && A.slice(k).join(' ').endsWith(` ${two}`) && B.slice(j).join(' ').endsWith(` ${one}`)) { const mid = A.slice(k, A.length - j).join(' '); if (mid && mid === B.slice(j, B.length - k).join(' ') && mid.split(' ').length > 1 && !/\b(?:meet|marry|match|equal|resemble|be|and|or|with|each|other|join|face)\b/.test(mid.replace(/\bbe (?=\w+ed by$)/, ''))) return ` But they do not say the same: who acts and who is acted on have changed places. In the first, "${one}" ${mid} "${two}"; in the second, "${two}" ${mid} "${one}". So the duty or the right lies with the other side, and one text cannot replace the other. The score does not see the order of the words.`; }
+  const ends = swapped(a, b); if (ends) return ends;
   return ' The texts are not the same: the words stand in another order, which this score does not see. Read who does what in each of them before you take them for equal.';
 }
 

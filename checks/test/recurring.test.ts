@@ -8,6 +8,12 @@ import { fx } from '../src/fx.ts';
 import { geo } from '../src/geo.ts';
 import { marked, task } from '../src/made.ts';
 import { coinsOf } from '../src/pairs.ts';
+import { spot } from '../src/packages.ts';
+import { hoursIn } from '../src/index.ts';
+import { twoLimits } from '../src/limits.ts';
+import { byNickname } from '../src/papers.ts';
+import { stale } from '../src/stale.ts';
+import { returnTerms } from '../src/terms.ts';
 import { patch, type Api } from '../src/patch.ts';
 import { aitext } from '../src/records.ts';
 import { sanctions, type Lists } from '../src/sanctions.ts';
@@ -74,7 +80,7 @@ it('a payment: why the act hides the trail', async () => {
 });
 it('a sign-up: what was not given is said, and a completed check counts', async () => {
   const a = await signup({ subject: 'The applicant used the email domain mail.com and completed email verification, but failed 12 phone verification attempts.' }, async () => false, undefined, (async () => ({ status: 0, count: 1, plain: ['10 mx.mail.com'] })) as never);
-  expect(a.good_signs).toContain('the mail or the phone was confirmed'); expect(a.answer).toMatch(/Mail\.com is no known throwaway domain.*The text gives no IP address, so no blocklist was asked/);
+  expect(a.good_signs).toContain('the mail or the phone was confirmed'); expect(a.answer).toMatch(/mail\.com is not on the public list of disposable domains.*The text gives no IP address, so no blocklist was asked/);
   expect((await signup({ subject: 'The same device created 20 accounts in 15 minutes' }, async () => false)).answer).toMatch(/no mail address or domain that we could read/);
 });
 it('a commit: both places are named with their counts', async () => {
@@ -166,4 +172,18 @@ it('holds an invoice against its order when nothing is said about the delivery',
   for (const t of ['We ordered 100 chairs at $50 each, then cancelled 50. The invoice is $5,000. Is it correct?', 'We ordered 10 boxes at $20 each plus VAT of 20%. The invoice is $200. Is it correct?', 'I ordered 10 chairs at $20 each. The invoice is $200 for tables. Does it match the order?']) expect(settle(t)).toBeNull();
   expect(settle('I ordered 10 chairs at $20 each. The invoice is $200 for chairs. Does it match the order?')).toMatchObject({ verified: true });
   for (const t of [q('1,188.00').replace('The invoice', 'Two are missing. The invoice'), q('1,188.00').replace('The invoice', 'Freight is $30. The invoice'), q('1,188.00').replace('Does the invoice match the order?', 'What is the tax rate?')]) expect(settle(t)).toBeNull();
+});
+it('finds the package in more kinds of sentence', () => {
+  for (const q of ['Our lock file pins the Python package requests to version 2.31.0. Was that version published on PyPI?', 'Our inventory says requests is fixed to 2.31.0 (PyPI). Is there such a release?', 'We run requests at version 2.31.0, installed from PyPI. Does that release exist?']) expect(spot(q), q).toBe('pypi:requests@2.31.0');
+  for (const q of ['We moved from 2.30.0 to 2.31.0. Is that fine?', 'Upgrade the service to 3.1 on Friday.', 'We upgraded it to 2.31.0 (PyPI).', 'It moved to 2.31.0 from PyPI.']) expect(spot(q), q).toBeNull();
+});
+it('answers on the thing that was asked, and not on its neighbour', async () => {
+  expect(hoursIn('Which hours in the next twelve look most vulnerable?')).toBe(hoursIn('the next 12 hours')); expect(hoursIn('the hours in the next two days')).toBe(hoursIn('the next two days'));
+  expect((await stock({ ticker: "Alphabet's nonvoting Class C shares, ticker GOOG" })).answer).toMatch(/^No price: GOOG is the class C share/);
+  expect(byNickname('Could you retrieve the original preprint “Generative Adversarial Nets” and its arXiv number?')).toBe('10.48550/arXiv.1406.2661');
+  expect(stale('Our widget receives fresh prices every ten minutes. At 15:00 UTC its newest observation is timestamped 13:20 UTC and reports $640. What should it display?')).toMatchObject({ status: 'old_value', age_minutes: 100 });
+  expect(returnTerms('Boots are accepted within 14 days after delivery. If the deadline falls on a public holiday, it moves to the next working day. They arrived 18 December 2026. Can I return them on 4 January 2027?', Date.parse('2027-01-01'))).toBeNull();
+  const q = (x: string) => `A bike service requires liveness of at least 0.90 and facial similarity of at least 0.87. The applicant scored 0.96 and 0.93 respectively. The provider ${x}. Should registration proceed?`;
+  expect(twoLimits(q('detected a presentation attack using a photograph'))).toMatchObject({ status: 'attack_reported', verdict: 'fail' }); for (const x of ['has not detected a presentation attack', 'detected a mask worn for medical reasons']) expect(twoLimits(q(x))?.status, x).not.toBe('attack_reported'); expect(twoLimits(q('is known to us').replace('Should', 'What if the provider detected a replay attack? Should'))?.status).not.toBe('attack_reported');
+  expect(byNickname('Who wrote the BERT preprint on biomedical text mining?')).toBeNull(); expect(hoursIn('Which hours in the next twenty-four hours will be dry?')).toBe('24'); expect(hoursIn('Which hours in the next twenty-four are dry?')).toBe('24');
 });

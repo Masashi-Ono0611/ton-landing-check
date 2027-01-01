@@ -92,7 +92,11 @@ export async function signup(q: { subject: string }, throwaway: (domain: string)
       if (bad) { found.push({ sign: 'a throwaway mail address', words: `${name} is on the public list of disposable domains`, weight: 0.45, checked: true }); return; }
       const got = await ask(name, 'MX').catch(() => null), mx = got && [0, 3].includes(got.status) ? got : null; // any other status is a failure of the resolver
       if (mx && (mx.status === 3 || mx.count === 0 || mx.plain.every((x) => /^0 \.$/.test(x)))) found.push({ sign: 'a mail domain without a mail server', words: name, weight: 0.45, checked: true });
-      else if (bad === false || mx) facts.push(`${name}${bad === false ? ' is no known throwaway domain' : ''}${bad === false && mx ? ' and' : ''}${mx ? ' has a mail server' : ''}`);
+      else if (bad === false || mx) {
+        // The name itself can speak of throwaway mail. That is a hint for a reader and no finding, so it adds no weight.
+        const hint = bad === false ? /(?:10|ten)min\w*mail|temp(?:orary)?[-.]?(?:e?mail|inbox)|(?:e?mail|inbox)[-.]?temp|(?:throw-?away|disposable|burner|trash|fake|guerrilla)[-.]?(?:e?mail|inbox)/i.exec(name.replace(/\.[a-z]+$/i, ''))?.[0] : undefined;
+        facts.push(`mail domain, looked up: ${name}${bad === false ? ' is not on the public list of disposable domains that we read' : ''}${bad === false && mx ? ', and it' : ''}${mx ? ' has a mail server' : ''}${bad === false ? `. That is not proof of a normal mailbox${hint ? `: its name holds "${hint}", which sounds like a throwaway service, but we could not confirm that, so it adds nothing to the score` : ''}` : ''}. We have no reputation score for the domain`);
+      }
       if (bad === null) open.push('the list of disposable domains could not be read'); if (!mx) open.push(`the mail server of ${name} could not be looked up`);
     }),
   ]);
