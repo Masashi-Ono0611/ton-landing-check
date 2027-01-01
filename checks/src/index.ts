@@ -467,8 +467,8 @@ export const nameFirst = (said: string, terms: string[]): string[] => {
 const BESIDE = new Set(['/recorded', '/forecast', '/temperature', '/air', '/storm', '/travel', '/satellite', '/triage', '/cve']);
 /** "Central Vienna's neighbouring capital, Bratislava, Slovakia" and "Edinburgh's neighbouring city of Glasgow": the second name is the one that is asked about. */
 export const besides = (s: string): string => {
-  const A = String.raw`(?:(?:central|downtown|greater|inner|old)\s+)?(?:\p{Lu}[\p{L}.-]*\s+){0,2}\p{Lu}[\p{L}.-]*['’]s\s+(?:neighbou?ring|adjacent|nearby|sister|twin)\s+`, KIND = String.raw`(?:(?:capital|coastal|border|smaller|larger|twin)\s+)?(?:city|town|capital|village|suburb|municipality|port|resort|island|county)`;
-  return s.replace(new RegExp(String.raw`${A}${KIND}(?:\s+of\s+|,\s+)(?=\p{Lu}\p{Ll})(?!\p{Lu}\p{L}+['’]s\b)`, 'gu'), '').replace(/\bCVE-\d{4}-\d{4,7}['’]s\s+(?:[a-z-]+\s+){0,3}counterpart\b[^,.?!]{0,40},\s+(?=CVE-)/gi, '');
+  const A = String.raw`(?:(?:central|downtown|greater|inner|old)\s+)?(?:\p{Lu}[\p{L}.-]*\s+){0,2}\p{Lu}[\p{L}.-]*['’]s\s+(?:neighbou?ring|adjacent|nearby|sister|twin)\s+`, KIND = String.raw`(?:(?:capital|coastal|border|smaller|larger|twin)\s+)?(?:city|town|capital|village|suburb|municipality|port|resort|island|county)`, LAND = String.raw`(?:(?:southern|northern|eastern|western)\s+)?(?:country|state|province|region)`;
+  return s.replace(new RegExp(String.raw`${A}${KIND}(?:\s+of\s+|,\s+)(?=\p{Lu}\p{Ll})(?!\p{Lu}\p{L}+['’]s\b)`, 'gu'), '').replace(new RegExp(String.raw`${A}${LAND},\s+(?:specifically|namely)\s+(?=\p{Lu}\p{Ll})`, 'gu'), '').replace(/\bCVE-\d{4}-\d{4,7}['’]s\s+(?:[a-z-]+\s+){0,3}counterpart\b[^,.?!]{0,40},\s+(?=CVE-)/gi, '');
 };
 /** A rule on top of the score, such as a spread, needs more than the score. */
 export const RULE = /\b(?:spreads?|cover(?:s|ed)?|over|under|handicap|bets?|wagers?|odds|market|settles?|settled|aggregate|advance[sd]?|qualif\w+|if)\b|(?:^|\s)[-+−]\d+\.5\b/i;
