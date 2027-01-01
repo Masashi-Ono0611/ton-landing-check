@@ -1,3 +1,9 @@
+import { fitsLink } from '../src/news.ts';
+import { described } from '../src/txrisk.ts';
+import { inTurn, liveness } from '../src/liveness.ts';
+import { spot } from '../src/packages.ts';
+import { inUtc } from '../src/lock.ts';
+import { bothWords, headOf } from '../src/news.ts';
 import { clauseDue } from '../src/clause.ts';
 import { inSentences } from '../src/wiki.ts';
 import { sightAt, sightIn } from '../src/sight.ts';
@@ -93,3 +99,34 @@ it('the day, the delay and the sum of a clause are calculated, and the clause is
 });
 
 it('a sentence does not end at U.S.', () => { expect(inSentences('She was appointed as the U.S. Ambassador to France in 2021. He left.')).toEqual(['She was appointed as the U.S. Ambassador to France in 2021.', 'He left.']); });
+
+it('news: the two words of the question, and the headline of the page itself', () => {
+  expect(bothWords('For a renewable energy briefing, what recent reporting includes both offshore and wind? Please return')).toBe('offshore wind');
+  expect(bothWords('which recently indexed reports feature both “skiing” and “World Cup”? Could you')).toBe('skiing World Cup');
+  expect(bothWords('Both sides met and talked about the war.')).toBeNull(); expect(bothWords('news about Japan')).toBeNull();
+  expect(headOf('<head><title>x | BBC</title><meta data-rh="true" content="Canal to cap ships &amp; fees due to drought" property="og:title"/></head>')).toBe('Canal to cap ships & fees due to drought');
+  expect(headOf('<title>Just a moment...</title>')).toBeNull(); expect(headOf('<title>Reuters</title>')).toBeNull(); expect(headOf('<p>no title here at all</p>')).toBeNull();
+});
+
+it('the faults of a fourteenth unseen set', () => {
+  const face = 'Pickup requires liveness above 0.90 and facial similarity of at least 0.88. The respective scores are 0.90 and 0.92. Image quality passed.', a = liveness({ question: face });
+  expect(a.answer).toContain('failed: the score must be above the limit'); expect(a.answer).toMatch(/face match 0\.92 against a limit of 0\.88: passed/); expect(a.face_match).toBe(true); expect(a.live).toBe(false);
+  expect(liveness({ question: face.replace('0.90 and 0.92', '0.91 and 0.87') })).toMatchObject({ live: true, face_match: false }); expect(inTurn('Liveness 0.95, face match 0.9.')).toBe('Liveness 0.95, face match 0.9.');
+  expect(spot('A maintenance audit found the npm package moment pinned to 2.29.3 in our scheduling software.')).toBe('npm:moment@2.29.3');
+  // Morocco moved to UTC+0 for good on 20 September 2026 (tz database 2026), so its wall clock is UTC.
+  const t = inUtc('A camel caravan tour in Marrakech holds my place until 17:25 local time on 1 January 2027 and guarantees the price until 16:50 local time. It is 15:20 UTC that day.'); expect(t).toMatch(/17:25 UTC/); expect(t).toMatch(/16:50 UTC/);
+  const k = inUtc('A tour in Kyoto holds my place until 17:25 local time on 1 January 2027 and guarantees the price until 16:50 local time.'); expect(k).toMatch(/08:25 UTC/); expect(k).toMatch(/07:50 UTC/);
+});
+
+it('what the second reading of set fourteen found', () => {
+  expect(liveness({ question: 'We require liveness at least 0.90 and similarity at least 0.80. The image quality scores are 0.95 and 0.98. Liveness score 0.45, face match score 0.76. Did I pass?' }).answer).not.toMatch(/^Pass/);
+  expect(liveness({ question: 'We require liveness at least 90% and similarity at least 80%. The respective scores are 95% and 0.85%. Did I pass?' }).answer).not.toMatch(/^Pass/);
+  expect(headOf('<title>This article is no longer available</title>')).toBeNull(); expect(headOf('<title>Airbus wins a large order from Vietnam</title>')).toBe('Airbus wins a large order from Vietnam');
+  const u = 'https://example.com/2027/01/airbus-wins-large-order-vietnam'; expect(fitsLink('Airbus wins a large order from Vietnam', u)).toBe(true); expect(fitsLink('Choose your region and language', u)).toBe(false); expect(fitsLink('Anything at all here', 'https://example.com/a/123456')).toBe(true);
+});
+
+it('a denial is no sign of structuring', () => {
+  const sign = /get past monitoring/; expect(described('The customer did not try to avoid reporting this payment.').some((x) => sign.test(x.why))).toBe(false);
+  expect(described('A processor divides one salary into twelve transfers to avoid transaction monitoring.').some((x) => sign.test(x.why))).toBe(true);
+  expect(described('No rush, the sender wants to avoid reporting.').some((x) => sign.test(x.why))).toBe(true);
+});

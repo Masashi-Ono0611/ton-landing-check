@@ -232,7 +232,7 @@ export function sanctions(q: { name: string; list: string; question?: string }, 
   return { ...base, status: unsure ? 'undetermined' : 'no_match', listed: unsure ? null : false, matched: unsure ? null : false, lists: [], matches, partly_alike: partial, match_score: unsure ? null : 0,
     ...(beside.length ? { on_other_lists: beside.slice(0, 5).map((h) => row(h.entry, h.name, h.level)) } : {}),
     limits: `A company can be blocked without being named, because a listed person owns half of it. Searched: ${dates}.${missing}${narrow}`,
-    answer: `${aside || (unsure ? 'Not clear: ' : 'No: ')}"${asked}" does not match any entry on ${shown.map((l) => TITLE[l]).join(', ').replace(/, ([^,]+)$/, ' or $1')}.${hint}${also}${old}${gap} This covers names only, not companies that a listed person owns. Searched: ${dates}.` };
+    answer: `${aside || (unsure ? 'Not clear: ' : 'No: ')}"${asked}" does not match any entry on ${shown.map((l) => TITLE[l]).join(', ').replace(/, ([^,]+)$/, ' or $1')}.${hint}${also}${old}${gap} This covers names only, not companies that a listed person owns. A name alone does not tell who somebody is: compare the date and place of birth, the nationality and the passport number with the entry. Searched: ${dates}.` };
 }
 
 /** "Rosneft, Siemens AG and Sberbank": each name is searched by itself. As one name they match nothing, and that would clear a listed firm. */
