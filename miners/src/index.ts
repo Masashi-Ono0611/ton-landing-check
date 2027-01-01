@@ -183,13 +183,17 @@ export async function finish(req: Request, res: Response, checks: NonNullable<En
     return r.ok && Array.isArray(a.added) && a.added.length ? json({ ...own, added: a.added, answer: `${a.added.join(' ')} ${own.answer}` }) : res;
   } catch (e) { console.error('finish', String(e)); return res; }
 }
+/** Our own code decided this from the facts of the question alone. A model that reads the same words again can only make it worse: it put $29.20 over a right $4. */
+export const byCode = (own: Record<string, unknown>): boolean => own.status !== 'not_checked' && /^(?:the (?:figures|facts|events|records)\b.*\bin the question\b|SHA-256 of the |computed from the text in the question)/.test(String(own.source ?? ''));
 export async function reply(req: Request, res: Response, checks: NonNullable<Env['CHECKS']>): Promise<Response> {
   const { pathname, searchParams } = new URL(req.url), question = searchParams.get('question')?.trim(); if (!question || question.length > 9000 || res.status >= 500) return res;
   const own = await res.clone().json() as Record<string, unknown>; if (own.status === 'counted' || own.status === 'two_answers') return res;
+  // Every number of the question has its place in this sum: done. For the rest of our code answers, the other sums may still look, and no model.
+  const whole = res.ok && byCode(own); if (whole && /, all of them used$/.test(String(own.source))) return res;
   // We read this balance from the chain, and a question without one number has no facts to work it out from.
   if (res.ok && pathname === '/balance' && typeof own.balance === 'number' && !/\d/.test(question.replace(/\b0x[0-9a-f]+\b|[\w-]+\.(?:eth|ton)\b|\b[EUk0][Qf][\w-]{46}/gi, ' '))) return res; const finding = String(own.answer ?? own.error ?? '').slice(0, 900);
   try {
-    const r = await checks.fetch(`https://checks.local/reply?${new URLSearchParams({ for: pathname, question, status: String(own.status ?? 'not_checked'), finding })}`), a = await r.json() as Record<string, unknown>;
+    const r = await checks.fetch(`https://checks.local/reply?${new URLSearchParams({ for: pathname, question, status: String(own.status ?? 'not_checked'), finding, ...(whole && { whole: '1' }) })}`), a = await r.json() as Record<string, unknown>;
     // A model that only remembers must not stand before a value that we read, and it cannot work out a hash.
     if (['explained', 'from_your_words'].includes(String(a.status)) && (res.ok && !['not_checked', 'source_not_available'].includes(String(own.status)) || pathname === '/signed' && /(?<![0-9a-z])(?:0x)?[0-9a-f]{32,128}(?![0-9a-z])/i.test(question))) return res;
     if (!r.ok || !['from_your_facts', 'facts_not_enough', 'explained', 'from_your_words'].includes(String(a.status))) return res;
