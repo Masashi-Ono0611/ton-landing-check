@@ -71,3 +71,8 @@ it('stays silent, or right, in the last round of the review', () => {
   expect(first('/tx', 'I paid 0.015 ETH for protocol fees. The transaction used 21000 gas at 10 gwei. What was the total cost?')!.answer).toMatch(/0\.01521 ETH/);
   expect(rented('I rented 100 TH/s for 100 hours and paid 0.000010005 BTC per hour. Did I make a profit?', '100 TH/s', 0.0001)).toMatchObject({ more: { rental_sats: 100050 } });
 });
+it('adds up a plain bill and holds it against what was paid', () => {
+  const q = (paid: string) => `A garage billed me $300 for labour and $335 for parts, plus $4.50 tax. I paid $${paid}. Is the bill settled, or how much is open or overpaid?`;
+  expect(first('/invoice', q('639.50'))!.answer).toMatch(/^The bill is settled/); expect(first('/invoice', q('619.50'))!.answer).toMatch(/^\$20\.00 is still open\./); expect(first('/invoice', q('654.50'))!.answer).toMatch(/^\$15\.00 was paid too much/);
+  for (const x of [q('619.50').replace('plus', 'less a $20 discount, plus'), q('619.50').replace('$300 for labour', '3 hours at $100'), q('619.50').replace('I paid', 'A $5 voucher applied. I paid'), q('619.50').replace('$335', '€335'), 'The hospital billed me $500. I was paid $500 by my insurer. How much do I owe the hospital?', 'The garage quoted $800. They billed me $750. I paid $750. What is outstanding?', 'The shop billed me $100. I paid $120 and received a $20 refund. Have I overpaid?', 'The invoice shows $500 for repairs and -$100 for an adjustment. I paid $400. What is outstanding?', 'The dentist billed me $200. My bank shows a $200 payment and a remaining balance of $900. Have I overpaid?']) expect(first('/invoice', x), x).toBeNull();
+});

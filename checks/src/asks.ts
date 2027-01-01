@@ -1,5 +1,6 @@
 import { savedQuote, spfWalk } from './stated-facts.ts';
 import { combinedPue, splitRefund } from './portions.ts';
+import { credited, refundClause } from './clauses.ts';
 import { leastIncome } from './reckon.ts';
 import { compared } from './twins.ts';
 import { noIncome, severalTickets, smallParcel } from './told.ts';
@@ -153,7 +154,8 @@ export function settle(path: string, s: string, now = Date.now()): Answer | null
     case '/storm': { const l = dates(s, now), t = Date.parse(iso(now)); return l.length === 1 && (l[0]!.day > t + DAY || l[0]!.day < t - DAY) && !/\b(?:now|today|tonight|tomorrow|next \d+|hurricane [A-Z]\w+)\b/.test(s) ? { status: 'out_of_range', risk_level: null, risk_score: null, source: 'none', as_of: stamp(), answer: `No storm risk for ${iso(l[0]!.day)}: ${l[0]!.day > t ? l[0]!.day > t + 7 * DAY ? 'no forecast reaches so far. A storm can be seen some days before it, so ask again in the week of that day' : 'this check reads the next 24 hours, and that day is later. Ask again the day before, or ask our weather forecast for the rain and the wind of that day' : 'we read only the risk from now on, and no past days. The check for the weather of a past day has the measured rain and temperature'}. We do not give the risk of today in its place.` } : null; }
     case '/sla': return monthsApart(s) ?? disruptions(s) ?? weighted(s) ?? tickets(s) ?? crossed(s) ?? outages(s) ?? allowed(s);
     case '/lock': return workHold(s, now) ?? lockDays(s, now) ?? lockEnd(s, now) ?? hourLock(s, now);
-    case '/fare': return splitRefund(s) ?? severalTickets(s) ?? changeFee(s, now);
+    case '/overlap': return credited(s);
+    case '/fare': return refundClause(s) ?? splitRefund(s) ?? severalTickets(s) ?? changeFee(s, now);
     case '/fx': return /\b(?:kilograms?|kilos?|kg|grams?|pounds? weight|tonn?es?|tons?|lit(?:re|er)s?|met(?:re|er)s?)\s+of\s+(?:US |U\.S\. |Canadian |Australian )?(?:dollars?|euros?|pounds?|yen|francs?|bank ?notes?|cash|money|USD|EUR|GBP)\b/i.test(s) ? { status: 'no_amount', converted_amount: null, source: 'none', as_of: stamp(), answer: 'Not converted: a weight is no amount of money. How much a kilogram of notes is worth depends on which notes they are. Give the amount, for example "5,000 USD in EUR". If the money lies on a scale, count the notes of each kind: one US note weighs about 1 gram, so a kilogram is about 1,000 notes.' } : null;
     case '/ledger': return offset(s) ?? lineByLine(s) ?? strays(s) ?? gaps(s) ?? statement(s) ?? twoBooks(s);
     case '/satellite': return /\b(?:ISS|space station|Starlink|Hubble)\b/.test(s) && /\b(?:pass\w*|over|visible|see|overhead|when)\b/i.test(s) ? { status: 'not_covered', source: 'none', as_of: stamp(), answer: 'We do not calculate when a satellite passes over a place: this check reads pictures of the ground from space. For the space station, NASA has the times for each city: https://spotthestation.nasa.gov/ .' } : null;

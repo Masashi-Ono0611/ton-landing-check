@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { getAddress, isAddress } from 'viem';
-import { collected, consumed, rented } from './records';
+import { collected, consumed, plainBill, rented } from './records';
 
 /*
  * What a question settles by itself, and what stands in front of a finding. All of it is arithmetic on the words of the asker
@@ -44,7 +44,7 @@ export function first(path: string, s: string): Row | null {
   if (path === '/crossing') return unfinished(s) ?? consumed(s);
   if (path === '/signed') return broken(s) ?? sums(s);
   if (path === '/authentic') return lastDigit(s);
-  if (path === '/invoice') return owed(s) ?? collected(s);
+  if (path === '/invoice') return owed(s) ?? collected(s) ?? plainBill(s);
   if (path === '/yield' && /\bwill\b/i.test(s) && /\b(?:tomorrow|next (?:week|month|quarter|year)|in \d+ (?:days?|weeks?|months?)|(?:in|by) (?:(?:January|February|March|April|May|June|July|August|September|October|November|December) )?20\d\d)\b/i.test(s) && !/\b(?:now|today|current\w*)\b/i.test(s)) return { status: 'cannot_know', checked: false, supply_apy: null, as_of: now(), source: 'none', answer: 'Nobody can know that now: the rate follows from how much of the pool is borrowed, and it moves with every deposit and loan. So we say neither yes nor no, and we do not give the rate of today as if it were an answer. Ask for the rate now, or ask again at that time.' };
   return null;
 }
