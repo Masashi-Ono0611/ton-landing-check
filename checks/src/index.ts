@@ -50,6 +50,7 @@ import { txrisk } from './txrisk.ts';
 import { travel } from './travel.ts';
 import { fixed, cve, triage } from './cve.ts';
 import { InputError, UpstreamError, type Answer, clean } from './errors.ts';
+import { wordSum } from './word-sums.ts';
 import { fxPast } from './fxpast.ts';
 import { currencyOf, fx, pairOf, sources, shareOf, bothOf, capOf, manyOf } from './fx.ts';
 import { geo } from './geo.ts';
@@ -571,6 +572,9 @@ export class Checker {
     return within(complete(pathname, Date.now() - began > 12_000 ? '' : said, a, this.ask, more), 9_000).catch((e) => { console.error('complete', pathname, String(e)); const { held: _, ...own } = a as Answer & { held?: unknown }; return own as Answer; });
   }
   private async sure(pathname: string, q: URLSearchParams): Promise<Answer> {
+    // A sum that the question fully describes needs no source.
+    const plain = wordSum(pathname, [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].sort((x, y) => y.length - x.length)[0] ?? '');
+    if (plain) return { ...plain, as_of: new Date().toISOString() };
     const a = await this.check(pathname, q), want = Object.hasOwn(SECOND, pathname) ? SECOND[pathname]! : null, told = want ? [...new Set([...q].filter(([k]) => k !== 'format').map(([, v]) => v.trim()))].sort((x, y) => y.length - x.length)[0] ?? '' : '';
     if (!want || !story(told) || told.length > 3000 || a.status === 'from_your_facts') return a;
     // Code that found a place for every number of the question is not read again by a model. The model put $29.20 over our right $4.

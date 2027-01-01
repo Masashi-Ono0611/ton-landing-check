@@ -35,6 +35,25 @@ export function money(text: string): { debt: number | null; income: number | nul
   return { debt: sum, income, housing, balance: b ? Number(b[1]) : null, limit: l ? Number(l[1]) : null };
 }
 /** Income by month with the word that says which one it is: gross (before tax) or take-home. Pay by the week or the hour is left to others. */
+
+const MONTHS = 'january february march april may june july august september october november december'.split(' ');
+/** "$3,200 gross monthly, a raise of $400 per month starting in July, monthly debt of $1,020, averaged over the entire year". Every number must have its place, or we say nothing. */
+export function raised(text: string): Answer | null {
+  const N = String.raw`\$\s?(\d[\d,]*(?:\.\d+)?)`, num = (x: string) => Number(x.replace(/,/g, ''));
+  const base = new RegExp(String.raw`${N}\s+gross\s+(?:monthly|(?:per|a|each)\s+month)\b|\bgross\s+monthly\s+(?:income|pay|salary)\s+(?:is|of)\s+${N}`, 'gi');
+  const up = new RegExp(String.raw`\braise\s+of\s+${N}\s+(?:per|a|each)\s+month\s+(?:starting|beginning|effective|from)\s+(?:in\s+)?(${MONTHS.join('|')})\b`, 'gi');
+  const owed = new RegExp(String.raw`\bmonthly\s+debt\s+(?:payments?|obligations?)\s+(?:of|are|is|total)\s+${N}`, 'gi');
+  const b = [...text.matchAll(base)], r = [...text.matchAll(up)], d = [...text.matchAll(owed)];
+  if (b.length !== 1 || r.length !== 1 || d.length !== 1 || (text.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).length !== 3) return null;
+  if (!/\baverag\w*\b[^.?!]{0,40}\b(?:entire|whole|full|calendar)\s+year\b/i.test(text) || !/\b(?:debt[- ]to[- ]income|dti)\b/i.test(text)) return null;
+  if (/\b(?:not|never|no|if|unless|except|instead|bonus|partner|spouse|wife|husband|co-?borrower|net|after[- ]tax|next year|last year|fiscal|second raise|another raise|doubles?|half|twice|includ\w*|after|reflect\w*|already|now|currently|temporary|end(?:s|ed|ing)?|until|through|then|paid off|percentages|ratios|average of)\b|n['’]t\b|\$\s?[\d.,]+\s?[km]\b/i.test(text)) return null;
+  const from = num(b[0]![1] ?? b[0]![2]!), more = num(r[0]![1]!), debt = num(d[0]![1]!), month = r[0]![2]!, at = MONTHS.indexOf(month.toLowerCase()), late = 12 - at, mean = from + more * late / 12;
+  if (!(from > 0) || !(more > 0) || !(debt > 0)) return null;
+  const usd = (x: number) => `$${(Math.round(x * 100) / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}`, pct = Math.round(debt / mean * 1000) / 10;
+  const split = at ? `${usd(from)} a month for ${at} month${at === 1 ? '' : 's'} and ${usd(from + more)} a month for ${late} month${late === 1 ? '' : 's'} from ${month} on` : `${usd(from + more)} a month for all 12 months`;
+  return { status: 'from_your_facts', debt_to_income_percent: pct, average_monthly_income: Math.round(mean * 100) / 100, answer: `The debt-to-income ratio is ${pct}%: ${usd(debt)} of monthly debt divided by ${usd(mean)} of average gross monthly income. The income: ${split}, ${usd(from * 12 + more * late)} in the year, divided by 12. This counts a calendar year from January to December. A lender can use the income of today and not this average.`, source: 'The facts of the question, all of them used' };
+}
+
 const GROSS = 'gross|before[- ]tax|pre-?tax', NET = 'take[- ]home|net(?!\\s+worth)|after[- ]tax';
 export function pay(text: string, kind: string): number | null {
   const t = tidy(text), m = new RegExp(`\\b(?:${kind})(?:\\s+(?:monthly|yearly|annual|pay|income|salary|wages?|earnings|of|is|are|at))*\\s*[:=]?\\s*${M}([^.;,$]{0,15})`, 'i').exec(t) ?? new RegExp(`${M}((?:\\s*(?:/|per|a|each|in|of|is|my|usd|dollars|monthly|yearly|annual|month|mo|year|yr|income|salary|pay))*)\\s+(?:${kind})\\b`, 'i').exec(t);
@@ -67,6 +86,8 @@ export function credit(q: { question: string }, now = Date.now()): Answer {
   const text = clean(q.question, 3000); if (!text) throw new InputError('Give "question": a score with its model, or debt and income, or a question about the factors.');
   // Two scores on two scales are two questions.
   const parts = text.split(/(?<=[?.;:])\s+|,\s+(?=(?:an?\s+|the\s+)?(?:fico|vantage|bankcard|canad)[^,.;?]{0,20}(?:\.\d)?[^,.;?]{0,20}\d{3}(?!\d))|,?\s+and\s+(?=(?:can|is|does|could)\b|(?:an?\s+|the\s+)?(?:fico|vantage|bankcard|canad)[^.;?]{0,40}\d{3}(?!\d))/i).filter((p) => scores(p).length && /\b(?:vantage|fico|bankcard|auto score|canad)/i.test(p)); if (parts.length > 1 && parts.length < 6 && (text.match(/(?<![\d.])(?<!\b(?:case|file|report|ticket|account|no\.?|number)\s+#?)\d{3}(?![\d.]*\d)/gi) ?? []).every((n) => parts.some((p) => p.includes(n))) && new Set(parts.map((p) => scaleOf(p).name)).size > 1 && !/\b(?:debt|income|limit|balance)\b|[$€£]/i.test(text)) { const each = parts.map((p) => credit({ question: p }, now)), wrong = each.some((x) => x.status === 'numbers_do_not_fit'); return { ...each[0]!, ...('valid' in each[0]! ? { valid: each.every((x) => x.valid !== false) && !wrong } : {}), scale: each.map((x) => x.scale).join('; '), range: each.map((x) => x.range), scores: each.flatMap((x) => (x.scores as unknown[] | undefined) ?? []), status: wrong ? 'numbers_do_not_fit' : each[0]!.status, answer: `${parts.map((p) => { const s = scaleOf(p); return scores(p).map((n) => { const ok = n >= s.low && n <= s.high, band = ok ? s.bands.find(([from]) => n >= from)?.[1] : null; return `${n} is ${ok ? 'possible' : 'NOT possible'} on the scale of the ${s.name}, ${s.low} to ${s.high}${band ? `, and lies in the range "${band}"` : ''}`; }).join(', and '); }).join('. ')}. We do not see any credit file, so we cannot confirm that a score belongs to a person.` } as Answer; }
+  const mean = raised(text);
+  if (mean) return { as_of: new Date(now).toISOString(), ...mean };
   const gross = pay(text, GROSS), net = pay(text, NET), scale = scaleOf(text), found = scores(text), m = money(text), base = { as_of: new Date(now).toISOString(), scale: scale.name, range: [scale.low, scale.high] }, say: string[] = [];
   // Lenders divide by the income before tax. A take-home sum in its place gives a higher share, and the two must not be mixed up.
   if (gross !== null || net !== null) m.income = gross;
