@@ -49,6 +49,8 @@ const MONEY: Record<string, string> = { Q4917: 'USD', Q4916: 'EUR', Q25224: 'GBP
 export function turnover(item: Item): { amount: number; currency: string; year: string; say: string } | null {
   const all = (item.claims?.P2139 ?? []).filter((c) => c.rank !== 'deprecated').flatMap((c) => { const v = c.mainsnak?.datavalue?.value as { amount?: string; unit?: string } | undefined, p = c.qualifiers?.P585?.[0]?.datavalue?.value as { time?: string; precision?: number } | undefined, amount = Number(v?.amount), currency = MONEY[v?.unit?.split('/').at(-1) ?? ''], t = String(p?.time ?? ''), year = /^\+(\d{4})/.exec(t)?.[1]; return amount > 0 && currency && year && (p?.precision ?? 9) === 9 ? [{ amount, currency, year, at: t }] : []; }).sort((a, b) => (a.at < b.at ? 1 : -1)), r = all[0];
   // Two different values for the same year: we do not know which one is right.
+  // "KRW 117.61" for a car maker is a figure in billions whose unit was lost. So small a sum in such a currency is not shown, and no older one takes its place.
+  if (r && /^(?:KRW|JPY|IDR|VND|INR|CNY|RUB|HUF|CLP|COP|USD|EUR|GBP)$/.test(r.currency) && r.amount < 1000) return null;
   if (!r || all.some((x) => x.year === r.year && x.currency === r.currency && Math.abs(x.amount - r.amount) > r.amount * 0.02)) return null;
   const size = r.amount >= 1e9 ? `${Number((r.amount / 1e9).toFixed(2))} billion` : r.amount >= 1e6 ? `${Number((r.amount / 1e6).toFixed(1))} million` : r.amount.toLocaleString('en-US');
   return { amount: r.amount, currency: r.currency, year: r.year, say: `${r.currency} ${size} (${r.year}${Number(r.year) < new Date().getUTCFullYear() - 2 ? ', which is old' : ''})` };
