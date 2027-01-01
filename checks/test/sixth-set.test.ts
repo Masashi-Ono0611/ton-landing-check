@@ -41,7 +41,7 @@ it('links a surname alone to the full name, and not when two people have it', as
 });
 it('quotes how the pages use a word that they do not define', () => {
   const page = { title: 'docs/a', url: 'https://example.org/a', text: 'A relay passes each request on to a miner of its choice.\nNothing else here.' };
-  expect(mentions('How do the docs define the term relay?', [page])).toMatchObject({ status: 'mentioned', quotes: ['A relay passes each request on to a miner of its choice.'] }); expect(mentions('How do the docs define the term bridge?', [page])).toBeNull();
+  expect(mentions('How do the docs define the term relay?', [page])).toMatchObject({ status: 'mentioned', quotes: ['A relay passes each request on to a miner of its choice.'] }); expect(mentions('How do the docs define the term bridge?', [page])).toMatchObject({ status: 'not_in_pages', brief: null }); expect(mentions('How do I build a bridge?', [page])).toBeNull();
 });
 it('does not take a part of a word, or another benefit, for an exclusion', () => {
   expect(barredBy('Returns within 30 days. Sale items are excluded. I bought a wholesale package at full price. Can I return it?')).toBeNull();

@@ -18,7 +18,7 @@ const WHAT: { re: RegExp; usgs?: string; tide?: string; buoy?: string }[] = [
   { re: /\bconductance|conductivity|salinity\b/i, usgs: '00095', tide: 'conductivity' }, { re: /\b(?:dissolved )?oxygen\b/i, usgs: '00300' }, { re: /\bph\b/i, usgs: '00400' }, { re: /\bturbidity\b/i, usgs: '63680' }, { re: /\bnitrate\b/i, usgs: '99133' }, { re: /\b(?:rain|precipitation)\b/i, usgs: '00045' },
   { re: /\btemp(?:erature)?\b/i, usgs: '00010', tide: 'water_temperature', buoy: 'WTMP' },
 ];
-const BUOY: Record<string, [string, string]> = { WDIR: ['wind direction', '°'], WSPD: ['wind speed', 'm/s'], GST: ['gusts', 'm/s'], WVHT: ['wave height', 'm'], DPD: ['wave period', 's'], PRES: ['air pressure', 'hPa'], ATMP: ['air temperature', '°C'], WTMP: ['water temperature', '°C'], TIDE: ['water level', 'ft'] };
+const BUOY: Record<string, [string, string]> = { WDIR: ['wind direction', '°'], WSPD: ['wind speed', 'm/s'], GST: ['gusts', 'm/s'], WVHT: ['wave height', 'm'], DPD: ['dominant wave period (DPD)', 's'], PRES: ['air pressure', 'hPa'], ATMP: ['air temperature', '°C'], WTMP: ['water temperature', '°C'], TIDE: ['water level', 'ft'] };
 const TIDE: Record<string, [string, string]> = { water_level: ['water level above mean lower low water', 'm'], water_temperature: ['water temperature', '°C'], air_temperature: ['air temperature', '°C'], wind: ['wind speed', 'm/s'], air_pressure: ['air pressure', 'hPa'], conductivity: ['conductivity', 'mS/cm'] };
 
 async function usgs(id: string, what: (typeof WHAT)[number] | undefined): Promise<Reading[]> {

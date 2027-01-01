@@ -56,7 +56,7 @@ The service runs on Cloudflare Workers. It is registered on the Telegraph test n
 
 On 31 December we let another AI write 107 new questions, one for each of the 107 miners that were active then. It got the description of each service and our older test questions, and it had to choose other subjects. Our services had never seen the new questions. The same AI model graded the answers in a second step.
 
-Then we corrected faults and did it again, with 107 new questions each time. There were six sets in two days.
+Then we corrected faults and did it again, with 107 new questions each time. There were seven sets in two days.
 
 | Set | Day | Right | Partly right | Wrong or no real answer |
 |---|---|---|---|---|
@@ -66,6 +66,7 @@ Then we corrected faults and did it again, with 107 new questions each time. The
 | 4 | 1 January | 42 | 44 | 21 |
 | 5 | 1 January | 40 | 46 | 21 |
 | 6 | 1 January | 40 | 47 | 20 |
+| 7 | 1 January | 40 | 51 | 16 |
 
 Each row shows the first answers, before we corrected anything in that set. So we got better after the first set, and then we stayed near the same level: fewer than two answers in five are fully right, and about one in five is wrong. The set changes each time, so a difference of a few answers means nothing.
 
@@ -73,7 +74,7 @@ The grades stand as the AI gave them. We found a few that are wrong. It called o
 
 In the first set, half of the answers came within 2.7 seconds, and the slowest took 30. Most mistakes are in reading the question, not in the data. For example, a bus pass had ten journeys and four were used, and we paid back all ten. We correct such cases on the same day, but that proves little about the next new question, so we do not count them as passed.
 
-All questions, answers and grades are public: [set 1](evidence/new-questions-2026-12-31.jsonl), [set 2](evidence/new-questions-2027-01-01.jsonl), [set 3](evidence/new-questions-2027-01-01-set3.jsonl), [set 4](evidence/new-questions-2027-01-01-set4.jsonl), [set 5](evidence/new-questions-2027-01-01-set5.jsonl) and [set 6](evidence/new-questions-2027-01-01-set6.jsonl).
+All questions, answers and grades are public: [set 1](evidence/new-questions-2026-12-31.jsonl), [set 2](evidence/new-questions-2027-01-01.jsonl), [set 3](evidence/new-questions-2027-01-01-set3.jsonl), [set 4](evidence/new-questions-2027-01-01-set4.jsonl), [set 5](evidence/new-questions-2027-01-01-set5.jsonl), [set 6](evidence/new-questions-2027-01-01-set6.jsonl) and [set 7](evidence/new-questions-2027-01-01-set7.jsonl).
 
 ## Who did what
 

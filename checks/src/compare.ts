@@ -63,9 +63,16 @@ export function counted(question: string, first: string, second: string): Exact 
     const ac = pair(bags[0]!, bags[2]), s = [round(ab.score, d), round(ac.score, d)];
     return { score: ab.score, others: [ac.score], answer: `${ab.score === ac.score ? 'B and C are equally close to A' : `${ab.score > ac.score ? 'B' : 'C'} is closer to A`}: A and B ${s[0]}, A and C ${s[1]}. This is the ${what}. A-B: ${ab.how}.${show(ab.same)} A-C: ${ac.how}.${show(ac.same)}${rule}` };
   }
-  return { score: ab.score, answer: `${round(ab.score, d)} is the ${what}. ${ab.how} = ${round(ab.score, Math.max(4, d))}.${show(ab.same)}${rule}${jac && ![...bags[0]!.keys(), ...bags[1]!.keys()].filter((w) => /^(?:not|never|no|cannot)$/.test(w) && bags[0]!.has(w) && bags[1]!.has(w)).length ? force([...bags[0]!.keys()].filter((w) => !bags[1]!.has(w)), [...bags[1]!.keys()].filter((w) => !bags[0]!.has(w))) : ''}${/\bB or C\b/.test(question) ? ' This is for A and B. The third text, C, did not reach us, so we cannot say which one is closer.' : ''}` };
+  return { score: ab.score, answer: `${round(ab.score, d)} is the ${what}. ${ab.how} = ${round(ab.score, Math.max(4, d))}.${show(ab.same)}${rule}${scope(texts[0]!, texts[1]!)}${jac && ![...bags[0]!.keys(), ...bags[1]!.keys()].filter((w) => /^(?:not|never|no|cannot)$/.test(w) && bags[0]!.has(w) && bags[1]!.has(w)).length ? force([...bags[0]!.keys()].filter((w) => !bags[1]!.has(w)), [...bags[1]!.keys()].filter((w) => !bags[0]!.has(w))) : ''}${/\bB or C\b/.test(question) ? ' This is for A and B. The third text, C, did not reach us, so we cannot say which one is closer.' : ''}` };
 }
 
+const WEAK: string[] = ['all', 'every', 'each', 'some', 'most', 'many', 'few', 'none', 'always', 'sometimes', 'often', 'must', 'shall', 'may', 'might', 'should', 'only'];
+/** Two sentences that are equal but for "all" and "some" share nearly every word and do not claim the same. */
+export function scope(a: string, b: string): string {
+  const w = (s: string): string[] => s.toLowerCase().match(/\p{L}+/gu) ?? [], x = w(a), y = w(b), p = x.filter((t) => WEAK.includes(t) && !y.includes(t)), q = y.filter((t) => WEAK.includes(t) && !x.includes(t)); if (p.length !== 1 || q.length !== 1) return '';
+  const wide: string[] = ['all', 'every', 'each'], less = ['some', 'most', 'many', 'few'], one = wide.includes(p[0]!) && less.includes(q[0]!), two = wide.includes(q[0]!) && less.includes(p[0]!);
+  return ` The words do not show the meaning: one text says "${p[0]}" and the other "${q[0]}", so they do not claim the same.${one || two ? ` "${one ? q[0] : p[0]}" does not guarantee "${one ? p[0] : q[0]}".` : ''}`;
+}
 /** A vector of word counts over a vocabulary that the question gives: "over the vocabulary [glaze, pot, fire], normalised to unit length". */
 export function termVector(s: string): { vector: number[]; vocabulary: string[]; normalized: boolean; answer: string } | null {
   const list = /vocab(?:ulary)?[^[({]{0,40}[[({]([^\])}]+)[\])}]/i.exec(s); if (!list || !/count|frequenc|bag[- ]of[- ]words|one-hot|binary/i.test(s) || /tf-?idf/i.test(s)) return null;
