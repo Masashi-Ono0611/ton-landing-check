@@ -75,6 +75,8 @@ const tonLike = (q: SignedQuery) => /^\s*\{/.test(q.document) || !!findTonAddres
 
 export async function signed(q: SignedQuery, keyOf: KeyOf = readKey, byContract: ByContract = askContract, now = Date.now(), get: Load = load): Promise<Answer> {
   if (q.document.length > 20_000) throw new InputError('"document" is too long.');
+  // "consisting of precisely three uppercase ASCII letters ABC with no newline": the count and the letters must agree.
+  if (!q.document && /\b[0-9a-f]{32,128}\b/i.test(q.checksum || q.question || '')) { const w = /\b(?:exactly|precisely|only|just)\s+(?:the\s+)?(one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})\s+(?:(?:upper|lower)[- ]?case\s+|ASCII\s+|plain\s+)*(?:letters?|characters?|digits?)\s*:?\s+([A-Za-z0-9]{1,40})\b/i.exec(q.question ?? ''), n = w ? ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'].indexOf(w[1]!.toLowerCase()) + 1 || Number(w[1]) : 0; if (w && w[2]!.length === n && !/\b(?:followed by|ending with|plus|and) (?:a |one )?(?:newline|line feed|line break)\b/i.test(q.question!)) q = { ...q, document: w[2]!, checksum: q.checksum || q.question! }; }
   const as_of = new Date(now).toISOString();
   const out = (status: string, genuine: boolean | null, kind: string, answer: string, more: object = {}): Answer =>
     ({ status, genuine, kind, ...more, source: 'computed from the data sent, and for TON wallets from the public key in the wallet contract. Only for an Ethereum contract wallet, the hash of the text and the signature go to a public node, because the contract itself must check them', as_of, answer });
