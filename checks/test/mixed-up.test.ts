@@ -40,3 +40,4 @@ it('keeps a call on hold and another code apart from the parcel and the challeng
   expect(twoLimits('Liveness and similarity: liveness of at least 0.85, similarity of at least 0.90 and a successful blink challenge. Scores were 0.92 and 0.95. The blink challenge passed. The typed code was wrong during an earlier login. Approve?')?.verdict ?? 'none').not.toBe('fail');
 });
 it('leaves the quarantine of the receiver out of the parcel', () => { expect(toldEvents('Tracking says delivered. I am in quarantine. Was my parcel delivered?')!.last).toBe('delivered'); expect(toldEvents('It was exported on 28 December and marked awaiting agricultural quarantine clearance on 31 December.')!.last).toMatch(/^waiting for quarantine/); });
+it('reads a parcel that is detained for a review', () => { expect(toldEvents('It reached the destination airport on 29 December and was detained for a prohibited contents review on 31 December.')!.last).toMatch(/^held on the way/); });

@@ -82,7 +82,7 @@ export function sums(s: string): Row | null {
   // "exactly one ASCII character, 0, with no line end".
   if (!q.length) { const d = [...s.matchAll(/\b(?:one|single|1)\s+(?:\p{L}+\s+)?character\s*(?:[,:(]|(?:,\s*)?\bthe (?:digit|letter|character)\b)\s*(?:the (?:digit|letter|character)\s+)?([!-~])(?=[\s,.;?)]|$)/giu)]; if (d.length === 1) q.push(d[0]![1]!); }
   // "the single precomposed character é, encoded in UTF-8"
-  if (!q.length && /\bUTF-?8\b/i.test(s) && !/\b(?:UTF-?(?:16|32)|Latin-?1|ISO-?8859|decomposed|combining|BOM|byte order mark|null|NUL|followed by|preceded by|plus|tab|space)\b|U\+[0-9A-F]{4}/i.test(s)) { const d = [...s.matchAll(/\b(?:one|single)\s+(?:\p{L}+\s+)?character\s+([^\x00-\x7f])(?=[\s,.;?)]|$)/giu)]; if (d.length === 1) q.push(d[0]![1]!); }
+  if (!q.length && /\bUTF-?8\b/i.test(s) && !/\b(?:UTF-?(?:16|32)|Latin-?1|ISO-?8859|decomposed|combining|BOM|byte order mark|null|NUL|followed by|preceded by|plus|tab|space|CRLF|CR|carriage)\b|U\+[0-9A-F]{4}/i.test(s)) { const d = [...s.matchAll(/\b(?:one|single)\s+(?:\p{L}+\s+)?character\s+([^\x00-\x7f])(?=[\s,.;?)]|$)/giu)]; if (d.length === 1) q.push(d[0]![1]!); }
   // "a single byte with hexadecimal value 0A"
   if (!q.length) { const d = [...s.matchAll(/\b(?:one|single|1)[\s-]+byte\b[^.?!\d]{0,40}?\b(?:hex(?:adecimal)?(?:\s+(?:value|code))?\s+(?:0x)?|0x)([0-7][0-9a-f])\b/gi)]; if (d.length === 1) q.push(String.fromCharCode(parseInt(d[0]![1]!, 16))); }
   // "an opening square bracket followed by a closing square bracket"
