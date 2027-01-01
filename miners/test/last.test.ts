@@ -50,3 +50,11 @@ it('an amount is compared with the cost only in the coin of the chain', async ()
   expect(enough('Is 0.00001 ETH enough?', 'ETH', 0.000021, true)).toMatch(/^No, /); expect(enough('Would 1 xDAI cover it?', 'xDAI', 0.5, false)).toBe('Yes, 1 xDAI covers the gas now, about 2 times over. ');
   expect(filled('/balance', new URLSearchParams({ question: 'What is the USDC balance of vitalik.eth on Ethereum? Exclude Wrapped Ether (WETH).' })).get('token')).toBe('USDC');
 });
+it('checks the letters behind a comma', async () => {
+  const q = { document: '', signature: '', signer: '', domain: '', timestamp: '', checksum: '', question: 'A station stores exactly two lowercase ASCII letters, ok, without spaces or a newline. The manual gives SHA-256 2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df. Does it pass?' };
+  expect((await signed(q)).status).toBe('unchanged'); expect((await signed({ ...q, question: q.question.replace('two', 'three') })).status).not.toBe('unchanged');
+});
+it('does not hash another encoding as UTF-8', async () => {
+  const q = { document: '', signature: '', signer: '', domain: '', timestamp: '', checksum: '', question: 'Does this SHA-256 match a UTF-16LE file containing exactly three letters, abc, with no BOM or newline? ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad' };
+  expect((await signed(q)).status).not.toBe('unchanged');
+});

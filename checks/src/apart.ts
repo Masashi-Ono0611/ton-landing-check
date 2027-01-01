@@ -1,0 +1,26 @@
+import { type Answer } from './errors.ts';
+import { lengthOf, minutes } from './uptime.ts';
+
+const MON = 'January|February|March|April|May|June|July|August|September|October|November|December';
+const say = (n: number) => Number(n.toFixed(3)).toLocaleString('en-US', { maximumFractionDigits: 3 });
+/** "February had 41 minutes of downtime and March had 42 minutes": each month is measured alone. Null when a month, a time or the one target is not plain. */
+export function monthsApart(s: string): Answer | null {
+  const goals = [...new Set([...s.matchAll(/(\d{2,3}(?:\.\d+)?)\s*%/g)].map((m) => Number(m[1])))], years = [...new Set(s.match(/\b20\d\d\b/g) ?? [])]; if (goals.length !== 1 || goals[0]! >= 100 || goals[0]! < 50 || years.length !== 1) return null;
+  const rows = [...s.matchAll(new RegExp(String.raw`\b(${MON})(?:\s+20\d\d)?\s+(?:had|saw|recorded|counted|lost)\s+(\d+(?:\.\d+)?\s*(?:minutes?|hours?))\b(?!\s+(?:\d|and\s+\d))(\s+of\s+(?:total\s+|unplanned\s+|full\s+)?(?:downtime|down time|outages?|unavailability|interruptions?))?`, 'g'))], named = new Set(s.match(new RegExp(String.raw`\b(?:${MON})\b`, 'g')) ?? []);
+  if (rows.length < 2 || !rows[0]![3] || rows.some((r) => !r[3] && /^\s+(?:of|with|per|a|each|every|in|during)\b/i.test(s.slice(r.index + r[0].length))) || new Set(rows.map((r) => r[1])).size !== rows.length || named.size !== rows.length || (s.match(/\d+(?:\.\d+)?\s*(?:minutes?|hours?|seconds?)\b/g) ?? []).length !== rows.length || /\b(?:maintenance|partial|weigh\w*|degraded|per (?:day|week|hour|night)|daily|weekly|a day|a week|zero|slow\w*|combined|together|overall|aggregate\w*|average\w*|quarter\w*|in total|(?:minutes?|hours?) of (?:uptime|availability|operation|service))\b/i.test(s)) return null;
+  // The time must be a time without service, and each month must be measured alone.
+  if (!/\b(?:downtime|down|outages?|unavailab\w*|interrupt\w*|offline)\b/i.test(s) || !/\b(?:each|every|separate\w*|individual\w*|alone|per (?:calendar )?month|monthly|month by month)\b/i.test(s)) return null;
+  const all = rows.map((r) => { const label = `${r[1]} ${years[0]}`, total = lengthOf(label).minutes, down = minutes(r[2]!, 'downtime')!, may = (total * (100 - goals[0]!)) / 100; return { label, total, down, may, up: 100 - (100 * down) / total, ok: down <= may + 1e-9 }; });
+  return { status: all.every((x) => x.ok) ? 'met' : 'missed', sla_target_pct: goals[0]!, compliant: all.every((x) => x.ok), months: all.map((x) => ({ month: x.label, minutes: x.total, downtime_minutes: x.down, allowed_minutes: Number(x.may.toFixed(3)), uptime_pct: Number(x.up.toFixed(4)), met: x.ok })), source: 'arithmetic on the numbers in the question', as_of: new Date().toISOString(),
+    answer: `${all.every((x) => x.ok) ? 'Yes, each month met its own guarantee.' : all.some((x) => x.ok) ? `Not each month: ${all.filter((x) => !x.ok).map((x) => x.label).join(' and ')} missed the guarantee.` : 'No, no month met its guarantee.'} ${all.map((x) => `${x.label}: ${say(x.total)} minutes long, so ${goals[0]}% allows ${say(x.may)} minutes; it had ${say(x.down)}, an uptime of ${x.up.toFixed(3)}%, ${x.ok ? `met with ${say(x.may - x.down)} minutes to spare` : `missed by ${say(x.down - x.may)} minutes`}.`).join(' ')} Time that is left in one month does not help another. We only did the arithmetic.` };
+}
+/** SPF with an include whose domain has no SPF record of its own (RFC 7208, 5.2): an error, and not a step to the next word. */
+export function missingInclude(s: string): Answer | null {
+  const inc = [...s.matchAll(/\binclude:([a-z0-9.-]+\.[a-z]{2,})/gi)].map((m) => m[1]!.toLowerCase()); if (!/v=spf1\b/i.test(s) || new Set(inc).size !== 1) return null;
+  if (!/\b(?:returns?|has|have|holds?|contains?|publish(?:es)?|finds?|found|with)\s+no\s+(?:valid\s+)?SPF(?:\s+(?:record|policy))?\b|\bno\s+SPF\s+(?:record|policy)\s+(?:exists?|is (?:found|published|returned))\b/i.test(s) || !/\?/.test(s)) return null;
+  // The domain without a record must be the included one, and not another domain of the question.
+  const gap = s.split(/(?<=[.!?;])\s+/).filter((x) => /\bno\s+(?:valid\s+)?SPF\b/i.test(x)), names = (x: string) => (x.replace(/['"`]?v=spf1[^'"`]*/gi, ' ').match(/\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/gi) ?? []).map((d) => d.toLowerCase());
+  if (gap.length !== 1 || names(gap[0]!).some((d) => d !== inc[0]) || (!names(gap[0]!).length && names(s).some((d) => d !== inc[0]))) return null;
+  return { status: 'permerror', spf_result: 'permerror', include: inc[0]!, source: 'the rule of SPF (RFC 7208, sections 4.6.4 and 5.2), applied to the record in the question', as_of: new Date().toISOString(),
+    answer: `An error: the SPF result is "permerror", and the receiver does not go on to the words behind the include, such as "-all". An include asks for the SPF result of ${inc[0]}. When that domain has no SPF record, its result is "none", and RFC 7208 (section 5.2) turns "none" inside an include into permerror. This holds for a sender that reaches the include: a word before it that matches ends the check earlier. The include also counts as one of the at most 10 DNS lookups. What the receiver then does with the mail is its own choice; for DMARC, permerror is no SPF pass. To repair it, remove the include or publish a record at ${inc[0]}. We used the record in your question and did not read the DNS.` };
+}

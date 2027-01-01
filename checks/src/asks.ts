@@ -2,6 +2,7 @@ import { noIncome, severalTickets, smallParcel } from './told.ts';
 import { clean, type Answer } from './errors.ts';
 import { dates } from './ontime.ts';
 import { toldEvents } from './parcel.ts';
+import { missingInclude, monthsApart } from './apart.ts';
 import { clauseDue } from './clause.ts';
 import { disruptions, dmarcOf, freeUnits, lineByLine, noticeDue, overdueDays, paydays, raised, twoLimits } from './limits.ts';
 import { coinsOf } from './pairs.ts';
@@ -126,7 +127,7 @@ export function settle(path: string, s: string, now = Date.now()): Answer | null
     case '/wash': return circular(s);
     case '/original': return twoVersions(s);
     case '/storm': { const l = dates(s, now), t = Date.parse(iso(now)); return l.length === 1 && (l[0]!.day > t + DAY || l[0]!.day < t - DAY) && !/\b(?:now|today|tonight|tomorrow|next \d+|hurricane [A-Z]\w+)\b/.test(s) ? { status: 'out_of_range', risk_level: null, risk_score: null, source: 'none', as_of: stamp(), answer: `No storm risk for ${iso(l[0]!.day)}: ${l[0]!.day > t ? l[0]!.day > t + 7 * DAY ? 'no forecast reaches so far. A storm can be seen some days before it, so ask again in the week of that day' : 'this check reads the next 24 hours, and that day is later. Ask again the day before, or ask our weather forecast for the rain and the wind of that day' : 'we read only the risk from now on, and no past days. The check for the weather of a past day has the measured rain and temperature'}. We do not give the risk of today in its place.` } : null; }
-    case '/sla': return disruptions(s) ?? weighted(s) ?? tickets(s) ?? crossed(s) ?? outages(s) ?? allowed(s);
+    case '/sla': return monthsApart(s) ?? disruptions(s) ?? weighted(s) ?? tickets(s) ?? crossed(s) ?? outages(s) ?? allowed(s);
     case '/lock': return workHold(s, now) ?? lockDays(s, now) ?? lockEnd(s, now) ?? hourLock(s, now);
     case '/fare': return severalTickets(s) ?? changeFee(s, now);
     case '/fx': return /\b(?:kilograms?|kilos?|kg|grams?|pounds? weight|tonn?es?|tons?|lit(?:re|er)s?|met(?:re|er)s?)\s+of\s+(?:US |U\.S\. |Canadian |Australian )?(?:dollars?|euros?|pounds?|yen|francs?|bank ?notes?|cash|money|USD|EUR|GBP)\b/i.test(s) ? { status: 'no_amount', converted_amount: null, source: 'none', as_of: stamp(), answer: 'Not converted: a weight is no amount of money. How much a kilogram of notes is worth depends on which notes they are. Give the amount, for example "5,000 USD in EUR". If the money lies on a scale, count the notes of each kind: one US note weighs about 1 gram, so a kilogram is about 1,000 notes.' } : null;
@@ -138,7 +139,7 @@ export function settle(path: string, s: string, now = Date.now()): Answer | null
     case '/shipment': return landing(s, now) ?? voyage(s, now) ?? workdays(s, now) ?? transit(s, now);
     case '/parcel': case '/delivery': return transit(s, now);
     case '/liveness': return twoLimits(s);
-    case '/mail': return dmarcOf(s);
+    case '/mail': return missingInclude(s) ?? dmarcOf(s);
     case '/obligations': return clauseDue(s);
     case '/returns': return coolingOff(s, now);
     case '/air': { if (/\b(?:yesterday|last (?:night|week|month|year|summer|winter))\b/i.test(s) && !/\b(?:now|today|current\w*)\b/i.test(s)) return { status: 'not_covered', aqi: null, source: 'none', as_of: stamp(), answer: 'We give no value for a past day: we read only the air of now and keep no history. The value of now is not an answer for it. The agency of the country keeps the daily values.' }; const d = dates(s, now), t = Date.parse(iso(now)); return d.length === 1 && Math.abs(d[0]!.day - t) > DAY ? { status: 'not_covered', aqi: null, source: 'none', as_of: stamp(), answer: `We give no value for ${iso(d[0]!.day)}: ${d[0]!.day > t ? 'that day has not come, so nobody has measured it, and we make no forecast of the air' : 'we read only the air of now and keep no history'}. The value of today is not an answer for it.` } : null; }

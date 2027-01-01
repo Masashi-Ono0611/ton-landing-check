@@ -56,7 +56,7 @@ The service runs on Cloudflare Workers. It is registered on the Telegraph test n
 
 On 31 December we let another AI write 107 new questions, one for each of the 107 miners that were active then. It got the description of each service and our older test questions, and it had to choose other subjects. Our services had never seen the new questions. The same AI model graded the answers in a second step.
 
-Then we corrected faults and did it again, with 107 new questions each time. There were fifteen sets in two days.
+Then we corrected faults and did it again, with 107 new questions each time. There were sixteen sets in two days.
 
 | Set | Day | Right | Partly right | Wrong or no real answer |
 |---|---|---|---|---|
@@ -75,14 +75,15 @@ Then we corrected faults and did it again, with 107 new questions each time. The
 | 13 | 1 January | 42 | 46 | 19 |
 | 14 | 1 January | 53 | 38 | 16 |
 | 15 | 1 January | 54 | 33 | 20 |
+| 16 | 1 January | 52 | 35 | 20 |
 
-Each row shows the first answers, before we corrected anything in that set. So we got better after the first set, and then we stayed near the same level for eight sets. Sets 14 and 15 are the best, with 53 and 54 right answers, but the numbers go up and down: set 13 had only 42, and set 15 has more wrong answers than set 14. So about half of the first answers are fully right, and about one in five or six is wrong. The set changes each time, so a difference of a few answers means nothing.
+Each row shows the first answers, before we corrected anything in that set. So we got better after the first set, and then we stayed near the same level for eight sets. Sets 14 to 16 are the best, with 53, 54 and 52 right answers, but the numbers go up and down: set 13 had only 42, and sets 15 and 16 have more wrong answers than set 14. So about half of the first answers are fully right, and about one in five or six is wrong. The set changes each time, so a difference of a few answers means nothing.
 
 The grades stand as the AI gave them. We found a few that are wrong. It called our right register number of the bank HSBC a mistake. In the fifth set it says that the postal number RR000000019CA is valid, but the eight digits 00000001 need the check digit 4.
 
 In the first set, half of the answers came within 2.7 seconds, and the slowest took 30. Most mistakes are in reading the question, not in the data. For example, a bus pass had ten journeys and four were used, and we paid back all ten. We correct such cases on the same day, but that proves little about the next new question, so we do not count them as passed.
 
-All questions, answers and grades are public: [set 1](evidence/new-questions-2026-12-31.jsonl), [set 2](evidence/new-questions-2027-01-01.jsonl), [set 3](evidence/new-questions-2027-01-01-set3.jsonl), [set 4](evidence/new-questions-2027-01-01-set4.jsonl), [set 5](evidence/new-questions-2027-01-01-set5.jsonl), [set 6](evidence/new-questions-2027-01-01-set6.jsonl), [set 7](evidence/new-questions-2027-01-01-set7.jsonl), [set 8](evidence/new-questions-2027-01-01-set8.jsonl), [set 9](evidence/new-questions-2027-01-01-set9.jsonl), [set 10](evidence/new-questions-2027-01-01-set10.jsonl), [set 11](evidence/new-questions-2027-01-01-set11.jsonl), [set 12](evidence/new-questions-2027-01-01-set12.jsonl), [set 13](evidence/new-questions-2027-01-01-set13.jsonl), [set 14](evidence/new-questions-2027-01-01-set14.jsonl) and [set 15](evidence/new-questions-2027-01-01-set15.jsonl).
+All questions, answers and grades are public: [set 1](evidence/new-questions-2026-12-31.jsonl), [set 2](evidence/new-questions-2027-01-01.jsonl), [set 3](evidence/new-questions-2027-01-01-set3.jsonl), [set 4](evidence/new-questions-2027-01-01-set4.jsonl), [set 5](evidence/new-questions-2027-01-01-set5.jsonl), [set 6](evidence/new-questions-2027-01-01-set6.jsonl), [set 7](evidence/new-questions-2027-01-01-set7.jsonl), [set 8](evidence/new-questions-2027-01-01-set8.jsonl), [set 9](evidence/new-questions-2027-01-01-set9.jsonl), [set 10](evidence/new-questions-2027-01-01-set10.jsonl), [set 11](evidence/new-questions-2027-01-01-set11.jsonl), [set 12](evidence/new-questions-2027-01-01-set12.jsonl), [set 13](evidence/new-questions-2027-01-01-set13.jsonl), [set 14](evidence/new-questions-2027-01-01-set14.jsonl), [set 15](evidence/new-questions-2027-01-01-set15.jsonl) and [set 16](evidence/new-questions-2027-01-01-set16.jsonl).
 
 ## Who did what
 
