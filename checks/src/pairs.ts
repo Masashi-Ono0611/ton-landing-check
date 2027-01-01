@@ -1,4 +1,5 @@
 import type { Answer } from './errors.ts';
+import { COINS as FEEDS } from './price.ts';
 
 /*
  * Two things in one question: "Are 8.8.8.8 and 185.220.101.1 on a blocklist?"
@@ -40,7 +41,13 @@ export function sooner(s: string, names: [string, string], x: Answer, y: Answer)
 
 const HOST = /(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|io|dev|app|ai|co|gov|edu|xyz|info|me|jp|uk|de|fr|eu|us|ca|ch|nl|ton)(?:\.[a-z]{2})?(?![\w-])/gi;
 const COINS: Record<string, string> = { bitcoin: 'BTC', btc: 'BTC', ether: 'ETH', ethereum: 'ETH', eth: 'ETH', solana: 'SOL', sol: 'SOL', toncoin: 'TON', ton: 'TON', dogecoin: 'DOGE', doge: 'DOGE', xrp: 'XRP', ripple: 'XRP', bnb: 'BNB', cardano: 'ADA', ada: 'ADA', litecoin: 'LTC', ltc: 'LTC', chainlink: 'LINK', link: 'LINK', avalanche: 'AVAX', avax: 'AVAX', polkadot: 'DOT', dot: 'DOT' };
-export const coinsOf = (s: string) => items(s, new RegExp(`\\b(?:one |a |1 )?(${Object.keys(COINS).join('|')})s?\\b`, 'gi'), (m) => COINS[m[1]!.toLowerCase()]!);
+/** The other coins count by their code in capital letters. A coin that prices another one, and a code that is also a chain, stay out. */
+for (const code of Object.keys(FEEDS)) if (!/^(?:USD[CT]|ARB|OP|POL)$/.test(code)) COINS[code.toLowerCase()] ??= code;
+/** "Ethereum Classic" is not Ethereum, so the longer names stand in front. A place where coins are traded ("on Uniswap") is no coin here. */
+const LONG = Object.entries(FEEDS).flatMap(([code, f]) => f.names.filter((n) => !COINS[n] && !/^(?:arbitrum|optimism|polygon|tether|usd coin|gram|uniswap|starknet|hyperliquid|injective|makerdao|lido dao|curve dao|ethereum name service|pyth network|thorchain|yearn finance|yearn\.finance)$/.test(n)).map((n) => { COINS[n] = code; return n; })).sort((a, b) => b.length - a.length).map((n) => n.replace(/\./g, '\\.').replace(/(^| )([a-z])/g, (_, g: string, c: string) => `${g}[${c}${c.toUpperCase()}]`));
+const NAMED = ['bitcoin', 'btc', 'ether', 'ethereum', 'eth', 'solana', 'sol', 'toncoin', 'ton', 'dogecoin', 'doge', 'xrp', 'ripple', 'bnb', 'cardano', 'ada', 'litecoin', 'ltc', 'chainlink', 'link', 'avalanche', 'avax', 'polkadot', 'dot'];
+const COIN = new RegExp(`\\b(?:one |a |1 |One |A )?(${[...LONG, ...NAMED.flatMap((n) => [n, n[0]!.toUpperCase() + n.slice(1), n.toUpperCase()]), ...Object.values(COINS).filter((c) => !NAMED.includes(c.toLowerCase()))].join('|')})s?\\b`, 'g');
+export const coinsOf = (s: string) => items(s, COIN, (m) => COINS[m[1]!.toLowerCase()]!);
 /** The two things of a question, by the form that each check knows. Three things are left to the check itself. */
 export function pair(path: string, s: string): [Half, Half] | null {
   if (!s || s.length > 600) return null;
@@ -49,7 +56,7 @@ export function pair(path: string, s: string): [Half, Half] | null {
   if (path === '/hash') return two(items(s, /\b(?:[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})\b/gi), 'indicator') ?? twice(s, items(s, /\b(?:[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})\b/gi), 'indicator');
   if (path === '/cert') return two(items(s, HOST), 'url');
   if (path === '/mail') return /@/.test(s) ? null : two(items(s, HOST), 'domain');
-  if (path === '/price') return two(items(s, new RegExp(`\\b(?:one |a |1 )?(${Object.keys(COINS).join('|')})\\b`, 'gi'), (m) => COINS[m[1]!.toLowerCase()]!), 'symbol');
+  if (path === '/price') return two(coinsOf(s), 'symbol');
   if (path === '/registry') { if (!/\b(?:LEIs|codes|numbers|both|companies|identifiers)\b|;\s*(?:and\s+)?(?:also\s+)?for\b|\b(?:AG|SE|SA|Inc|Corp|Corporation|plc|PLC|Ltd|Limited|LLC|GmbH|N\.?V)\.?\s+and\s+(?:of\s+|for\s+)?\p{Lu}/u.test(s)) return null; const N = String.raw`(\p{Lu}[\p{L}\d&.'-]*(?:\s+\p{Lu}[\p{L}\d&.'-]*){0,4})`, m = new RegExp(String.raw`\b(?:of|for|are|that|check|whether|if)\s+${N}(?:\s+and|\s*;(?:\s*and)?(?:\s*also)?)\s+(?:of\s+|for\s+)?${N}\s*(?=\?|$|\.$|,|\s(?:are|have|were)\b)`, 'u').exec(s); if (!m) return null; const at = s.indexOf(m[1]!, m.index), to = s.indexOf(m[2]!, at + m[1]!.length); return halves(s, { text: m[1]!, at, value: m[1]!.replace(/\.$/, '') }, { text: m[2]!, at: to, value: m[2]!.replace(/\.$/, '') }, 'company'); }
   if (path === '/packages') { const eco = /\b(npm|pypi|pip|cargo|crates\.io|rubygems|maven|go|nuget|packagist|composer)\b/i.exec(s)?.[1]; return eco ? two(items(s, /(?<![\w@/.-])@?[a-z][\w./-]*[@ ]v?\d+(?:\.\d+)+[\w.-]*(?<!\.)/gi).map((x) => ({ ...x, value: '' })), 'target') : null; }
   if (path === '/game') return two(items(s, /\bSuper Bowl (?:[IVXL]+|\d{1,2}|(?:19|20)\d\d)\b/g).map((x) => ({ ...x, value: '' })), 'game') ?? each(items(s, /\b(?:Super Bowl (?:[IVXL]+|\d{1,2})|(?:19|20)\d\d (?:FIFA |Rugby |Cricket )?(?:Women['’]s )?World Cup final|(?:19|20)\d\d (?:NBA Finals|World Series|Stanley Cup Finals?|(?:UEFA )?Champions League final))\b/g), 'game');

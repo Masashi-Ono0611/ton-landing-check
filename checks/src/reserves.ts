@@ -1,7 +1,7 @@
 import { InputError, UpstreamError, type Answer } from './errors.ts';
 import { REPORTS, type Report } from './reports.ts';
 
-export type Chain = 'Ethereum' | 'Base' | 'Arbitrum' | 'Solana' | 'BNB Chain';
+export type Chain = 'Ethereum' | 'Base' | 'Arbitrum' | 'Solana' | 'BNB Chain' | 'Optimism' | 'Polygon';
 /** Where a token was issued. A supply on one chain is only a part of it when the issuer uses several. */
 type Place = { chain: Exclude<Chain, 'BNB Chain'>; token: string; decimals: number };
 type Feed = { asset: string; names: string[]; what: string; feed: string; decimals: number; /** Seconds after which the feed must be written again. */ beat: number; /** Who counts the reserves, in the words of the Chainlink directory. */ by: string; places: Place[]; /** Other chains where it is issued and that are not read here. */ rest: string };
@@ -26,6 +26,7 @@ const RPC: Record<Chain, string[]> = {
   Ethereum: ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org'], Base: ['https://base-rpc.publicnode.com', 'https://base.drpc.org'],
   Arbitrum: ['https://arbitrum-one-rpc.publicnode.com', 'https://arbitrum.drpc.org'], Solana: ['https://solana-rpc.publicnode.com', 'https://api.mainnet-beta.solana.com'],
   'BNB Chain': ['https://bsc-dataseed.bnbchain.org', 'https://bsc-rpc.publicnode.com'],
+  Optimism: ['https://optimism-rpc.publicnode.com', 'https://optimism.drpc.org'], Polygon: ['https://polygon-bor-rpc.publicnode.com', 'https://polygon.drpc.org'],
 };
 export async function rpc(chain: Chain, method: string, params: unknown[]): Promise<any> {
   for (const url of RPC[chain]) {

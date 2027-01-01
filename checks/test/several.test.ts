@@ -20,7 +20,8 @@ describe('three or more things in one request', () => {
   it('adds up what somebody holds and never hides a coin that it cannot read', () => {
     const l = several('/price', 'What is a portfolio of 0.5 BTC, 4 ETH and 30 SOL worth?')!, price = (n: number): Answer => ({ status: 'ok', price_usd: n, answer: 'x' });
     expect(listed(l, [price(50_000), price(2_000), price(100)])).toMatchObject({ total_usd: 36_000 }); expect(listed(l, [price(50_000), price(2_000), { status: 'stale', price_usd: null, answer: 'x' }]).answer).toMatch(/No figure for SOL/); expect(listed(l, [price(50_000), price(2_000), { status: 'stale', price_usd: null, answer: 'x' }]).total_usd).toBeUndefined();
-    const u = several('/price', 'We hold 1 BTC, 2 ETH, 3 SOL and 4 PEPE. What is it worth?')!, a = listed(u, [price(1), price(1), price(1)]); expect(a.answer).toContain('no source for it: PEPE'); expect(a.total_usd).toBeUndefined();
+    const u = several('/price', 'We hold 1 BTC, 2 ETH, 3 SOL and 4 TURBO. What is it worth?')!, a = listed(u, [price(1), price(1), price(1)]); expect(a.answer).toContain('no source for it: TURBO'); expect(a.total_usd).toBeUndefined();
+    expect(listed(several('/price', 'We hold 2 BTC, 10 XMR and 100 FIL. What is it worth?')!, [price(10), price(5), price(1)])).toMatchObject({ total_usd: 170 });
     expect(held('1 BTC and 2 BTC and 3 ETH', ['BTC', 'ETH'], (w) => (/^(?:BTC|ETH)/.exec(w)?.[0] ?? null))).toBeNull();
   });
   it('keeps an unknown result away from the good ones', () => {

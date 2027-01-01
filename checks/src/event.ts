@@ -57,7 +57,7 @@ async function settleTouch(b: Bet, now: number, base: Pick<Out, 'winner' | 'sour
 }
 const iso = (at: number) => new Date(at * 1000).toISOString().slice(0, 10);
 async function settlePrice(b: Bet, now: number): Promise<Out> {
-  const c = COINS[b.coin]!, at = b.at ?? Math.floor(now / 1000), url = `${{ 'BNB Chain': 'https://bscscan.com', Arbitrum: 'https://arbiscan.io' }[c.chain as string] ?? 'https://etherscan.io'}/address/${c.address}`, source = `Chainlink ${b.coin}/USD on ${c.chain}, read from the chain`, base = { winner: null, sources: [url], source };
+  const c = COINS[b.coin]!, at = b.at ?? Math.floor(now / 1000), url = `${{ 'BNB Chain': 'https://bscscan.com', Arbitrum: 'https://arbiscan.io', Optimism: 'https://optimistic.etherscan.io', Polygon: 'https://polygonscan.com' }[c.chain as string] ?? 'https://etherscan.io'}/address/${c.address}`, source = `Chainlink ${b.coin}/USD on ${c.chain}, read from the chain`, base = { winner: null, sources: [url], source };
   if (b.touch && (b.from !== null || b.at !== null || b.until)) { const t = await settleTouch(b, now, base, `Anybody can read the same round with getRoundData at ${c.address}: ${url} .`); if (t) return t; }
   if (at > now / 1000) return { ...base, outcome: 'not_yet', resolved_yes: null, resolved_at: null, answer: `Not settled yet: ${minute(at)} has not come. Ask again after it.` };
   const v = await valueAt(c, at); if (!v) return { ...base, outcome: 'unresolved', resolved_yes: null, resolved_at: null, answer: `This feed does not hold a value for ${minute(at)}: its rounds start later. We do not guess one.` };
@@ -82,7 +82,7 @@ export function upDown(text: string, now: number): { coin: string; from: number;
 }
 /** "side" is the outcome that counts as a yes. */
 export async function settleMove(u: { coin: string; from: number; to: number }, now: number, side: 'Up' | 'Down' = 'Up'): Promise<Out> {
-  const c = COINS[u.coin]!, url = `${{ 'BNB Chain': 'https://bscscan.com', Arbitrum: 'https://arbiscan.io' }[c.chain as string] ?? 'https://etherscan.io'}/address/${c.address}`, base = { winner: null, sources: [url], source: `Chainlink ${u.coin}/USD on ${c.chain}, read from the chain`, resolved_yes: null, resolved_at: null };
+  const c = COINS[u.coin]!, url = `${{ 'BNB Chain': 'https://bscscan.com', Arbitrum: 'https://arbiscan.io', Optimism: 'https://optimistic.etherscan.io', Polygon: 'https://polygonscan.com' }[c.chain as string] ?? 'https://etherscan.io'}/address/${c.address}`, base = { winner: null, sources: [url], source: `Chainlink ${u.coin}/USD on ${c.chain}, read from the chain`, resolved_yes: null, resolved_at: null };
   if (u.to > now / 1000) return { ...base, outcome: 'not_yet', answer: `Not settled yet: ${minute(u.to)} has not come. Ask again after it.` };
   const [a, b] = await Promise.all([valueAt(c, u.from), valueAt(c, u.to)]); if (!a || !b) return { ...base, outcome: 'unresolved', answer: `This feed does not hold a value for ${minute(u.from)}. We do not guess one.` };
   const how = `${u.coin} was ${usd(a.value)} at ${minute(u.from)} (round written at ${minute(a.at)}) and ${usd(b.value)} at ${minute(u.to)} (round written at ${minute(b.at)}), by the Chainlink ${u.coin}/USD feed on ${c.chain}`;
