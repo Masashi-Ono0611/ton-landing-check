@@ -13,6 +13,7 @@ it('compares the gas cost with a budget', () => {
 });
 it('cuts the value of a day to the hours', () => {
   expect(verdictOn('/hashprice', 'My 100 TH/s miner was switched off for eight hours today. How much did it earn today?', row('100 TH/s earns about 0.000024 BTC per day before costs.'))).toBeNull();
+  expect(verdictOn('/hashprice', 'We switched off 100 TH/s for six hours. What did we lose?', row('100 TH/s earns about $2.46 (0.00004985905 BTC) per day before costs.'))!.answer).toMatch(/^In 6 hours, 100 TH\/s earns about 1,246 satoshis/);
   const a = row('300 TH/s earns about 0.00017312 BTC per day before costs.');
   expect(verdictOn('/hashprice', 'We switched off 300 TH/s for eight hours. What did we lose?', a)!.answer).toMatch(/^In 8 hours, 300 TH\/s earns about 5,771 satoshis/); expect(verdictOn('/hashprice', 'What does 300 TH/s earn in 24 hours?', a)).toBeNull();
 });
