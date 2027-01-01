@@ -68,7 +68,7 @@ export function said(text: string): Said {
   const all = [...t.matchAll(/(\d+(?:\.\d+)?)\s*(mwh|kwh|gwh|mw|kw|w|watts?|kilowatts?|megawatts?)\b(?!\s*(?:\/|per)\s*(?:rack|cabinet|m2|sq))/g)], out: Said = { pue: pues[0] ?? (back ? num(back[1]!) : null), total: null, it: null, cooling: [], other: [], energy: all.some((m) => m[2]!.endsWith('h')), temps: [], humidity: null, rack: null, fuel: null };
   all.forEach((m, i) => {
     const u = m[2]!, kw = num(m[1]!) * (u.startsWith('g') ? 1e6 : u.startsWith('m') ? 1000 : u.startsWith('k') ? 1 : 0.001), prev = all[i - 1], next = all[i + 1];
-    const r = role(t.slice(Math.max(0, prev ? prev.index! + prev[0].length : 0, m.index! - 70), m.index!), t.slice(m.index! + m[0].length, Math.min(next ? next.index! : t.length, m.index! + m[0].length + 45)), !!next);
+    const r = role(t.slice(Math.max(0, prev ? prev.index! + prev[0].length : 0, m.index! - 70), m.index!), t.slice(m.index! + m[0].length, Math.min(next ? next.index! : t.length, m.index! + m[0].length + 45)).split(/[.?!]\s/)[0]!, !!next);
     if (r === 'total') out.total ??= kw; else if (r === 'it') out.it ??= kw; else if (r === 'cooling') out.cooling.push(kw); else out.other.push(kw);
   });
   // Power and energy do not divide into a PUE.
