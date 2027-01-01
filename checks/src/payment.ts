@@ -60,7 +60,9 @@ export function payment(q: { number: string; institution: string }, known: Liste
   if (kind === 'BIN' && !/^\d{6}(\d\d)?$/.test(s)) return bad('a card BIN', 'a BIN has 6 or 8 digits.');
   if (kind !== 'BIC' && /^[A-Z]{2}\d{2}[A-Z0-9]{6,30}$/.test(s)) {
     const country = s.slice(0, 2), format = IBAN.get(country);
-    if (!format) return bad('an IBAN', `${country} is not a country in the IBAN registry.`, { country });
+    // Some countries use numbers of this form that are not in the registry that we hold, Morocco for one. Right check digits are then no proof, and no fault either.
+    if (!format && ibanOk(s)) return { ...bad('an IBAN', `${country} is not in the list of countries that we hold.`, { country }), valid: null, status: 'country_not_in_registry', answer: `Not decided: the check digits fit (the whole number leaves 1 when it is divided by 97), and the number has ${s.length} characters${/^\d+$/.test(s.slice(4)) ? ', all digits after the two letters' : ''}. But ${country} is not in the IBAN registry of SWIFT that we hold, so we have no official length and no official form to compare with. Some countries use such numbers without being in that registry. Ask the bank if the number can receive a payment from your country.` };
+    if (!format) return bad('an IBAN', `${country} is not a country in the IBAN registry, and the check digits do not fit either.`, { country });
     const need = size(format);
     if (s.length !== need) return bad('an IBAN', `an IBAN of ${country} has ${need} characters, and this one has ${s.length}.`, { country });
     if (!ibanOk(s)) return bad('an IBAN', 'the check digits do not match, so at least one character is wrong.', { country });

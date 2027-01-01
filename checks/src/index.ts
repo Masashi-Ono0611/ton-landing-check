@@ -660,6 +660,7 @@ export class Checker {
     let a: Answer;
     if (pathname === '/health') a = await health({ url: siteIn(withoutFields(get('url'))), expect: get('expect') || wishIn(get('question')), question: get('question') });
     else if (pathname === '/mail') {
+      const own = get('question').replace(/v=spf1(?:\s+[+?~-]?(?:ip[46]:\S+|(?:a|mx|ptr|all)(?![\w.])(?:[:\/]\S+)?|include:\S+|exists:\S+|redirect=\S+|exp=\S+))*/gi, ' '), asked = siteIn(get('domain')); if (/\bv=spf1\b/i.test(get('question')) && asked && !own.toLowerCase().includes(asked.toLowerCase())) return { status: 'facts_not_enough', source: 'none', as_of: new Date().toISOString(), answer: `Not decided: your question brings its own SPF record, and our code could not work out this case from it. The name ${asked} stands only inside that record, so we did not look it up: its live records would say nothing about your question.` };
       a = await mail({ domain: siteIn(get('domain')), message: q.get('message') ?? '', record_type: get('record_type') }); a = mailParts(get('question'), dmarcSaid(get('question'), a));
       if (/\b(?:real|exists?|existing|valid|active|deliverable|working)\b[^?]{0,30}\b(?:mailbox|inbox|e-?mail address|address|e-?mail)\b|\b(?:mailbox|address|e-?mail)\b[^?]{0,30}\b(?:exists?|real|valid|active|deliverable)\b/i.test(get('question')) && /\S@\S/.test(get('question'))) a = { ...a, mailbox: 'not_checked', answer: `Nobody outside can prove from the DNS that this one mailbox exists, and we send no mail to test it. What the domain shows: ${a.answer}` };
     }
