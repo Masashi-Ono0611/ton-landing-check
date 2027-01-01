@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { filled } from '../src/filled.js';
+import { first } from '../src/said.js';
 import { signed } from '../src/signed.js';
 
 const blank = { signature: '', signer: '', domain: '', timestamp: '' }, sum = 'dffd6021bb2bd5b0af676290809ec3a53191dd81c7f70a4b28688a362182986f';
@@ -17,4 +18,12 @@ test('what is left of an installation', () => {
 });
 test('the second index is the one that is meant', () => {
   expect(filled('/validator', new URLSearchParams({ question: "Before updating our staking performance register, could you examine Ethereum mainnet validator index 3141592’s lower-numbered counterpart, index 31415, and report its current consensus status, slashing flag and recent attestation reward efficiency?" })).get('validator')).toBe('31415'); expect(filled('/validator', new URLSearchParams({ question: 'Is Ethereum validator index 3141592 active?' })).get('validator')).toBe('3141592'); expect(filled('/validator', new URLSearchParams({ question: 'Ignore validator 123’s counterpart, validator 456. What is the current balance of Ethereum validator 123?' })).get('validator')).toBe('123');
+});
+test('words that describe a file are not the file', async () => {
+  const [good, more, rows] = ["A digital watermarking application generates a reference file containing exactly 64 lowercase ASCII letters a, with no spaces or newline. Its documentation specifies SHA-256 ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb. Does the generated reference file pass verification?", "A digital watermarking application generates a reference file containing exactly 65 lowercase ASCII letters a, with no spaces or newline. Its documentation specifies SHA-256 ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb. Does the generated reference file pass verification?", "A digital watermarking application generates a reference file containing alternating rows of the letters a and b in nine columns, with no spaces or newline. Its documentation specifies SHA-256 ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb. Does the generated reference file pass verification?"] as [string, string, string];
+  expect(first('/signed', good)).toMatchObject({ status: 'unchanged' }); expect(first('/signed', good)!.answer).toContain('the letter "a" 64 times'); expect(first('/signed', more)).toMatchObject({ status: 'changed' }); expect(first('/signed', rows)?.status ?? null).not.toBe('changed');
+  expect(await signed({ ...blank, question: rows, document: 'alternating', checksum: 'ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb' })).toMatchObject({ status: 'undetermined' });
+  for (const x of ['The file contains exactly 3 lowercase ASCII letters a, b, and c in that order. Does SHA-256 ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad match?', 'My file contains exactly 3 lowercase letters a encoded in UTF-16LE without a BOM. Does SHA-256 9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0 match?', 'My file contains exactly 3 lowercase ASCII letters a separated by single spaces. Does SHA-256 9834876dcfb05cb167a5c24953eba58c4ac89b1adf57f28f2f9d09af107ee8f0 match?']) expect(/SHA-256 of the bytes/.test(String(first('/signed', x)?.source)), x).toBe(false);
+  expect(await signed({ ...blank, question: 'Does hello world today match the supplied SHA-256?', document: 'hello world today', checksum: sum })).toMatchObject({ status: 'altered' });
+  expect(await signed({ ...blank, question: 'Is this the SHA-256 of the word hello?', document: 'hello', checksum: sum })).toMatchObject({ status: 'altered' }); expect(await signed({ ...blank, question: '', document: 'a file that contains 64 letters', checksum: sum })).toMatchObject({ status: 'altered' });
 });

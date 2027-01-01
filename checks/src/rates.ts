@@ -4,7 +4,7 @@ import { cached, type Open } from './price.ts';
 
 export type Point = { pct: number; date: string; low?: number; /** The first day with this value, when the history that we read shows the change. */ since?: string };
 export type Table = Record<string, Point>;
-type Rate = { source: 'nyfed' | 'ecbkey' | 'estr' | 'estravg' | 'boe' | 'boc' | 'ust' | 'h15' | 'riks' | 'nbp'; key: string; name: string; by: string; note: string; fresh?: number };
+type Rate = { source: 'nyfed' | 'rrp' | 'ecbkey' | 'estr' | 'estravg' | 'boe' | 'boc' | 'ust' | 'h15' | 'riks' | 'nbp'; key: string; name: string; by: string; note: string; fresh?: number };
 const LOAN = 'It is a benchmark, not a loan offer: your contract says what you pay on top of it.';
 const MARGIN = 'It is a policy rate, not a loan offer: your contract says what you pay.';
 const RATES: [RegExp, Rate][] = [
@@ -16,6 +16,7 @@ const RATES: [RegExp, Rate][] = [
   [/\btgcr\b|tri-?party general/i, { source: 'nyfed', key: 'TGCR', name: 'the Tri-Party General Collateral Rate', by: 'the New York Fed', note: LOAN }],
   [/\bbgcr\b|broad general/i, { source: 'nyfed', key: 'BGCR', name: 'the Broad General Collateral Rate', by: 'the New York Fed', note: LOAN }],
   [/(fed|federal|fomc).*(target|policy|range|upper|lower|bound)|(lower|upper|bottom|top|target|range).*(fed|federal) funds|\bfomc\b/i, { source: 'nyfed', key: 'TARGET', name: 'the federal funds target range', by: 'the New York Fed', note: MARGIN }],
+  [/^(?=[^]*\b(?:reverse repo(?:s|rates?)?|reverse repurchase)\b)(?=[^]*\b(?:fed|federal reserve|FOMC|US|U\.S\.|american)\b)(?![^]*\b(?:RBI|Reserve Bank of India|State Bank of Pakistan|Bangladesh Bank)\b)|\bon ?rrp\b/i, { source: 'rrp', key: 'RRP', name: 'the offering rate of the overnight reverse repurchase facility of the Federal Reserve', by: 'the New York Fed', note: 'It is what the Federal Reserve pays to money market funds and banks that lend it cash for one night against Treasuries, not a loan offer.' }],
   [/\beffr\b|fed(eral)? funds|federal reserve.*rate|\bfed rate\b/i, { source: 'nyfed', key: 'EFFR', name: 'the effective federal funds rate', by: 'the New York Fed', note: LOAN }],
   [/\bsonia\b|sterling overnight/i, { source: 'boe', key: 'IUDSOIA', name: 'SONIA', by: 'the Bank of England', note: LOAN }],
   [/bank of england|\bboe\b|(uk|british|england).*(base|bank|policy) rate|\bbank rate\b/i, { source: 'boe', key: 'IUDBEDR', name: 'the Bank Rate of the Bank of England', by: 'the Bank of England', note: MARGIN }],
@@ -89,7 +90,7 @@ const TERMS: Record<Rate['source'], string> = {
   nyfed: 'The New York Fed reference rates are subject to the Terms of Use posted at newyorkfed.org. The New York Fed is not responsible for this copy and does not endorse this service.',
   boe: 'Contains Bank of England data licensed under the Open Government Licence v3.0.',
   boc: 'Source: Bank of Canada.', ust: 'Source: US Treasury Fiscal Data.', h15: 'Source: Board of Governors of the Federal Reserve System, H.15 Selected Interest Rates.',
-  riks: 'Source: Sveriges Riksbank.', nbp: 'Source: Narodowy Bank Polski.', ecbkey: 'Source: ECB statistics.', estr: 'Source: ECB statistics.', estravg: 'Source: ECB statistics.',
+  riks: 'Source: Sveriges Riksbank.', nbp: 'Source: Narodowy Bank Polski.', ecbkey: 'Source: ECB statistics.', estr: 'Source: ECB statistics.', estravg: 'Source: ECB statistics.', rrp: 'Source: Federal Reserve Bank of New York, Markets Data.',
 };
 const csv = (text: string) => { const [h, ...rows] = text.trim().split(/\r?\n/).map((l) => l.split(',').map((x) => x.trim())); return rows.map((r) => Object.fromEntries(h.map((k, i) => [k, r[i] ?? '']))); };
 const number = (s: unknown) => { const n = (typeof s === 'string' && s.trim()) || typeof s === 'number' ? Number(s) : NaN; return Number.isFinite(n) ? n : null; };
@@ -127,6 +128,7 @@ const READ: Record<Rate['source'], (now: number) => Promise<Table>> = {
     if (out.TARGET && held?.since && held.pct === out.TARGET.pct && held.date === out.TARGET.date) out.TARGET.since = held.since;
     return out;
   },
+  async rrp() { const r = await grabJson<{ repo?: { operations?: { operationDate?: string; operationMethod?: string; term?: string; details?: { percentOfferingRate?: number }[] }[] } }>('https://markets.newyorkfed.org/api/rp/reverserepo/fixed/results/last/120.json'), p = lately((r?.repo?.operations ?? []).filter((x) => x.term === 'Overnight' && x.operationMethod === 'Fixed Rate' && typeof x.details?.[0]?.percentOfferingRate === 'number').map((x) => [String(x.operationDate), x.details![0]!.percentOfferingRate!])); const out: Table = {}; if (p) out.RRP = p; return out; },
   async estravg() { const keys = ['EU000A2QQF16', 'EU000A2QQF24', 'EU000A2QQF32', 'EU000A2QQF40', 'EU000A2QQF57'], rows = csv(await text(`https://data-api.ecb.europa.eu/service/data/EST/B.${keys.join('+')}.CR?lastNObservations=5&format=csvdata`, 50)), out: Table = {}; for (const k of keys) { const p = lately(rows.filter((x) => x.KEY?.includes(k)).map((x) => [x.TIME_PERIOD!, number(x.OBS_VALUE)])); if (p) out[k] = p; } return out; },
   async ecbkey() { const rows = csv(await text('https://data-api.ecb.europa.eu/service/data/FM/D.U2.EUR.4F.KR.MRR_FR+DFR+MLFR.LEV?lastNObservations=500&format=csvdata&detail=dataonly', 50)), out: Table = {}; for (const k of ['MRR_FR', 'DFR', 'MLFR']) { const p = lately(rows.filter((x) => x.PROVIDER_FM_ID === k).map((x) => [x.TIME_PERIOD!, number(x.OBS_VALUE)])); if (p) out[k] = p; } return out; },
   /** The file holds the rates in force with the day from which each one holds. */
