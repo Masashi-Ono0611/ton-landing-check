@@ -77,11 +77,24 @@ async function quiet(ask: Node, chain: string, token: string, pool: string, head
     const when = new Map<string, number>(); for (const l of legs.flat()) when.set(l.transactionHash, Number(l.blockNumber));
     const txs = [...when].sort((a, b) => b[1] - a[1]); best = { txs: txs.slice(0, 64).map(([t]) => t), from: txs.length > 64 ? txs[63]![1] : head - n }; if (txs.length >= 40) break;
   }
-  if (!best || best.txs.length < 10) return null;
+  if (!best || !best.txs.length) return null;
   const got = await receipts<Full>(chain, best.txs), gone = best.txs.filter((t) => !got.some((g) => g.tx === t)); if (gone.length) got.push(...await receipts<Full>(chain, gone)); if (got.length < best.txs.length * 0.9) return null;
   const order = new Map(got.map((g) => [g.tx, g.logs]));
   // The oldest comes first, as in the logs of a node.
   return { from: best.from, logs: [...best.txs].reverse().flatMap((t) => (order.get(t) ?? []).filter((l) => l.address?.toLowerCase() === token && l.topics[0] === TRANSFER).map((l) => ({ ...l, transactionHash: t }))) };
+}
+/** The volume that one wallet took out of the pool, sent to another one, and that one brought back, each in a later block. Liquidity that is moved looks the same, so this is shown and gives no verdict. Null when the node does not answer. */
+async function handed(ask: Node, chain: string, token: string, pool: string, rows: Edge[], found: { logs: Log[]; from: number }, traders: string[], head: number): Promise<number | null> {
+  if (traders.length < 2) return 0; if (traders.length > 120) return null;
+  const at = new Map(found.logs.map((l) => [l.transactionHash, Number(l.blockNumber)])), topic = traders.map((a) => `0x${'0'.repeat(24)}${a.slice(2)}`), hex = (n: number) => `0x${Math.max(0, n).toString(16)}`;
+  const got = await ask<Log[]>(chain, 'eth_getLogs', [{ address: token, topics: [TRANSFER, topic, topic], fromBlock: hex(found.from), toBlock: hex(head) }]).catch(() => null); if (!Array.isArray(got)) return null;
+  const near = (x: number, y: number) => Math.abs(x - y) <= 0.03 * Math.max(x, y), used = new Set<Edge>(); let sum = 0;
+  for (const e of edges(got)) {
+    if (e.from === e.to) continue; const when = Number(got.find((l) => l.transactionHash === e.tx)!.blockNumber);
+    const buy = rows.find((x) => !used.has(x) && x.from === pool && x.to === e.from && near(x.amount, e.amount) && (at.get(x.tx) ?? Infinity) < when), sell = rows.find((x) => !used.has(x) && x.to === pool && x.from === e.to && near(x.amount, e.amount) && (at.get(x.tx) ?? -1) > when);
+    if (buy && sell) { used.add(buy); used.add(sell); sum += buy.amount + sell.amount; }
+  }
+  return sum;
 }
 /** Signs that a question can describe in words. */
 const PATTERNS: [RegExp, string][] = [
@@ -115,14 +128,17 @@ export async function wash(q: { subject: string }, ask: Node = node, many = code
   if (!hit && all.length === 2 && named && here.every((h) => h.code !== undefined) && /\bcontract\b/i.test(subject)) { const second = await wash({ subject: subject.replace(new RegExp(all[0]!, 'i'), ' ') }, ask, many); return { ...second, answer: `There is no contract at ${all[0]} on ${order[0]}, so we looked at the other address of your question, ${all[1]}. ${second.answer}` }; }
   if (!hit) return none(here.some((h) => h.code === undefined) ? 'node_not_available' : 'no_contract', here.some((h) => h.code === undefined) ? 'Not checked: a node of the chain did not answer. Try again in a minute.' : `Not checked: ${all[0]} is not a contract on ${list(order, 'or')}. ${all.length > 1 ? 'For a group of wallets, give the token that they trade too.' : 'Give the address of the token or the pool, and its chain.'}`);
   const chain = hit.c, call = (to: string, data: string) => ask(chain, 'eth_call', [{ to, data }, 'latest']).catch(() => null);
-  const [t0, t1] = (await Promise.all([call(all[0]!, '0x0dfe1681'), call(all[0]!, '0xd21220a7')])).map(addressIn), pool = t0 && t1 ? all[0]! : null;
+  // "FRAX token 0x85... in pair 0x97...": the pool can stand behind its token, so each address is asked for its two tokens.
+  const both2 = await Promise.all(all.slice(0, 3).map(async (a) => ({ a, t: (await Promise.all([call(a, '0x0dfe1681'), call(a, '0xd21220a7')])).map(addressIn) })));
+  const found2 = both2.find((x) => x.t[0] && x.t[1] && (x.a === all[0] || x.t.includes(all[0]!))), [t0, t1] = found2?.t ?? [null, null], pool = found2 ? found2.a : null;
   const names = pool ? (await Promise.all([call(t0!, '0x95d89b41'), call(t1!, '0x95d89b41')])).map(text) : [text(await call(all[0]!, '0x95d89b41'))];
-  const token = pool ? (COMMON.test(names[0]!) ? t1! : t0!) : all[0]!, symbol = (pool ? names[token === t0 ? 0 : 1] : names[0]) || 'the token';
+  // The token that the question names is the one to count.
+  const wanted = pool ? all.filter((a) => a !== pool && (a === t0 || a === t1)) : [], token = wanted.length === 1 ? wanted[0]! : pool ? (COMMON.test(names[0]!) ? t1! : t0!) : all[0]!, symbol = (pool ? names[token === t0 ? 0 : 1] : names[0]) || 'the token';
   const head = Number(await ask(chain, 'eth_blockNumber', [])); let found = await logs(ask, chain, token, head);
   let rows = edges(found.logs); if (pool) rows = rows.filter((e) => e.from === pool || e.to === pool);
-  let traced = false; if (pool && new Set(rows.map((e) => e.tx)).size < 10) { const more = await quiet(ask, chain, token, pool, head, receipts).catch(() => null); if (more) { found = more; traced = true; rows = edges(more.logs).filter((e) => e.from === pool || e.to === pool); } }
+  let traced = false; if (pool && new Set(rows.map((e) => e.tx)).size < 10) { const more = await quiet(ask, chain, token, pool, head, receipts).catch(() => null); if (more) { const r2 = edges(more.logs).filter((e) => e.from === pool || e.to === pool); if (r2.length >= rows.length) { found = more; traced = true; rows = r2; } } }
   const blocks = head - found.from, txs = new Set(rows.map((e) => e.tx)).size, where = pool ? `the pool ${names.filter(Boolean).join('/') || short(pool)}` : symbol, span = `the last ${blocks} blocks on ${chain}`;
-  if (txs < 10) return none('not_enough_data', `Not enough data: ${where} has only ${txs} transaction${txs === 1 ? '' : 's'} with a change of owner in ${span}. From so few nobody can tell wash trading from normal trade.`);
+  if (!txs) return { ...none('not_enough_data', `Not enough data: ${where} has no transaction with a change of owner in ${span}. With no volume, the share of round trips by one address and the share of paths over several wallets are both undefined, and not zero.`), chain, pool, token, transactions: 0, blocks };
   const sums = new Map<string, number>(), sides = new Map<string, Set<string>>(); for (const e of rows) for (const [a, b] of [[e.from, e.to], [e.to, e.from]] as const) { sums.set(a, (sums.get(a) ?? 0) + e.amount); sides.set(a, (sides.get(a) ?? new Set()).add(b)); }
   const top = [...sums].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([a]) => a), codes = await many(chain, top).catch(() => null);
   const blind = () => none('node_not_available', 'Not checked: a node of the chain did not tell which addresses are contracts. Without that, a pool looks like a wallet. Try again in a minute.');
@@ -134,6 +150,12 @@ export async function wash(q: { subject: string }, ask: Node = node, many = code
   if (!more2) return blind();
   more.forEach((a, i) => { if ((more2[i] ?? '0x').length > 60) hubs.add(a); });
   const c = circles(rows, (a) => hubs.has(a));
+  // A pool shows only its own legs. A wallet that buys and hands on to another one that sells stands in the transfers between the traders, so those are read too.
+  const over = pool ? await handed(ask, chain, token, pool, rows, found, [...sums.keys()].filter((a) => !hubs.has(a)), head) : null, overShare = over === null || !c.total ? null : Math.min(100, over / c.total * 100);
+  const places = Number((await call(token, '0x313ce567')) ?? NaN), amount = Number.isInteger(places) && places <= 36 ? `${(c.total / 10 ** places).toLocaleString('en-US', { maximumSignificantDigits: 6 })} ${symbol}` : null;
+  const kinds = pool ? `${r1(c.part.pool + c.part.self)}% of the volume is what one address moved out of the pool and back into it, and ${overShare === null ? 'the paths over several wallets could not be read now' : `${r1(overShare)}% is a path over two wallets: one takes tokens out of the pool, sends them to the other, and that one brings them back in a later block (we read the transfers between the traders of this pool for that; moved liquidity looks the same, so it does not count for the verdict, and longer paths are not looked for)`}` : `${r1(c.part.pool)}% of the volume is an address that sold back what it bought through a contract, ${r1(c.part.direct)}% goes back and forth between two wallets, and ${r1(c.part.rings)}% runs in a ring over three wallets; longer rings are not looked for`;
+  const routed = `An amount that passes through routers inside one transaction counts for the address at its end${traced ? ', and for this we read the whole transactions' : ''}.`;
+  if (txs < 10) return { ...none('not_enough_data', `Not enough data: ${where} has only ${txs} transaction${txs === 1 ? '' : 's'} with a change of owner in ${span}.${amount ? ` The volume in them is ${amount}, the base of these shares.` : ''} By kind: ${kinds}. ${routed} From so few nobody can tell wash trading from normal trade. An arbitrage bot leaves the same pattern, so a round trip alone shows no bad intent.`), chain, pool, token, transactions: txs, blocks };
   const wallets = [...sums].filter(([a]) => !hubs.has(a)).sort((a, b) => b[1] - a[1]), traded = wallets.reduce((n, [, v]) => n + v, 0), few = traded ? wallets.slice(0, 3).reduce((n, [, v]) => n + v, 0) / traded * 100 : 0;
   const both = [...c.pool, ...c.direct], sum = both.reduce((n, p) => n + p.volume, 0), lead = sum ? both.slice(0, 3).reduce((n, p) => n + p.volume, 0) / sum * 100 : 0, strong = c.part.direct + c.part.rings + c.part.self, tight = c.share >= 50 && few >= 60, upper = r1(c.share), loose = c.share >= 40 && few >= 40, share = tight || loose ? upper : r1(strong);
   // Buying and selling through a pool is what every bot does. It counts only if a few wallets make most of the volume that way.
@@ -145,7 +167,7 @@ export async function wash(q: { subject: string }, ask: Node = node, many = code
     ...(c.pool.length ? [`${c.pool.length} address${c.pool.length === 1 ? '' : 'es'} bought and sold back through the same contract, ${r1(c.part.pool)}% of the volume${sum ? `; the top three round trips make ${r1(lead)}% of that` : ''}`] : []),
     `the three most active wallets make ${r1(few)}% of the volume of all ${wallets.length} wallets`,
   ];
-  const places = Number((await call(token, '0x313ce567')) ?? NaN), volume = Number.isInteger(places) && places <= 36 ? `, with ${(c.total / 10 ** places).toLocaleString('en-US', { maximumSignificantDigits: 6 })} ${symbol} of volume, which is the base of every percentage here` : '';
+  const volume = amount ? `, with ${amount} of volume, which is the base of every percentage here` : '';
   const summary = `${{ likely_wash_trading: 'Strong pattern of wash trading', suspicious: 'Suspicious: a part of the volume goes in a circle', no_clear_sign: 'No clear sign of wash trading' }[verdict]} for ${where}: ${pool ? `${upper}% of the volume was bought and sold back by the same address` : `${share}% of the volume went ${tight ? 'out and back by a few wallets' : loose ? 'out and back, also through a pool,' : 'back and forth between wallets'}`} in ${span}.`;
-  return { ...base, status: 'checked', verdict, wash_volume_pct: share, round_trips_pct: upper, signals, summary, chain, pool, token, transactions: txs, wallets: wallets.length, blocks, answer: `${summary} We read ${txs} transactions${volume}. By kind: ${r1(c.part.pool)}% of the volume is an address that sold back what it bought through a contract, ${r1(c.part.direct)}% goes back and forth between two wallets, and ${r1(c.part.rings)}% runs in a ring over three wallets; longer rings are not looked for. An amount that passes through routers inside one transaction counts for the address at its end${traced ? ', and for this we read the whole transactions' : ''}. ${signals.map((s) => s[0]!.toUpperCase() + s.slice(1)).join('. ')}. With all purchases that were sold again through a pool it would be at most ${upper}%, but arbitrage bots and market makers do that too, so we do not count them as wash trading${tight || loose ? ', except here, where three wallets make a large part of all volume' : ''}. The chain does not show who owns a wallet: two wallets of one exchange also send to each other, and trades on exchanges off the chain are not in it.` };
+  return { ...base, status: 'checked', verdict, wash_volume_pct: share, round_trips_pct: upper, signals, summary, chain, pool, token, transactions: txs, wallets: wallets.length, blocks, answer: `${summary}${!pool && all.length === 2 ? ` The other address, ${all[1]}, ${both2[1]?.t[0] && both2[1].t[1] ? 'is a pool of two other tokens' : 'did not answer as a pool of two tokens'}, so this is the whole token and not one pool.` : ''} We read ${txs} transactions${volume}. By kind: ${kinds}. ${routed} ${signals.map((s) => s[0]!.toUpperCase() + s.slice(1)).join('. ')}. With all purchases that were sold again through a pool${over ? ' and the paths over two wallets' : ''} it would be at most ${r1(Math.min(100, c.share + (overShare ?? 0)))}%, but arbitrage bots and market makers do that too, so we do not count them as wash trading${tight || loose ? ', except here, where three wallets make a large part of all volume' : ''}. The chain does not show who owns a wallet: two wallets of one exchange also send to each other, and trades on exchanges off the chain are not in it.` };
 }

@@ -32,5 +32,5 @@ it('uses Yu-Pack, and not EMS, for a parcel inside Japan', () => {
 });
 it('reads a feed with 18 decimals as well as one with 8', () => {
   // The answer of the ZEC feed on 1 January 2027. With 8 decimals it would be ten trillion dollars.
-  expect(scaled(1009526010000000000000n, COINS.ZEC!)).toBeCloseTo(1009.52601, 5); expect(scaled(9_500_000_000_000n, COINS.BTC!)).toBe(95_000); expect(Object.entries(COINS).filter(([, f]) => f.decimals).map(([n]) => n)).toEqual(['ZEC']);
+  expect(scaled(1009526010000000000000n, COINS.ZEC!)).toBeCloseTo(1009.52601, 5); expect(scaled(9_500_000_000_000n, COINS.BTC!)).toBe(95_000); expect(Object.entries(COINS).filter(([, f]) => f.decimals).map(([n]) => n)).toEqual(['ZEC', 'FIL', 'PEPE', 'BONK', 'CAKE']);
 });

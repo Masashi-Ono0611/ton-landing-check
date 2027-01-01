@@ -7,11 +7,13 @@ import { down } from '../src/down.ts';
 import { fx } from '../src/fx.ts';
 import { geo } from '../src/geo.ts';
 import { marked, task } from '../src/made.ts';
+import { coinsOf } from '../src/pairs.ts';
 import { patch, type Api } from '../src/patch.ts';
 import { aitext } from '../src/records.ts';
 import { sanctions, type Lists } from '../src/sanctions.ts';
 import { scan } from '../src/scan.ts';
 import { caption } from '../src/senses.ts';
+import { wash } from '../src/wash.ts';
 import { signup } from '../src/signup.ts';
 import { stock } from '../src/stock.ts';
 import { txrisk } from '../src/txrisk.ts';
@@ -109,4 +111,27 @@ it('counts only what belongs together', () => {
   expect(marked("Elena must submit a report listing order status and tracking number. Her submission reads 'Order status pending, tracking number ABC123.' Is it complete?")).toBeNull();
   let at = Date.UTC(2026, 11, 1); const posts = [at, ...[10, 10, 10, 10, 110, 110, 110, 110].map((g) => (at += g * 1000))];
   expect(JSON.stringify(measure({ posts: posts.map((t) => ({ at: t, text: 'post', link: false, reply: true })), made: null, total: null, followers: null, follows: null }, at))).toContain('median 60 seconds');
+});
+it('counts the token that the question names, finds the pool behind it, and shows what few trades hold', async () => {
+  const P = `0x${'a'.repeat(40)}`, T = `0x${'b'.repeat(40)}`, U = `0x${'c'.repeat(40)}`, pad = (a: string) => `0x${'0'.repeat(24)}${a.slice(2)}`, TR = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef', asked: string[] = [];
+  const who = (i: number) => `0x${String(i + 1).padStart(40, '7')}`, leg = (i: number) => ({ address: U, topics: [TR, pad(P), pad(who(i))], data: '0x64', transactionHash: `0x${i}`, blockNumber: `0x${(100 + i).toString(16)}` });
+  const ask = (n: number) => async (_c: string, method: string, params: unknown[]) => {
+    if (method === 'eth_getCode') return '0x60' + '00'.repeat(60); if (method === 'eth_blockNumber') return '0x20000';
+    if (method === 'eth_call') { const c = params[0] as { to: string; data: string }; return c.data === '0x313ce567' ? `0x${'0'.repeat(63)}2` : c.to !== P ? null : c.data === '0x0dfe1681' ? pad(T) : c.data === '0xd21220a7' ? pad(U) : null; }
+    const f = params[0] as { address: string; topics: (string | null)[] }; asked.push(f.address); if (f.topics.length === 1) return []; if (Array.isArray(f.topics[1])) return paths; return f.topics[1] ? Array.from({ length: n }, (_, i) => leg(i)) : f.topics[2] === pad(P) ? sells : [];
+  };
+  let paths: unknown[] = [], sells: unknown[] = [];
+  const all_: Record<string, unknown> = {}, go = (n: number, subject: string) => wash({ subject }, ask(n) as never, async (_c, l) => l.map((a) => (a === P ? `0x${'60'.repeat(60)}` : '0x')), (async (_c: string, txs: string[]) => txs.map((tx) => ({ tx, logs: [all_[tx] ?? leg(Number(tx.slice(2)))] }))) as never);
+  const r = await go(12, `Volume of token ${U} in pool ${P} on ethereum`); expect(r).toMatchObject({ status: 'checked', pool: P, token: U }); expect(new Set(asked)).toEqual(new Set([U]));
+  const few = await go(3, `${P} on ethereum, token ${U}`); expect(few).toMatchObject({ status: 'not_enough_data', transactions: 3 }); expect(few.answer).toMatch(/The volume in them is 3 \S+.*the base of these shares\. By kind: 0% of the volume is what one address moved out of the pool and back into it, and 0% is a path over two wallets/);
+  expect((await go(0, `${P} on ethereum, token ${U}`)).answer).toMatch(/both undefined, and not zero/);
+  // The first wallet buys, sends to a new one, and that one sells: 2 of the 4 legs.
+  const B = `0x${'e'.repeat(40)}`; sells = [all_['0x99'] = { ...leg(50), transactionHash: '0x99', topics: [TR, pad(B), pad(P)] }]; paths = [{ ...leg(20), transactionHash: '0x98', topics: [TR, pad(who(0)), pad(B)] }];
+  expect((await go(3, `${P} on ethereum, token ${U}`)).answer).toMatch(/and 50% is a path over two wallets/);
+  paths = [{ ...leg(90), transactionHash: '0x98', topics: [TR, pad(who(0)), pad(B)] }]; // sent on after the sale: no path
+  expect((await go(3, `${P} on ethereum, token ${U}`)).answer).toMatch(/and 0% is a path over two wallets/);
+});
+it('keeps Ethereum Classic away from Ethereum', () => {
+  const of = (t: string) => coinsOf(t).map((x) => x.value);
+  expect(of('10 Ethereum Classic in XMR')).toEqual(['ETC', 'XMR']); expect(of('Bitcoin Cash or Bitcoin?')).toEqual(['BCH', 'BTC']); expect(of('PEPE vs BONK')).toEqual(['PEPE', 'BONK']); expect(of('the sand near the cake, in USDT on Optimism')).toEqual([]); expect(of('Is ETH cheaper on Uniswap than on Coinbase?')).toEqual(['ETH']);
 });

@@ -34,6 +34,51 @@ export const COINS: Record<string, Feed & { names: string[] }> = {
   OP: { chain: 'Arbitrum', address: '0x205aaD468a11fd5D34fA7211bC6Bad5b3deB9b98', beat: 86400, move: 0.5, names: ['optimism'] },
   HYPE: { chain: 'Arbitrum', address: '0xf9ce4fE2F0EcE0362cb416844AE179a49591D567', beat: 86400, move: 0.5, names: ['hyperliquid'] },
   ZEC: { chain: 'Arbitrum', address: '0x21082CA28570f0ccfb089465bFaEfDc77b00D367', beat: 86400, move: 0.5, decimals: 18, names: ['zcash'] },
+  // For each of these, the name, the decimals and a fresh value were read on the chain on 1 January 2027.
+  FIL: { chain: 'BNB Chain', address: '0x448868F78f0Bab080fd31BdE838225d472378dbE', beat: 900, move: 0.3, decimals: 18, names: ['filecoin'] },
+  PEPE: { chain: 'Arbitrum', address: '0x02DEd5a7EDDA750E3Eb240b54437a54d57b74dBE', beat: 3600, move: 0.5, decimals: 18, names: [] },
+  XMR: { chain: 'Optimism', address: '0x2a8D91686A048E98e6CCF1A89E82f40D14312672', beat: 1200, move: 0.2, names: ['monero'] },
+  ALGO: { chain: 'Optimism', address: '0xBf5384854988939729E8B76b8AeCe7d8D930F9f3', beat: 86400, move: 0.5, names: ['algorand'] },
+  ATOM: { chain: 'Arbitrum', address: '0xCDA67618e51762235eacA373894F0C79256768fa', beat: 86400, move: 0.5, names: ['cosmos'] },
+  ICP: { chain: 'BNB Chain', address: '0x84210d9013A30C6ab169e28840A6CC54B60fa042', beat: 86400, move: 0.5, names: ['internet computer'] },
+  ETC: { chain: 'Optimism', address: '0xb7B9A39CC63f856b90B364911CC324dC46aC1770', beat: 86400, move: 0.5, names: ['ethereum classic'] },
+  HBAR: { chain: 'Polygon', address: '0xC5878bDf8a89FA3bF0DC8389ae8EE6DE601D01bC', beat: 86400, move: 0.5, names: ['hedera hashgraph', 'hedera'] },
+  APT: { chain: 'Arbitrum', address: '0xdc49F292ad1bb3DAb6C11363d74ED06F38b9bd9C', beat: 255, move: 0.1, names: ['aptos'] },
+  INJ: { chain: 'BNB Chain', address: '0x63A9133cd7c611d6049761038C16f238FddA71d7', beat: 86400, move: 0.5, names: ['injective'] },
+  TAO: { chain: 'Arbitrum', address: '0x6aCcBB82aF71B8a576B4C05D4aF92A83A035B991', beat: 86400, move: 2, names: ['bittensor'] },
+  WLD: { chain: 'Optimism', address: '0x4e1C6B168DCFD7758bC2Ab9d2865f1895813D236', beat: 86400, move: 0.5, names: ['worldcoin'] },
+  BONK: { chain: 'Optimism', address: '0xec236454209A76a6deCdf5C1183aE2Eb5e82a829', beat: 86400, move: 0.5, decimals: 18, names: [] },
+  LDO: { chain: 'Arbitrum', address: '0xA43A34030088E6510FecCFb77E88ee5e7ed0fE64', beat: 86400, move: 0.5, names: ['lido dao'] },
+  CRV: { chain: 'Polygon', address: '0x336584C8E6Dc19637A5b36206B1c79923111b405', beat: 300, move: 0.5, names: ['curve dao'] },
+  MKR: { chain: 'Ethereum', address: '0xec1D1B3b0443256cc3860e24a46F108e699484Aa', beat: 3600, move: 1, names: ['makerdao'] },
+  ENA: { chain: 'Arbitrum', address: '0x9eE96caa9972c801058CAA8E23419fc6516FbF7e', beat: 86400, move: 0.5, names: ['ethena'] },
+  SEI: { chain: 'Arbitrum', address: '0xCc9742d77622eE9abBF1Df03530594f9097bDcB3', beat: 86400, move: 0.5, names: [] },
+  TIA: { chain: 'Arbitrum', address: '0x4096b9bfB4c34497B7a3939D4f629cf65EBf5634', beat: 86400, move: 0.5, names: ['celestia'] },
+  DASH: { chain: 'Polygon', address: '0xD94427eDee70E4991b4b8DdCc848f2B58ED01C0b', beat: 86400, move: 1, names: [] },
+  FET: { chain: 'BNB Chain', address: '0x657e700c66C48c135c4A29c4292908DbdA7aa280', beat: 86400, move: 0.5, names: ['fetch.ai'] },
+  GRT: { chain: 'Polygon', address: '0x3FabBfb300B1e2D7c9B84512fe9D30aeDF24C410', beat: 27, move: 0.25, names: [] },
+  COMP: { chain: 'Polygon', address: '0x2A8758b7257102461BC958279054e372C2b1bDE6', beat: 27, move: 0.25, names: [] },
+  SNX: { chain: 'Polygon', address: '0xbF90A5D9B6EE9019028dbFc2a9E50056d5252894', beat: 27, move: 0.25, names: ['synthetix'] },
+  CAKE: { chain: 'BNB Chain', address: '0x96125CCbE22291dFe02bFAF80b8f74d9f9c3E60A', beat: 60, move: 0.2, decimals: 18, names: ['pancakeswap token'] },
+  GMX: { chain: 'Arbitrum', address: '0xDB98056FecFff59D032aB628337A4887110df3dB', beat: 86400, move: 0.5, names: [] },
+  PENDLE: { chain: 'Arbitrum', address: '0x66853E19d73c0F9301fe099c324A1E9726953433', beat: 86400, move: 0.5, names: [] },
+  STX: { chain: 'Arbitrum', address: '0x3a9659C071dD3C37a8b1A2363409A8D41B2Feae3', beat: 86400, move: 0.5, names: [] },
+  AXS: { chain: 'Polygon', address: '0x9c371aE34509590E10aB98205d2dF5936A1aD875', beat: 300, move: 0.5, names: ['axie infinity'] },
+  SAND: { chain: 'Optimism', address: '0xAE33e077a02071E62d342E449Afd9895b016d541', beat: 86400, move: 0.5, names: ['the sandbox'] },
+  MANA: { chain: 'Polygon', address: '0xA1CbF3Fe43BC3501e3Fc4b573e822c70e76A7512', beat: 27, move: 0.25, names: ['decentraland'] },
+  JUP: { chain: 'Optimism', address: '0x5eb9F7baCd59C886fBD9aa2C0a891223482a1ed4', beat: 86400, move: 0.5, names: [] },
+  WIF: { chain: 'Arbitrum', address: '0xF7Ee427318d2Bd0EEd3c63382D0d52Ad8A68f90D', beat: 86400, move: 0.5, names: ['dogwifhat'] },
+  XTZ: { chain: 'Arbitrum', address: '0xf3451Fd5eddE08cDAE95A6233BaD69DE95552a61', beat: 86400, move: 0.5, names: ['tezos'] },
+  STRK: { chain: 'Optimism', address: '0x8814dEC83E2862A3792A0D6aDFC48CF76Add1890', beat: 86400, move: 0.5, names: ['starknet'] },
+  ENS: { chain: 'Ethereum', address: '0x5C00128d4d1c2F4f652C267d7bcdD7aC99C16E16', beat: 86400, move: 2, names: ['ethereum name service'] },
+  FLOKI: { chain: 'Optimism', address: '0x34E0E85CeEc6be6146c4f0115769a29a9539222e', beat: 86400, move: 0.5, names: ['floki inu'] },
+  PYTH: { chain: 'Optimism', address: '0x0838cFe6A97C9CE1611a6Ed17252477a3c71eBEb', beat: 86400, move: 0.5, names: ['pyth network'] },
+  THETA: { chain: 'Polygon', address: '0x38611b09F8f2D520c14eA973765C225Bf57B9Eac', beat: 86400, move: 1, names: ['theta network'] },
+  SUSHI: { chain: 'Arbitrum', address: '0xb2A8BA74cbca38508BA1632761b56C897060147C', beat: 86400, move: 0.5, names: [] },
+  YFI: { chain: 'Arbitrum', address: '0x745Ab5b69E01E2BE1104Ca84937Bb71f96f5fB21', beat: 86400, move: 0.5, names: ['yearn finance', 'yearn.finance'] },
+  '1INCH': { chain: 'Polygon', address: '0x443C5116CdF663Eb387e72C688D276e702135C87', beat: 27, move: 0.25, names: [] },
+  IMX: { chain: 'Ethereum', address: '0xBAEbEFc1D023c0feCcc047Bff42E75F15Ff213E6', beat: 86400, move: 2, names: ['immutable x'] },
+  RUNE: { chain: 'Optimism', address: '0x372cc5e685115A56F14fa7e4716F1294e04c278A', beat: 86400, move: 0.5, names: ['thorchain'] },
 };
 
 export type Round = { value: number; at: number };
@@ -73,7 +118,7 @@ export const only = (text: string, words: string) => { const ok = new Set(words.
 const split = (text: string) => text.toLowerCase().split(/[\s?!;:'"’“”()]+|[.,](?!\d)|-(?!\d)/).filter(Boolean);
 
 /** Tickers that are also English words. Inside a sentence they count in capital letters only. */
-const WORDS = /^(NEAR|LINK|DOT|OP|TON|UNI|POL)$/;
+const WORDS = /^(NEAR|LINK|DOT|OP|TON|UNI|POL|FIL|PEPE|XMR|ALGO|ATOM|ICP|ETC|HBAR|APT|INJ|TAO|WLD|BONK|LDO|CRV|MKR|ENA|SEI|TIA|DASH|FET|GRT|COMP|SNX|CAKE|GMX|PENDLE|STX|AXS|SAND|MANA|JUP|WIF|XTZ|STRK|ENS|FLOKI|PYTH|THETA|SUSHI|YFI|1INCH|IMX|RUNE)$/;
 const SKIP = new Set(`${COMMON} at real time coin token crypto cryptocurrency`.split(' '));
 /** The words that carry the question, as letters. A is the coin, D is US dollars. */
 const LETTER: Record<string, string> = { '@': 'A', '%': 'D', '>': '>', '~': 'H', '^': 'M', per: '/', one: 'N', 1: 'N', worth: 'W', cost: 'W', costs: 'W', ...Object.fromEntries('price prices value rate spot trading trade quote'.split(' ').map((w) => [w, 'V'])), ...Object.fromEntries('is are do does would for'.split(' ').map((w) => [w, 'I'])) };
