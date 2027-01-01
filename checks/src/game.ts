@@ -35,7 +35,8 @@ export function teamsIn(text: string): Team[] {
   const h0 = best[0]!, rest = `${t.slice(0, h0.at)} ${' '.repeat(h0.len)} ${t.slice(h0.at + h0.len + 1)}`, lg = h0.team.league, city = lg === 'soccer' ? null : TEAMS.filter((x) => x.league === lg && x !== best[0]!.team).find((x) => x.name !== x.nick && rest.includes(` ${plain(x.name.slice(0, -x.nick.length))} `)); return city ? (t.indexOf(` ${plain(city.name.slice(0, -city.nick.length))} `) < best[0]!.at ? [city, best[0]!.team] : [best[0]!.team, city]) : [best[0]!.team];
 }
 /** The year in which the season of this day began. */
-export function seasonOf(league: League, at: number): number { const d = new Date(at), y = d.getUTCFullYear(), m = d.getUTCMonth() + 1; return league === 'MLB' ? (m < 3 ? y - 1 : y) : league === 'NFL' ? (m < 4 ? y - 1 : y) : m < 8 ? y - 1 : y; }
+export function seasonOf(league: League, at: number): number { const d = new Date(at), y = d.getUTCFullYear(), m = d.getUTCMonth() + 1; if (y === 2020 && (league === 'NBA' && m < 12 || league === 'NHL' && m < 12)) return 2019; // the finals of 2019–20 were played in September and October
+  return league === 'MLB' ? (m < 3 ? y - 1 : y) : league === 'NFL' ? (m < 4 ? y - 1 : y) : m < 8 ? y - 1 : y; }
 const pageOf = (t: Team, y: number) => (t.league === 'NFL' || t.league === 'MLB' ? `${y} ${t.page} season` : `${y}–${String((y + 1) % 100).padStart(2, '0')} ${t.page} season`);
 
 const MONTH = 'January|February|March|April|May|June|July|August|September|October|November|December', monthNo = (s: string) => MONTH.split('|').findIndex((m) => m.toLowerCase().startsWith(s.slice(0, 3).toLowerCase())), pad = (n: number) => String(n).padStart(2, '0');
@@ -51,9 +52,12 @@ export function table(text: string, team: Team, year: number): Game[] {
   const out: Game[] = [], w = text.replace(/<!--[\s\S]*?-->/g, '').replace(/<ref[^>]*\/>|<ref[\s\S]*?<\/ref>/g, '').replace(/\{\{NBA game\|([^{}]*)\}\}/g, (_, p: string) => `${/\bpf=(\d+)/.exec(p)?.[1] ?? ''}–${/\bpa=(\d+)/.exec(p)?.[1] ?? ''}${/\bot=(\d*)/.exec(p) ? ' OT' : ''}`);
   // Games before the season do not count, and they have the same teams.
   const marks = [...w.matchAll(/\n={2,5}[^=\n]+={2,5}|[^\n]*game log[^\n]*/gi)].map((m) => ({ at: m.index, pre: /pre-?season|spring training|exhibition/i.test(m[0]) })), pre = (at: number) => marks.filter((m) => m.at < at).at(-1)?.pre ?? false;
+  let turned = false;
   for (const m of w.matchAll(/\n\|-([^\n]*)\n([\s\S]*?)(?=\n\|-|\n\|\}|\n\{\{NBA game log|\n\{\{Game log section)/g)) {
     const c = m[2]!.split(/\n[|!]|\|\|/).map((x) => cell(x.replace(/^[|!]\s*/, '').replace(/^\s*(?:colspan|rowspan|style|align|data-sort-value)[^|]*\|(?!\|)/i, ''))), di = c.findIndex((x) => new RegExp(`^(?:${MONTH}|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\\.?\\s+\\d{1,2}(?!\\d)`, 'i').test(x)); if (di < 0) continue;
-    const d = /^([A-Za-z]+)\.?\s+(\d{1,2})/.exec(c[di]!)!, mo = monthNo(d[1]!), y = team.league === 'MLB' || mo >= 7 ? year : year + 1, day = `${y}-${pad(mo + 1)}-${pad(+d[2]!)}`, side = (x: string) => x.replace(/^(?:@|at\b|vs\b\.?)\s*/i, ''), oi = c.findIndex((x, i) => i > di && TEAMS.some((o) => o.league === team.league && o !== team && isTeam(side(x), o)));
+    const d = /^([A-Za-z]+)\.?\s+(\d{1,2})/.exec(c[di]!)!, mo = monthNo(d[1]!); if (mo < 7) turned = true;
+    // In 2019–20 the play-offs were played from August to October 2020, so these months come twice: before the turn of the year and after it.
+    const y = team.league === 'MLB' || mo >= 7 && !(turned && year === 2019 && team.league !== 'NFL') ? year : year + 1, day = `${y}-${pad(mo + 1)}-${pad(+d[2]!)}`, side = (x: string) => x.replace(/^(?:@|at\b|vs\b\.?)\s*/i, ''), oi = c.findIndex((x, i) => i > di && TEAMS.some((o) => o.league === team.league && o !== team && isTeam(side(x), o)));
     // The score has its own column: after the other team (in play-offs the place can stand between them), or between the two teams. A later cell with two numbers is the record of the season.
     const mid = team.league === 'NHL' && (isTeam(c[di + 1] ?? '', team) || isTeam(c[di + 3] ?? '', team)), si = mid ? di + 2 : oi + (c[oi + 1] && !/\d/.test(c[oi + 1]!) && c[oi + 1] !== '–' ? 2 : 1); if (!mid && oi < 0 || !/^(?:[WLT]\s*)?\d{1,3}\s*[–-]\s*\d{1,3}(?!\s*[–-]\s*\d)/.test(c[si] ?? '')) continue;
     const s = /^([WLT]?)\s*(\d{1,3})\s*[–-]\s*(\d{1,3})\s*(.*)$/.exec(c[si]!)!, a = +s[2]!, b = +s[3]!, extra = /\b(\d?OT|SO)\b|\((\d+)\)/.exec(`${s[4]} ${team.league === 'NHL' ? c[si + 2] ?? '' : ''}`), more = extra ? extra[1] ?? (Number(extra[2]) > 9 && team.league === 'MLB' ? `${extra[2]} innings` : null) : null; if (pre(m.index)) continue;

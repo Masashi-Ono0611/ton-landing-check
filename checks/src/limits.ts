@@ -5,6 +5,8 @@ const DAY = 86_400_000, stamp = () => new Date().toISOString();
 /** "Liveness of 0.90 or above and similarity strictly greater than 0.85. A visitor scored 0.94 and 0.85 respectively." */
 const val0 = (x: string) => (/%/.test(x) ? parseFloat(x) / 100 : Number(x));
 export function twoLimits(s: string): Answer | null {
+  // "Minimum liveness and face-match scores of 0.92 and 0.89 respectively": the two limits stand together.
+  s = s.replace(/\bminimum\s+liveness\s+and\s+(?:face[- ]?match|facial similarity|face similarity|similarity|facial match)(?:ing)?\s+(?:scores?|values?|limits?|thresholds?)\s+(?:of|at|are|is)\s+((?:0?\.\d+|1\.0+|\d{1,3}(?:\.\d+)?\s?%))\s+and\s+((?:0?\.\d+|1\.0+|\d{1,3}(?:\.\d+)?\s?%))(?:,?\s+respectively)?/i, 'liveness of at least $1 and similarity of at least $2');
   const N = String.raw`(0?\.\d+|1\.0+|\d{1,3}(?:\.\d+)?\s?%)`, OR = String.raw`(\s*(?:or\s+(?:above|higher|more|better|greater)|and\s+(?:above|up)|at\s+least|minimum))?`;
   const m = new RegExp(String.raw`\bliveness\b([^.;\d]{0,45})${N}${OR}[^.;\d]{0,25}\b(?:similarity|face match|match)\b([^.;\d]{0,45})${N}${OR}`, 'i').exec(s), got = new RegExp(String.raw`\b(?:scored|scores?|got|received|reached|returned|had)\b[^.;\d]{0,40}${N}\s+and\s+${N}(?:,?\s+respectively\b|(?=\s*[.,;]))`, 'i').exec(s); if (!m || !got || got.index < m.index + m[0].length) return null;
   // The scores stand in the order of the limits only if the text names no other order.
