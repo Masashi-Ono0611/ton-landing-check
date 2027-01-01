@@ -35,7 +35,7 @@ const FOREIGN = new RegExp(`\\b(?:on|in|for)\\s+(?:the\\s+)?(${NAMES})\\b|\\b(${
 export const farChain = (text: string): string | null => { const m = FOREIGN.exec(text); return m ? (m[1] ?? m[2] ?? m[3] ?? '').replace(/^trc-?20$/i, 'Tron').replace(/^spl$/i, 'Solana').replace(/^\p{Ll}/u, (c) => c.toUpperCase()) : null; };
 
 /** The only chain of a question, when we do not read it: the word "mainnet" in "Gnosis Chain mainnet" does not mean Ethereum. */
-export const farOnly = (text: string): string | null => { const far = farChain(text); return far && !chainsIn(text.replace(/(?<![\w.])\d[\d.,]*\s*(?:ETH|ether)\b/g, ' ').replace(new RegExp(`\\b(?:${NAMES})(?:\\s+(?:chain|network|blockchain|opera))?(?:\\s+mainnet)?\\b`, 'gi'), ' ')).length ? far : null; };
+export const farOnly = (text: string): string | null => { const far = farChain(text); if (new RegExp(`\\b(?:not|except|excluding|rather than|instead of)\\s+(?:on\\s+|in\\s+|for\\s+)?(?:the\\s+)?(?:${NAMES})\\b`, 'i').test(text)) return null; return far && !chainsIn(text.replace(/(?<![\w.])\d[\d.,]*\s*(?:ETH|ether)\b|\b(?:in|of|as) (?:ETH|ether)\b(?!\s+(?:L1|L2|mainnet|main|layer|chain|network))/g, ' ').replace(new RegExp(`\\b(?:${NAMES})(?:\\s+(?:chain|network|blockchain|opera))?(?:\\s+mainnet)?\\b`, 'gi'), ' ')).length ? far : null; };
 /** Find a chain named anywhere in the text. */
 export const chainsIn = (text: string): string[] => ALIASES.filter(([re]) => re.test(text)).map(([, id]) => id);
 export function findChain(text: string): string | null {

@@ -44,6 +44,8 @@ export function lowerFirm(text: string): string | null {
 /** "Is Siemens AG an active company in Germany?" asks about Siemens AG. */
 export function companyIn(text: string): { name: string; where: string } {
   const t = clean(text, 400).replace(/[?.!\s]+$/, ''), none = { name: text, where: '' };
+  // "An identifier for Deutsche Lufthansa Aktiengesellschaft, incorporated in Germany."
+  const whole = /(?<![\p{L}\d])((?:\p{Lu}[\p{L}.&'’-]*\s+){1,5}(?:Aktiengesellschaft|AG|SE|SA|S\.A\.|AB|ASA|A\/S|N\.V\.|NV|GmbH|KGaA|Ltd\.?|Limited|PLC|plc|Inc\.?|Corporation|Corp\.?|S\.p\.A\.|Oyj)),\s+(?:incorporated|registered|headquartered|based)\s+in\s+(?:the\s+)?(\p{Lu}\p{L}+(?:\s+\p{Lu}\p{L}+)?)/u.exec(t), named = whole?.[1]!.replace(/^(?:(?:Is|Are|Was|Does|Did|Has|Have|Can|Could|What|Which|Who|Where|Our|My|For|Of|The|Please|Find|Identify|Check|Confirm|Show|Give|Tell|Look)\s+)+/u, ''); if (whole && named && /\s/.test(named)) return { name: named, where: whole[2]! };
   // "a vendor entry for A.P. Møller - Mærsk A/S, the Danish shipping group": a name with its legal form, and a dash inside.
   const dash = /(?<![\p{L}\d])((?:\p{Lu}[\p{L}.&]*\s+){1,4}[-–]\s+(?:\p{Lu}[\p{L}.&]*\s+){1,3}(?:A\/S|AG|SE|SA|AB|ASA|Ltd|PLC|plc|NV|Inc\.?))(?![\p{L}\d])/u.exec(t); if (dash) return { name: dash[1]!, where: '' };
   const is = /^(?:is|are)\s+(.+?)\s+(?:(?:(?:an?|the|still|currently|really|actually)\s+)+(?:real|legal|active|legitimate)|active|registered|legitimate|legit|incorporated|dissolved|in good standing)\b(?:.*?\b(?:in|of)\s+(?:the state of\s+)?(\p{Lu}[\p{L} .]*))?/iu.exec(t);

@@ -80,6 +80,12 @@ export function creditOnly(t: string): { applies: boolean | null; what: string; 
 }
 /** "Refunds incur a 12% restocking fee with a minimum charge of $18. My unused $100 pen": the days come from the rule below, and the sum from here. */
 export function returnTerms(asked: string, now = Date.now()): Answer | null {
+  const both = /([$€£])\s?(\d+(?:\.\d{1,2})?)\s+(?:processing|handling|return|restocking|admin\w*)\s+(?:fee|charge)\s+(?:plus|and)\s+(\d{1,2}(?:\.\d+)?)\s?%\s+of\s+(?:the\s+|its\s+)?(?:purchase\s+|original\s+|item\s+)?(?:price|cost|value)\b/i.exec(asked);
+  if (both) {
+    const a = returnDays(asked.replace(both[0], 'nothing'), now), sums = [...asked.replace(both[0], ' ').matchAll(/([$€£])\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d,.]*\d)/g)]; if (!a || a.returnable !== true || sums.length !== 1 || sums[0]![1] !== both[1] || /%/.test(asked.replace(both[0], ' ')) || /\b(?:two|three|four|several|each|credit|voucher|minimum|maximum|waived)\b/i.test(asked)) return null;
+    const price = Number(sums[0]![2]!.replace(/,/g, '')), part = round(price * Number(both[3]) / 100, 2), cut = round(Number(both[2]) + part, 2), back = round(Math.max(0, price - cut), 2), m = (n: number) => `${both[1]}${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return { ...a, refund_amount: back, return_fee: cut, answer: `You get ${m(back)} back: ${m(price)} less ${m(Number(both[2]))} and less ${both[3]}% of the price (${m(part)}), together ${m(cut)}. ${String(a.answer).replace(/\s*Refund: [^.]*\.\d\d(?: \([^)]*\))?\./, '')}` };
+  }
   const a = returnDays(asked, now), f = /\b(\d{1,2}(?:\.\d+)?)\s?% (?:restocking |return |handling )?(?:fee|charge)\b[^.;?!$€£]{0,30}?\b(?:minimum|at least)(?:\s+(?:charge|fee))?\s*(?:of\s+)?([$€£])\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d,.]*\d)/i.exec(asked); if (!a || !f || a.returnable !== true) return a;
   const other = [...asked.replace(f[0], ' ').matchAll(/([$€£])\s?(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d,.]*\d)/g)]; if (other.length !== 1 || other[0]![1] !== f[2] || /\b(?:two|three|four|several|each|credit|voucher)\b/i.test(asked)) return null;
   const price = Number(other[0]![2]!.replace(/,/g, '')), share = round(price * Number(f[1]) / 100, 2), least = Number(f[3]!.replace(/,/g, '')), fee = Math.max(share, least), back = round(Math.max(0, price - fee), 2), c = f[2]!, m = (n: number) => `${c}${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

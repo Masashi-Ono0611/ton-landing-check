@@ -134,6 +134,8 @@ describe('/media', () => {
   it('reads the mark of a generator', async () => {
     expect(await media({ media_url: u }, file(png(['tEXt', text('parameters\0a cat, Steps: 20')])))).toMatchObject({ verdict: 'ai_generated_marked', format: 'PNG' });
     expect(await media({ media_url: u }, file(png(['tEXt', text('Software\0Midjourney v7')])))).toMatchObject({ verdict: 'ai_generated_marked' });
+    const zoomed = await media({ media_url: `Was digital zoom used in ${u} and what was the focal length?` }, file(png(['iTXt', text('XML:com.adobe.xmp\0\0\0\0\0<x exif:DigitalZoomRatio="2/1"><exif:FocalLengthIn35mmFilm>50</exif:FocalLengthIn35mmFilm></x>')])));
+    expect(zoomed.answer).toContain('digital zoom ratio 2'); expect(zoomed.answer).toContain('focal length for 35 mm film 50 mm');
     expect(await media({ media_url: u }, file(png(['iTXt', text('XML:com.adobe.xmp\0\0\0\0\0<x Iptc4xmpExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"/>')])))).toMatchObject({ verdict: 'ai_generated_marked' });
   });
   it('tells a camera file from an edited one and compares the claimed date', async () => {
